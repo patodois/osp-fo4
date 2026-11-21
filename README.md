@@ -102,7 +102,7 @@ no pass threshold.
 
 `fo4-unpack` reports on an installation without rendering: `inventory`,
 `resolve`, `sweep` (archives, records, models, materials, textures, cells,
-bases, collision, havok) and `check-cell`. Reports are JSON lines with source
+bases, collision, havok, collision-probe) and `check-cell`. Reports are JSON lines with source
 offsets ([scene and report contracts](spec/scene.md)); the collision and Havok
 censuses also write a TSV of counts ([collision blocks](spec/collision.md),
 [Havok container](spec/havok-container.md), [Havok objects](spec/havok-objects.md),

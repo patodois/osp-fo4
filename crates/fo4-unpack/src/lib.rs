@@ -6,6 +6,7 @@ mod causes;
 mod cell_census;
 mod check_cell;
 mod collision;
+mod collision_probe;
 mod families;
 mod havok;
 mod path_census;
@@ -134,6 +135,7 @@ impl Options {
                     "roots",
                     "collision",
                     "havok",
+                    "collision-probe",
                 ]
                 .contains(&s)
             })
@@ -156,7 +158,7 @@ impl Options {
     }
 }
 fn usage() -> Error {
-    Error::new("Usage","CLI",0,"inventory|resolve|sweep --manifest PROFILE.json --out DIR [--scope archives|records|nif|materials|textures|cells|bases|shader-citations|unread|paths|roots|collision|havok] [--all|--path ASSET] [--items]; check-cell PROFILE.json EditorID [--out DIR] [--strict|--under-hypotheses] [--overlay-plugin FILE]","invalid or missing argument")
+    Error::new("Usage","CLI",0,"inventory|resolve|sweep --manifest PROFILE.json --out DIR [--scope archives|records|nif|materials|textures|cells|bases|shader-citations|unread|paths|roots|collision|havok|collision-probe] [--all|--path ASSET] [--items]; check-cell PROFILE.json EditorID [--out DIR] [--strict|--under-hypotheses] [--overlay-plugin FILE]","invalid or missing argument")
 }
 #[derive(Default, Serialize)]
 pub struct Summary {
@@ -945,6 +947,7 @@ fn run_selected(o: &Options, keys: Option<&[fo4_plugin::FormKey]>) -> Result<u8>
             Some("roots") => root_census::sweep(&m, &mut r),
             Some("collision") => collision::sweep(&m, &mut r),
             Some("havok") => havok::sweep(&m, &mut r),
+            Some("collision-probe") => collision_probe::sweep(&m, &mut r),
             Some("cells") => cell_census::cells(&m, &mut r),
             Some("bases") => bases::sweep(&m, &mut r, keys),
             Some("shader-citations") => families::sweep(&m, &mut r),

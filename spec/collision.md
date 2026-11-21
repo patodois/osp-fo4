@@ -142,6 +142,32 @@ model has no collision block, MSTT 293, FURN 256, CONT 165, ACTI 156. Whether
 such a model really lets the player through is
 **[hypothesis `nif_physics_system_blocks_player_v1`]**.
 
+## Live probe candidates
+
+`fo4-unpack sweep --scope collision-probe --manifest PROFILE --out DIR` lists,
+for the measurement harness's collision experiment, the base-game STAT
+records whose winning model holds exactly one `bhkNPCollisionObject` on one
+`bhkPhysicsSystem` with one body whose shape decodes to vertices (direct
+`hknpCompressedMeshShape` or `hknpConvexPolytopeShape`, or a scaled convex
+over one), and the STAT models with no collision block, as negative
+controls. One `items.jsonl` row per model carries every STAT that cites it,
+the node chain from the footer root to the Target, the body's stored
+translation and four f32, the shape class chain, the f32 at byte 20 of a
+polytope, the box of the vertices the primitives use, whether those vertices
+are the corners of that box, the vertices themselves when there are at most
+16, and the box of every render mesh in its own frame with its node chain.
+Nothing is converted: no unit, composition convention or body placement is
+applied, because those are what the live probe measures. The rows are game
+data and stay in the output directory; the TSV holds counts only.
+
+On the installation of [Census scope](#census-scope) (VFS fingerprint
+`a4316448…bc100`): 19,367 base-game STAT records cite 17,890 models; 13,414
+have one body with decoded vertices, 2,759 no collision block, 935 not one
+object on one system, 642 one body whose shape does not decode here, 139 are
+absent from the mounts and one fails with the `UnsupportedNifBsVersion`
+already reported (exit status 1, as for the other censuses). Run on the
+16 GB Mac: 66 s wall, peak RSS 519 MB.
+
 ## Open questions for a payload decoder
 
 Questions 1 to 7 are taken up, by measurement, in
