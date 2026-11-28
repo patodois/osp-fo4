@@ -2545,28 +2545,34 @@ impl Walker {
         let kept_here = self.kept_square(run, &space, sq, options);
         let ahead = match self.ahead.as_mut().filter(|_| !kept_here) {
             Some(a) => {
-                let ready = a.ready(&(space.clone(), sq, options));
+                let key = (space.clone(), sq, options);
+                let ready = a.ready(&key);
                 let waited = std::time::Instant::now();
-                let got = a.take(&(space.clone(), sq, options));
+                let got = a.take(&key);
                 // How it came depends on the thread's pace: the run's
                 // outputs do not carry it.
-                match &got {
-                    Some(_) => {
-                        eprintln!(
-                            "play: build ahead: square {sq:?} at {:.3} s {}",
-                            self.t,
-                            if ready {
-                                "finished before the crossing".to_string()
-                            } else {
-                                format!("waited for {:.2} s", waited.elapsed().as_secs_f64())
-                            }
-                        );
-                    }
-                    None => eprintln!(
-                        "play: build ahead: square {sq:?} at {:.3} s built in place",
-                        self.t
+                let (got, how) = match got {
+                    Some(g) => (
+                        Some(g),
+                        if ready {
+                            "finished before the crossing".to_string()
+                        } else {
+                            format!("waited for {:.2} s", waited.elapsed().as_secs_f64())
+                        },
                     ),
-                }
+                    // Not asked, or behind another build: built next on
+                    // the thread, from the graph it keeps, and waited for
+                    // (the same world a build here gives).
+                    None => {
+                        let g = a.build_waiting(&key);
+                        let how = format!(
+                            "not asked: built on the thread in {:.2} s",
+                            waited.elapsed().as_secs_f64()
+                        );
+                        (g, how)
+                    }
+                };
+                eprintln!("play: build ahead: square {sq:?} at {:.3} s {how}", self.t);
                 got.transpose()?
             }
             None => None,
@@ -2607,29 +2613,37 @@ impl Walker {
         }
         if self.ahead.is_none() {
             let m = run.sources.0.clone();
-            self.ahead = Some(crate::ahead::Ahead::spawn(move || {
-                let opened =
-                    fo4_plugin::typed::Store::open(&m, &Budget::new(m.limits.max_override_memory))
-                        .map_err(|e| e.to_string())
-                        .and_then(|store| {
-                            fo4_vfs::Vfs::mount(&m, &Budget::new(m.limits.max_vfs_memory))
-                                .map(|vfs| (store, vfs))
-                                .map_err(|e| e.to_string())
-                        });
-                move |k: &AheadKey| -> Result<crate::world::Built, String> {
-                    let (store, vfs) = opened.as_ref().map_err(Clone::clone)?;
-                    let side = crate::world::CELL_SIZE;
-                    let middle = [
-                        (f64::from(k.1[0]) + 0.5) * side,
-                        (f64::from(k.1[1]) + 0.5) * side,
-                        0.0,
-                    ];
-                    let b = Budget::new(m.limits.max_memory);
-                    let cell = crate::world::start_cell(store, &k.0, middle, &b)
-                        .map_err(|e| e.to_string())?;
-                    crate::world::build(&m, store, vfs, &cell, k.2).map_err(|e| e.to_string())
-                }
-            })?);
+            self.ahead = Some(crate::ahead::Ahead::spawn_serving(
+                move |serve: &mut crate::ahead::Serve<'_, AheadKey, crate::world::Built>| {
+                    let opened = fo4_plugin::typed::Store::open(
+                        &m,
+                        &Budget::new(m.limits.max_override_memory),
+                    )
+                    .map_err(|e| e.to_string())
+                    .and_then(|store| {
+                        fo4_vfs::Vfs::mount(&m, &Budget::new(m.limits.max_vfs_memory))
+                            .map(|vfs| (store, vfs))
+                            .map_err(|e| e.to_string())
+                    });
+                    // The asset graph each build leaves for the next (a
+                    // play-mode policy: the same worlds, read faster).
+                    let mut kept = crate::world::KeptGraph::default();
+                    serve(&mut |k: &AheadKey| -> Result<crate::world::Built, String> {
+                        let (store, vfs) = opened.as_ref().map_err(Clone::clone)?;
+                        let side = crate::world::CELL_SIZE;
+                        let middle = [
+                            (f64::from(k.1[0]) + 0.5) * side,
+                            (f64::from(k.1[1]) + 0.5) * side,
+                            0.0,
+                        ];
+                        let b = Budget::new(m.limits.max_memory);
+                        let cell = crate::world::start_cell(store, &k.0, middle, &b)
+                            .map_err(|e| e.to_string())?;
+                        crate::world::build_kept(&m, store, vfs, &cell, k.2, Some(&mut kept))
+                            .map_err(|e| e.to_string())
+                    });
+                },
+            )?);
         }
         if let Some(a) = self.ahead.as_mut() {
             let before = a.counts[0];

@@ -405,10 +405,7 @@ pub fn square(p: [f64; 3]) -> [i32; 2] {
 /// worldspace of its exterior cell.
 pub fn space_of(store: &Store, k: &FormKey) -> Option<FormKey> {
     let w = store.overrides().winner(k)?;
-    let cell = store
-        .placement_cells()
-        .find(|(r, _)| std::ptr::eq(*r, w))
-        .map(|(_, c)| c)?;
+    let cell = store.placement_cell_of(w)?;
     match store.world(&cell) {
         Some(world) => Some(world),
         None => Some(cell),
@@ -612,6 +609,56 @@ pub fn persistent_load_doors(
     Ok(out)
 }
 
+/// The asset graph one walking world build read, kept for the next build
+/// on the same records and files ([`build_kept`]; a play-mode policy, as
+/// the window's kept assets): a model, material or texture the next build
+/// cites again is not extracted and parsed again. The worlds built are the
+/// same with and without it.
+#[derive(Default)]
+pub struct KeptGraph<'s> {
+    assets: Option<fo4_scene::Assets<'s>>,
+    /// Builds that started from a kept graph, and from none.
+    pub counts: [u64; 2],
+}
+
+/// The most memory a kept graph may hold for the next build to start from
+/// it (else the next build starts empty; a play-mode policy).
+pub const KEPT_GRAPH_MAX: u64 = 512 << 20;
+
+/// The most a kept graph keeps of the models it parsed
+/// (`fo4_scene::Assets::keep_models`), for the collision read of the next
+/// build; a play-mode policy.
+pub const KEPT_GRAPH_MODELS_MAX: u64 = 128 << 20;
+
+impl<'s> KeptGraph<'s> {
+    /// The memory the kept graph holds now (0 when none is kept).
+    pub fn memory_used(&self) -> u64 {
+        self.assets
+            .as_ref()
+            .map_or(0, fo4_scene::Assets::memory_used)
+    }
+
+    /// Gives `loader` the kept graph when it was read with the loader's
+    /// policies, is whole and fits [`KEPT_GRAPH_MAX`] (its credits moved to
+    /// `budget`); the loader keeps its own empty one otherwise.
+    fn give(&mut self, loader: &mut Loader<'s>, budget: &Budget) {
+        let mut given = false;
+        if let Some(mut a) = self.assets.take() {
+            if a.clock == loader.assets.clock
+                && a.path_policy == loader.assets.path_policy
+                && !a.unavailable()
+                && a.memory_used() <= KEPT_GRAPH_MAX
+                && a.account_to(budget).is_ok()
+            {
+                loader.assets = a;
+                given = true;
+            }
+        }
+        self.counts[usize::from(!given)] += 1;
+        loader.assets.keep_models(KEPT_GRAPH_MODELS_MAX);
+    }
+}
+
 /// The walking world of `cell` and the cells about it.
 pub fn build(
     m: &Manifest,
@@ -619,6 +666,19 @@ pub fn build(
     vfs: &Vfs,
     cell: &FormKey,
     o: Options,
+) -> Result<Built, E> {
+    build_kept(m, store, vfs, cell, o, None)
+}
+
+/// [`build`], starting from the asset graph `kept` holds and leaving the
+/// graph this build read there for the next: the same world.
+pub fn build_kept<'s>(
+    m: &'s Manifest,
+    store: &'s Store,
+    vfs: &'s Vfs,
+    cell: &FormKey,
+    o: Options,
+    kept: Option<&mut KeptGraph<'s>>,
 ) -> Result<Built, E> {
     let level = RuleLevel::Hypotheses;
     let limits = &m.limits;
@@ -630,7 +690,34 @@ pub fn build(
     if o.child_flag_agrees {
         loader.set_collision_child_flag_agrees(true);
     }
-    let mut scene = loader.cell(cell, &budget)?;
+    let mut kept = kept;
+    if let Some(k) = kept.as_deref_mut() {
+        k.give(&mut loader, &budget);
+    }
+    let built = build_with(m, store, cell, o, &mut loader, &budget);
+    if let Some(k) = kept {
+        // What this build read stays for the next (a failed build's
+        // graph too: a refused read leaves no node behind).
+        k.assets = Some(std::mem::replace(
+            &mut loader.assets,
+            fo4_scene::Assets::with_policy(vfs, &budget, level),
+        ));
+    }
+    built
+}
+
+/// The body of [`build_kept`] over a loader set up for it.
+fn build_with<'s>(
+    m: &'s Manifest,
+    store: &'s Store,
+    cell: &FormKey,
+    o: Options,
+    loader: &mut Loader<'s>,
+    budget: &Budget,
+) -> Result<Built, E> {
+    let level = RuleLevel::Hypotheses;
+    let limits = &m.limits;
+    let mut scene = loader.cell(cell, budget)?;
     let mut grid = None;
     let mut joined = None;
     if o.around > 0 {
@@ -638,13 +725,8 @@ pub fn build(
         // persistent references in the loaded squares
         // (`play_world_persistent_refs_walk_in_square_v1`): the window's
         // drawing load makes the same choice (`absorb_about`).
-        let about = fo4_scene::grid::absorb_about(
-            &mut loader,
-            &mut scene,
-            o.around,
-            o.persistent,
-            &budget,
-        )?;
+        let about =
+            fo4_scene::grid::absorb_about(loader, &mut scene, o.around, o.persistent, budget)?;
         grid = Some(about.around);
         joined = about.persistent;
     }
@@ -652,7 +734,7 @@ pub fn build(
         level,
         body_placement: None,
     };
-    let mut c = fo4_scene::collision::cell(&scene, &loader, limits, options, &budget)?;
+    let mut c = fo4_scene::collision::cell(&scene, &*loader, limits, options, budget)?;
     // The light movable statics leave the collision before the world is
     // built (`play_light_movable_static_passed_v1`); their drawing stays.
     let mut light_counts: Option<(u64, u64)> = None;
@@ -665,13 +747,13 @@ pub fn build(
     let placement = c
         .body_placement
         .ok_or("PlayWalkWorld: no body placement level")?;
-    let mut world = World::build(&c, placement, &budget)?;
+    let mut world = World::build(&c, placement, budget)?;
     let refs_before = pick::references(&world, &c);
     let mut ground = match &grid {
-        Some(a) => fo4_walk::terrain::load_with(store, a, level, &budget)?,
-        None => fo4_walk::terrain::load_around(store, &scene.cell.key, level, true, &budget)?,
+        Some(a) => fo4_walk::terrain::load_with(store, a, level, budget)?,
+        None => fo4_walk::terrain::load_around(store, &scene.cell.key, level, true, budget)?,
     };
-    ground.add_to(&mut world, &budget)?;
+    ground.add_to(&mut world, budget)?;
     let land = land_squares(&ground);
     // Terrain sources come after the cell's: no reference.
     let mut refs = refs_before;
@@ -712,7 +794,7 @@ pub fn build(
         let passed = match (o.marker_box_layers, o.marker_box_layer_records) {
             (false, _) => None,
             (true, false) => Some(Passed::Constant),
-            (true, true) => Some(match passed_layers_from_records(store, &budget) {
+            (true, true) => Some(match passed_layers_from_records(store, budget) {
                 Ok(Some(set)) => {
                     let (stand, out) = passed_difference(&set);
                     let words =
@@ -755,11 +837,11 @@ pub fn build(
             .collect();
         if let (Some(s), Some(g)) = (
             store.signature(&space_key),
-            fo4_scene::grid::grid_of(store, cell, &budget)?,
+            fo4_scene::grid::grid_of(store, cell, budget)?,
         ) {
             if s == *b"WRLD" {
                 let r = o.around as i32 + 1;
-                keys.extend(persistent_refs(store, &space_key, g, r, &budget)?);
+                keys.extend(persistent_refs(store, &space_key, g, r, budget)?);
             }
         }
         keys.sort();
@@ -789,7 +871,7 @@ pub fn build(
                 continue;
             }
             let at = [mb.placement[0], mb.placement[1], mb.placement[2]].map(f64::from);
-            let added = fo4_walk::platform::add_boxes(&mut world, &[mb], &budget)?;
+            let added = fo4_walk::platform::add_boxes(&mut world, &[mb], budget)?;
             refs.resize(world.sources.len(), None);
             for s in added {
                 refs[s as usize] = Some(k.clone());
@@ -813,7 +895,7 @@ pub fn build(
             if !door || i.editor_marker || i.disabled_by_enable_parent() || placed.contains(&k) {
                 continue;
             }
-            match crate::elevator::open_door_collision(&loader, i, limits, placement, &budget.child())
+            match crate::elevator::open_door_collision(&*loader, i, limits, placement, &budget.child())
             {
                 Ok(Some(open)) => {
                     let label = format!(
@@ -822,7 +904,7 @@ pub fn build(
                         k.object_id,
                         crate::rules::DOOR_OPEN_COLLISION
                     );
-                    let added = world.append(&open.world, &label, &budget)?;
+                    let added = world.append(&open.world, &label, budget)?;
                     refs.resize(world.sources.len(), None);
                     for s in added {
                         refs[s as usize] = Some(k.clone());
@@ -885,11 +967,11 @@ pub fn build(
         // bounds for the activation (they have no collision here).
         if let (Some(s), Some(g)) = (
             store.signature(&space),
-            fo4_scene::grid::grid_of(store, cell, &budget)?,
+            fo4_scene::grid::grid_of(store, cell, budget)?,
         ) {
             if s == *b"WRLD" {
                 let r = o.around as i32 + 1;
-                for (k, _, d) in persistent_load_doors(store, &space, g, r, &mut counts, &budget)? {
+                for (k, _, d) in persistent_load_doors(store, &space, g, r, &mut counts, budget)? {
                     let nk = norm(&k);
                     if doors.contains_key(&nk) {
                         continue;
@@ -922,14 +1004,14 @@ pub fn build(
     }
     let mut live = if o.live {
         Some(dormant(
-            &mut loader,
+            loader,
             &mut scene,
             limits,
             &refs,
             placement,
             o.light_movables,
             &mut counts,
-            &budget,
+            budget,
         )?)
     } else {
         None
@@ -950,7 +1032,7 @@ pub fn build(
                     k.plugin, k.object_id
                 );
                 let corners = held_door_corners(*frame, *lo, *hi);
-                match piece.world.add_hull(&corners, 0., &label, &budget) {
+                match piece.world.add_hull(&corners, 0., &label, budget) {
                     Ok(src) => {
                         piece.refs.resize(piece.world.sources.len(), None);
                         piece.refs[src as usize] = Some(norm(k));
@@ -1192,6 +1274,127 @@ pub fn dormant(
 mod tests {
     use super::*;
     use fo4_walk::platform::{add_boxes, MarkerBox};
+
+    fn sub(sig: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut v = sig.to_vec();
+        v.extend((data.len() as u16).to_le_bytes());
+        v.extend(data);
+        v
+    }
+    fn record(sig: &[u8; 4], id: u32, data: &[u8]) -> Vec<u8> {
+        let mut v = sig.to_vec();
+        for n in [data.len() as u32, 0, id, 0] {
+            v.extend(n.to_le_bytes());
+        }
+        v.extend(131u16.to_le_bytes());
+        v.extend(0u16.to_le_bytes());
+        v.extend(data);
+        v
+    }
+    fn group(kind: u32, id: u32, data: &[u8]) -> Vec<u8> {
+        let mut v = b"GRUP".to_vec();
+        v.extend((data.len() as u32 + 24).to_le_bytes());
+        v.extend(id.to_le_bytes());
+        v.extend(kind.to_le_bytes());
+        v.extend([0; 8]);
+        v.extend(data);
+        v
+    }
+    /// A model file with a header and no blocks.
+    fn empty_nif() -> Vec<u8> {
+        let mut v = b"Gamebryo File Format, Version 20.2.0.7\n".to_vec();
+        v.extend(0x14020007u32.to_le_bytes());
+        v.push(1);
+        for n in [12u32, 0, 130] {
+            v.extend(n.to_le_bytes());
+        }
+        v.extend([0; 4]);
+        v.extend(0u16.to_le_bytes());
+        for n in [0u32, 0, 0, 0] {
+            v.extend(n.to_le_bytes());
+        }
+        v
+    }
+
+    /// A synthetic data folder: one interior cell holding one placed
+    /// static whose model is a loose file.
+    fn one_room() -> (fo4_core::TestDir, Manifest) {
+        let temp = fo4_core::TestDir::new("play-kept-graph");
+        let root = temp.join("Data");
+        std::fs::create_dir_all(root.join("meshes")).unwrap();
+        std::fs::write(root.join("meshes/a.nif"), empty_nif()).unwrap();
+        let mut cell = sub(b"EDID", b"SyntheticRoom\0");
+        cell.extend(sub(b"DATA", &1u16.to_le_bytes()));
+        let mut rf = sub(b"NAME", &0x801u32.to_le_bytes());
+        let mut tr = Vec::new();
+        for f in [12.5f32, -2., 3., 0., 0., 0.] {
+            tr.extend(f.to_le_bytes());
+        }
+        rf.extend(sub(b"DATA", &tr));
+        let refs = group(9, 0x800, &record(b"REFR", 0x802, &rf));
+        let mut body = group(
+            2,
+            0,
+            &[record(b"CELL", 0x800, &cell), group(6, 0x800, &refs)].concat(),
+        );
+        body.extend(record(b"STAT", 0x801, &sub(b"MODL", b"a.nif\0")));
+        let mut hedr = 0.95f32.to_le_bytes().to_vec();
+        hedr.extend(0u32.to_le_bytes());
+        hedr.extend(0x900u32.to_le_bytes());
+        let mut plugin = record(b"TES4", 0, &sub(b"HEDR", &hedr));
+        plugin[8..12].copy_from_slice(&1u32.to_le_bytes());
+        plugin.extend(body);
+        std::fs::write(root.join("base.esm"), plugin).unwrap();
+        let m = Manifest {
+            game: fo4_core::Game::Fallout4,
+            archive_invalidation: None,
+            root,
+            language: "english".into(),
+            plugins: vec![fo4_core::PluginSpec {
+                name: "base.esm".into(),
+                path: "base.esm".into(),
+            }],
+            mounts: vec![fo4_core::Mount::Loose {
+                plugin: None,
+                base: None,
+                files: vec!["meshes/a.nif".into()],
+            }],
+            required_masters: vec![],
+            excluded: vec![],
+            build: Some("synthetic".into()),
+            limits: fo4_core::Limits::default(),
+        };
+        (temp, m)
+    }
+
+    /// The asset graph a build leaves is taken by the next: the model is
+    /// not read again (its file gone, the kept build is still the first
+    /// one's, a fresh build is not), and the world is the same.
+    #[test]
+    fn a_kept_graph_gives_the_next_build_the_same_world_without_reading_again() {
+        let (_temp, m) = one_room();
+        let store = Store::open(&m, &Budget::new(1 << 26)).unwrap();
+        let vfs = Vfs::mount(&m, &Budget::new(1 << 26)).unwrap();
+        let cell = FormKey {
+            plugin: "base.esm".into(),
+            object_id: 0x800,
+        };
+        let o = Options::default();
+        let mut kept = KeptGraph::default();
+        let first = build_kept(&m, &store, &vfs, &cell, o, Some(&mut kept)).unwrap();
+        assert_eq!(kept.counts, [0, 1]);
+        assert!(kept.memory_used() > 0);
+        let fresh = build(&m, &store, &vfs, &cell, o).unwrap();
+        assert_eq!(fresh.report, first.report);
+        std::fs::remove_file(m.root.join("meshes/a.nif")).unwrap();
+        let again = build_kept(&m, &store, &vfs, &cell, o, Some(&mut kept)).unwrap();
+        assert_eq!(kept.counts, [1, 1]);
+        assert_eq!(again.report, first.report);
+        assert_eq!(again.refs, first.refs);
+        assert_eq!(format!("{:?}", again.world), format!("{:?}", first.world));
+        let without = build(&m, &store, &vfs, &cell, o);
+        assert!(without.map_or(true, |b| b.report != first.report));
+    }
 
     #[test]
     fn a_bounds_box_holds_a_place_read_in_its_own_axes_widened_by_the_margin() {

@@ -1125,6 +1125,23 @@ impl Store {
             Some((record, self.overrides.form_key(m.cell, &self.order)))
         })
     }
+    /// The parent CELL of the placed occurrence `record` (a winner), as the
+    /// first pair of [`Store::placement_cells`] holding it gives it: the
+    /// same answer without building the cell keys of the occurrences before
+    /// it (one comparison each).
+    pub fn placement_cell_of(&self, record: &crate::Override) -> Option<FormKey> {
+        let winner = self
+            .overrides
+            .winner_id(record.key)
+            .is_some_and(|w| std::ptr::eq(w, record));
+        if !winner {
+            return None;
+        }
+        self.memberships
+            .iter()
+            .find(|m| std::ptr::eq(&self.overrides.history[m.history], record))
+            .map(|m| self.overrides.form_key(m.cell, &self.order))
+    }
     /// Winning placed occurrences with their parent CELL and the kind of
     /// the group that holds them (8 persistent, 9 temporary, 10 distant
     /// children; `spec/plugin.md`).

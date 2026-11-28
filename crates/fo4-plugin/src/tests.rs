@@ -1894,7 +1894,26 @@ fn typed_winners_cell_membership_and_raw_ranges() {
         store.get::<Stat>(&key, &work).unwrap_err().code,
         "RecordTypeMismatch"
     );
-    assert_eq!(store.find_cell("TestRoom", &work).unwrap(), Some(key));
+    assert_eq!(
+        store.find_cell("TestRoom", &work).unwrap(),
+        Some(key.clone())
+    );
+    // A placed winner's cell, found without building every occurrence's
+    // cell key, is the one the scan of the placements gives; an occurrence
+    // that is not the winner has none.
+    let history = &store.overrides().history;
+    let winner = store.overrides().winner(refkey).unwrap();
+    let scanned = store
+        .placement_cells()
+        .find(|(r, _)| std::ptr::eq(*r, winner))
+        .map(|(_, c)| c);
+    assert_eq!(scanned, Some(key.clone()));
+    assert_eq!(store.placement_cell_of(winner), scanned);
+    let loser = history
+        .iter()
+        .find(|o| o.signature == *b"REFR" && !std::ptr::eq(*o, winner))
+        .unwrap();
+    assert_eq!(store.placement_cell_of(loser), None);
 }
 
 #[test]

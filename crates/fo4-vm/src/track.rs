@@ -1811,10 +1811,7 @@ impl Cells {
 /// The space (interior cell or worldspace) of a placed reference's cell.
 fn space_of(store: &Store, k: &FormKey) -> Option<FormKey> {
     let w = store.overrides().winner(k)?;
-    let cell = store
-        .placement_cells()
-        .find(|(r, _)| std::ptr::eq(*r, w))
-        .map(|(_, c)| c)?;
+    let cell = store.placement_cell_of(w)?;
     match store.world(&cell) {
         Some(world) => Some(world),
         None => Some(cell),

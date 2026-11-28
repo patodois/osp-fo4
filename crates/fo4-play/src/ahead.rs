@@ -21,6 +21,12 @@ enum Told<K, T> {
     Done(Done<K, T>),
 }
 
+/// A builder the thread's loop calls once per request.
+pub type Builder<'x, K, T> = dyn FnMut(&K) -> Result<T, String> + 'x;
+
+/// The thread's request loop, handed a builder ([`Ahead::spawn_serving`]).
+pub type Serve<'s, K, T> = dyn for<'x> FnMut(&'x mut Builder<'x, K, T>) + 's;
+
 /// What the thread answers for a request a newer one replaced before its
 /// build began.
 pub const SKIPPED: &str = "PlayBuildAheadSkipped";
@@ -59,31 +65,48 @@ where
         M: FnOnce() -> G + Send + 'static,
         G: FnMut(&K) -> Result<T, String>,
     {
+        Self::spawn_serving(move |serve: &mut Serve<'_, K, T>| {
+            let mut build = make();
+            serve(&mut build);
+        })
+    }
+
+    /// Starts the thread with `body`, which runs on it and hands the
+    /// thread's request loop a builder: what the builder borrows (records
+    /// and files opened there, a cache kept from one build to the next)
+    /// lives in `body` for as long as the loop serves.
+    pub fn spawn_serving<F>(body: F) -> Result<Self, String>
+    where
+        F: FnOnce(&mut Serve<'_, K, T>) + Send + 'static,
+    {
         let (to, requests) = channel::<(u64, K)>();
         let (answers, from) = channel::<Told<K, T>>();
         let thread = std::thread::Builder::new()
             .name("play build ahead".into())
             .spawn(move || {
-                let mut build = make();
-                while let Ok(mut next) = requests.recv() {
-                    // Only the newest request is built; the older ones are
-                    // answered as skipped, for the caller to build in place.
-                    while let Ok(newer) = requests.try_recv() {
-                        let (round, k) = std::mem::replace(&mut next, newer);
-                        let skipped = Told::Done((round, k, Err(SKIPPED.into())));
-                        if answers.send(skipped).is_err() {
-                            return;
+                let mut serve = |build: &mut Builder<'_, K, T>| {
+                    while let Ok(mut next) = requests.recv() {
+                        // Only the newest request is built; the older ones
+                        // are answered as skipped, for the caller to build
+                        // in place.
+                        while let Ok(newer) = requests.try_recv() {
+                            let (round, k) = std::mem::replace(&mut next, newer);
+                            let skipped = Told::Done((round, k, Err(SKIPPED.into())));
+                            if answers.send(skipped).is_err() {
+                                return;
+                            }
+                        }
+                        let (round, k) = next;
+                        if answers.send(Told::Begun(round, k.clone())).is_err() {
+                            break;
+                        }
+                        let r = build(&k);
+                        if answers.send(Told::Done((round, k, r))).is_err() {
+                            break;
                         }
                     }
-                    let (round, k) = next;
-                    if answers.send(Told::Begun(round, k.clone())).is_err() {
-                        break;
-                    }
-                    let r = build(&k);
-                    if answers.send(Told::Done((round, k, r))).is_err() {
-                        break;
-                    }
-                }
+                };
+                body(&mut serve);
             })
             .map_err(|e| format!("PlayBuildAhead: {e}"))?;
         Ok(Self {
@@ -176,11 +199,46 @@ where
             None
         };
         let got = got.filter(|r| !matches!(r, Err(e) if e == SKIPPED));
+        self.end_round();
+        got
+    }
+
+    /// The build of `k` on the thread, waited for: [`Ahead::take`]'s answer
+    /// when it gives one, else `k` asked as the newest request (so the
+    /// thread builds it next) and its answer waited for. Ends the round.
+    /// `None` only when the thread is gone. The world is the one a build
+    /// in place gives; only where it is built differs.
+    pub fn build_waiting(&mut self, k: &K) -> Option<Result<T, String>> {
+        if let Some(got) = self.take(k) {
+            return Some(got);
+        }
+        // `take` ended the round: the request goes in the new one, alone.
+        let to = self.to.as_ref()?;
+        to.send((self.round, k.clone())).ok()?;
+        self.counts[0] += 1;
+        let mut got = None;
+        while let Ok(told) = self.from.recv() {
+            match told {
+                Told::Done((round, d, r)) if round == self.round && d == *k => {
+                    got = Some(r);
+                    break;
+                }
+                _ => {}
+            }
+        }
+        if got.is_some() {
+            self.counts[2] += 1;
+        }
+        self.end_round();
+        got
+    }
+
+    /// Ends the round: every request and answer of it is dropped.
+    fn end_round(&mut self) {
         self.round += 1;
         self.asked.clear();
         self.done.clear();
         self.begun = None;
-        got
     }
 }
 
@@ -274,6 +332,47 @@ mod tests {
         assert_eq!(w2.bounds, square_world(&[2, 0]).unwrap().bounds);
         // Taken once only.
         assert!(a.take(&[2, 0]).is_none());
+    }
+
+    /// A square not asked, or queued behind another build, is built next on
+    /// the thread and waited for, not left to the caller: the same world,
+    /// counted as asked and waited for.
+    #[test]
+    fn a_square_not_asked_is_built_on_the_thread_and_waited_for() {
+        let gate = Arc::new(Mutex::new(()));
+        let g = Arc::clone(&gate);
+        let built = Arc::new(Mutex::new(Vec::new()));
+        let b = Arc::clone(&built);
+        let mut a: Ahead<[i32; 2], World> =
+            Ahead::spawn_serving(move |serve: &mut Serve<'_, [i32; 2], World>| {
+                // What the builder keeps from one build to the next lives
+                // on the thread.
+                let mut count = 0u32;
+                serve(&mut |k: &[i32; 2]| {
+                    drop(g.lock().unwrap());
+                    count += 1;
+                    b.lock().unwrap().push((*k, count));
+                    square_world(k)
+                });
+            })
+            .unwrap();
+        // Never asked.
+        let w = a.build_waiting(&[7, 7]).unwrap().unwrap();
+        assert_eq!(w.bounds, square_world(&[7, 7]).unwrap().bounds);
+        assert_eq!(a.counts, [1, 0, 1]);
+        // Queued behind another build and replaced by a newer request.
+        let held = gate.lock().unwrap();
+        a.ask([1, 1]);
+        a.ask([2, 2]);
+        a.ask([3, 3]);
+        drop(held);
+        let w = a.build_waiting(&[2, 2]).unwrap().unwrap();
+        assert_eq!(w.bounds, square_world(&[2, 2]).unwrap().bounds);
+        // The thread kept its state between builds.
+        let order = built.lock().unwrap().clone();
+        assert_eq!(order.first(), Some(&([7, 7], 1)));
+        assert_eq!(order.last().map(|x| x.0), Some([2, 2]));
+        assert!(order.windows(2).all(|w| w[1].1 == w[0].1 + 1));
     }
 
     /// The square built ahead is the one beyond the nearest edge, once the
