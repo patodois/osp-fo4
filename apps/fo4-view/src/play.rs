@@ -1605,6 +1605,20 @@ mod enabled {
     /// 34th session's person stood 29 to 445 units from it at the house.
     pub const HERE_REACH: f64 = 512.0;
 
+    /// The placed reference the objective aid aims at: of the targets'
+    /// places `at` and the references `refs` holding them (in the same
+    /// order), the one standing at `p`.
+    pub fn aimed_reference(
+        at: &[(FormKey, [f64; 3])],
+        refs: &[FormKey],
+        p: [f64; 3],
+    ) -> Option<FormKey> {
+        at.iter()
+            .position(|(_, x)| *x == p)
+            .and_then(|i| refs.get(i))
+            .cloned()
+    }
+
     /// One act of the waits' line: the act, the subject's display name
     /// when the records give one, and its place when it stands in the
     /// walker's space.
@@ -3252,7 +3266,9 @@ mod enabled {
                                                     _ => None,
                                                 }
                                             }
-                                            S::None => held_refs.first().cloned(),
+                                            // A line's listener: the target
+                                            // the aid aims at.
+                                            S::None => aimed_reference(&at, &held_refs, *p),
                                         };
                                         let name = k.as_ref().and_then(|k| {
                                             fo4_vm::bind::base_of(store, k, &b)
@@ -4356,6 +4372,22 @@ mod enabled {
                 "objective: elsewhere"
             );
             assert!(CUE_AGAIN.starts_with(" - "));
+        }
+
+        #[test]
+        fn a_line_is_spoken_to_the_target_aimed_at_not_the_first() {
+            let k = |id| FormKey {
+                plugin: "t.esm".into(),
+                object_id: id,
+            };
+            let space = k(1);
+            let at = vec![
+                (space.clone(), [0.0, 3600.0, 0.0]),
+                (space, [10.0, 0.0, 0.0]),
+            ];
+            let refs = vec![k(5), k(6)];
+            assert_eq!(aimed_reference(&at, &refs, [10.0, 0.0, 0.0]), Some(k(6)));
+            assert_eq!(aimed_reference(&at, &refs, [1.0, 1.0, 1.0]), None);
         }
 
         #[test]
