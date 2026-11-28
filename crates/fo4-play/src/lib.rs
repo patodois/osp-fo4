@@ -21,6 +21,7 @@ pub mod elevator;
 pub mod input;
 pub mod link;
 pub mod live;
+pub mod objective;
 pub mod options;
 pub mod pick;
 pub mod report;
@@ -34,6 +35,11 @@ pub use fo4_vm::track::Point;
 
 /// Names of the play mode's rules in `spec/hypotheses.tsv`.
 pub mod rules {
+    /// The window's objective aid points at the nearest target of the
+    /// displayed objective whose alias holds a placed reference, in the
+    /// walker's space, else at the load door toward one
+    /// (`--play-objective-aim`, [`crate::objective`]).
+    pub const OBJECTIVE_AIM: &str = "play_objective_target_nearest_v1";
     /// The run's player point is the walker's feet, sampled at each of the
     /// walker's ticks and joined by straight moves.
     pub const PLAYER_FEET: &str = "play_player_point_walker_feet_v1";
@@ -250,7 +256,7 @@ pub mod rules {
     /// terrain) is not taken: the walker stands, held (`--play-land-edge`).
     pub const LAND_EDGE: &str = "play_walk_held_at_land_edge_v1";
     /// Every rule above.
-    pub const ALL: [&str; 37] = [
+    pub const ALL: [&str; 38] = [
         PLAYER_FEET,
         RUN_CLOCK,
         ACTIVATE_RAY,
@@ -288,6 +294,7 @@ pub mod rules {
         WORLD_PERSISTENT_COLLISION,
         LIGHT_MOVABLE_PASSED,
         LAND_EDGE,
+        OBJECTIVE_AIM,
     ];
 }
 

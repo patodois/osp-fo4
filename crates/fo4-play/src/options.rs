@@ -147,6 +147,10 @@ pub struct Play {
     /// against a blocking shape for the window's status line
     /// ([`walker::Held`]).
     pub held_cue: bool,
+    /// `--play-objective-aim` (`play_objective_target_nearest_v1`; a viewer
+    /// aid that changes no outcome): the window's status line says where
+    /// the displayed objective's target lies ([`crate::objective`]).
+    pub objective_aim: bool,
     /// `--play-land-edge` (`play_walk_held_at_land_edge_v1`): in a
     /// worldspace the walker does not step from a grid square with loaded
     /// terrain into one of the follow grid without it.
@@ -245,6 +249,7 @@ impl Play {
             "--play-report-walls" => &mut self.report_walls,
             "--play-report-platforms" => &mut self.report_platforms,
             "--play-held-cue" => &mut self.held_cue,
+            "--play-objective-aim" => &mut self.objective_aim,
             "--play-land-edge" => &mut self.land_edge,
             "--play-build-ahead" => &mut self.build_ahead,
             "--play-action-after-offset" => &mut self.action_offset,
@@ -710,6 +715,9 @@ impl Play {
         }
         if self.build_ahead {
             let _ = writeln!(report, "switch: the walking world of the grid square the walker nears (within {} units of its edge) is built on a thread of its own and taken at the crossing; the world is the one a build in place gives (--play-build-ahead, a play-mode policy, no rule)", crate::walker::AHEAD_LEAD);
+        }
+        if self.objective_aim {
+            let _ = writeln!(report, "switch: the window's status line points at the displayed objective's nearest target in the walker's space, else the load door toward one, else says it is elsewhere (--play-objective-aim, {}); the run is unchanged", crate::rules::OBJECTIVE_AIM);
         }
         if self.step_lookahead {
             let _ = writeln!(report, "switch: the walker's step-up tries the retries one radius, half and a quarter of a radius ahead before it takes a retry with the tick's own move that does not climb (--play-step-lookahead, {})", fo4_walk::rules::STEP_LOOKAHEAD);

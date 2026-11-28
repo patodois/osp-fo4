@@ -1478,6 +1478,9 @@ mod enabled {
         /// Where to go when the run has set no stage for a while
         /// ([`cue_line`]).
         pub cue: Option<String>,
+        /// `--play-objective-aim`: where the displayed objective's target
+        /// lies from the walker ([`aim_line`]; the status line's aid).
+        pub objective_aim: Option<String>,
         /// The walker's walking world is being built again (the run is
         /// busy with it): the HUD says loading.
         pub building: bool,
@@ -1554,7 +1557,51 @@ mod enabled {
         /// The end of the last slice handed to the run: the input's clock
         /// ([`cue_clock`]).
         clock: f64,
+        /// `--play-objective-aim`: what the objective aid has read so far
+        /// ([`Paced::publish_objective_aim`]).
+        aim: Option<ObjectiveAim>,
     }
+
+    /// What the objective aid reads once and keeps (`--play-objective-aim`):
+    /// the placements' index, each objective's target aliases, the quest
+    /// records the run has not cached, each reference's stored place, the
+    /// doors between two spaces, and the last report line.
+    #[derive(Default)]
+    struct ObjectiveAim {
+        cells: Option<fo4_vm::track::Cells>,
+        targets: BTreeMap<(FormKey, i32), Vec<i32>>,
+        infos: BTreeMap<FormKey, Option<Rc<fo4_vm::quest::QuestInfo>>>,
+        places: BTreeMap<FormKey, Option<(FormKey, [f64; 3])>>,
+        doors: BTreeMap<(FormKey, FormKey), Vec<[f64; 3]>>,
+        said: String,
+    }
+
+    /// The objective aid's words (viewer aid, `--play-objective-aim`): the
+    /// ground distance and side from the heading as the cues give them
+    /// ([`cue_side`]) to the target, or to the load door toward it, or
+    /// `objective: elsewhere`.
+    pub fn aim_line(
+        feet: [f64; 3],
+        heading: Option<f64>,
+        aim: &fo4_play::objective::Aim,
+    ) -> String {
+        use fo4_play::objective::Aim;
+        let words = |to: [f64; 3]| {
+            let d = (to[0] - feet[0]).hypot(to[1] - feet[1]);
+            format!("{d:.0} units {}", cue_side(feet, heading, to))
+        };
+        match aim {
+            Aim::Target(p) => format!("objective: {}", words(*p)),
+            Aim::Door(p) => format!("objective: door {}", words(*p)),
+            Aim::Elsewhere => "objective: elsewhere".to_string(),
+        }
+    }
+
+    /// What the asked-again cue adds (viewer policy): what is left to do at
+    /// the place it names. The 33rd session's person read `Go back` at an
+    /// open-looking checkpoint and did not know a place passed before a
+    /// stage there had run asks again when walked into.
+    pub const CUE_AGAIN: &str = " - walk in there again";
 
     /// Run seconds with no change of the run's quest log before the
     /// viewport shows where to go (viewer policy).
@@ -2833,13 +2880,140 @@ mod enabled {
                                         ),
                                     },
                                 };
-                                line.0 + &cue_tag(&key) + "\t" + &line.1
+                                line.0 + CUE_AGAIN + &cue_tag(&key) + "\t" + &line.1
                             })
                     }
                     _ => None,
                 }
             };
             s.cue = cue;
+        }
+
+        /// `--play-objective-aim` (`play_objective_target_nearest_v1`): the
+        /// displayed objective's targets ([`fo4_play::objective::targets`]),
+        /// the reference each one's alias holds now in the run
+        /// (`fo4_vm::quest::Quests::alias_holds`), their stored places, and
+        /// the aid's line for the walker's feet and heading
+        /// ([`fo4_play::objective::aim`], [`aim_line`]). Read from the run
+        /// without changing it; a report line at each change of what the
+        /// targets hold.
+        fn publish_objective_aim(&mut self, run: &View<'_, '_>) {
+            let Some(a) = self.aim.as_mut() else {
+                return;
+            };
+            let key = self.link.objective_key().cloned();
+            let (feet, space, heading, building) = match self.seen.lock() {
+                Ok(s) => (s.feet, s.space.clone(), s.heading, s.building),
+                Err(_) => return,
+            };
+            let line = match (key, feet, space) {
+                (Some((q, o)), Some(feet), Some(space)) if !building => {
+                    let store = run.store;
+                    let b = fo4_core::Budget::new(store.limits.max_memory);
+                    let ObjectiveAim {
+                        cells,
+                        targets,
+                        infos,
+                        places,
+                        doors,
+                        said,
+                    } = a;
+                    let cells = cells.get_or_insert_with(|| fo4_vm::track::Cells::read(store));
+                    let ids = targets.entry((q.clone(), o)).or_insert_with(|| {
+                        fo4_play::objective::targets(store, &q, o, &b)
+                            .map(|t| t.iter().map(|t| t.alias).collect())
+                            .unwrap_or_default()
+                    });
+                    let w = &run.vm.world;
+                    let info = w
+                        .quests
+                        .infos
+                        .get(&fo4_vm::bind::record_key(&q))
+                        .cloned()
+                        .flatten()
+                        .or_else(|| {
+                            infos
+                                .entry(q.clone())
+                                .or_insert_with(|| {
+                                    fo4_vm::quest::QuestInfo::load(store, &q, &b)
+                                        .ok()
+                                        .flatten()
+                                        .map(Rc::new)
+                                })
+                                .clone()
+                        });
+                    let mut at = Vec::new();
+                    let mut how = Vec::new();
+                    for id in ids.iter() {
+                        let held = match (&info, u32::try_from(*id)) {
+                            (Some(i), Ok(id)) => w.quests.alias_holds(w, i, id),
+                            _ => Err("no quest record or alias index"),
+                        };
+                        match held {
+                            Ok(Some(fo4_vm::quest::Fill::Record(k))) => {
+                                let p = places
+                                    .entry(k.clone())
+                                    .or_insert_with(|| {
+                                        fo4_play::objective::place_of(store, cells, &k, &b).ok()
+                                    })
+                                    .clone();
+                                match p {
+                                    Some(p) => {
+                                        how.push(format!(
+                                            "alias {id} {} in {}",
+                                            fo4_scene::timeline::key_text(&k),
+                                            fo4_scene::timeline::key_text(&p.0)
+                                        ));
+                                        at.push(p);
+                                    }
+                                    None => how.push(format!(
+                                        "alias {id} {} without a stored place",
+                                        fo4_scene::timeline::key_text(&k)
+                                    )),
+                                }
+                            }
+                            Ok(Some(fo4_vm::quest::Fill::Player)) => {
+                                how.push(format!("alias {id} the player"))
+                            }
+                            Ok(None) => how.push(format!("alias {id} empty")),
+                            Err(e) => how.push(format!("alias {id} {e}")),
+                        }
+                    }
+                    let space = fo4_scene::timeline::norm(&space);
+                    let aim = fo4_play::objective::aim(&space, feet, &at, |to| {
+                        doors
+                            .entry((space.clone(), to.clone()))
+                            .or_insert_with(|| {
+                                fo4_play::objective::doors_toward(store, cells, &space, to, &b)
+                            })
+                            .clone()
+                    });
+                    let report = format!(
+                        "objective {} {o}: {} targets ({}); aim {}",
+                        fo4_scene::timeline::key_text(&q),
+                        ids.len(),
+                        how.join(", "),
+                        match &aim {
+                            Some(fo4_play::objective::Aim::Target(_)) => "a target in this space",
+                            Some(fo4_play::objective::Aim::Door(_)) => "a door toward a target",
+                            Some(fo4_play::objective::Aim::Elsewhere) => "elsewhere",
+                            None => "none",
+                        }
+                    );
+                    if *said != report {
+                        println!(
+                            "play: objective aim at {:.3} s of the run: {report}",
+                            run.now()
+                        );
+                        *said = report;
+                    }
+                    aim.map(|x| aim_line(feet, heading, &x))
+                }
+                _ => None,
+            };
+            if let Ok(mut s) = self.seen.lock() {
+                s.objective_aim = line;
+            }
         }
 
         /// The first subtitle the viewport shows that it did not show when
@@ -2879,6 +3053,7 @@ mod enabled {
             self.publish_aim(run);
             self.publish_confirm(run);
             self.publish_cue(run);
+            self.publish_objective_aim(run);
             let mut n = self.walker.next(run);
             self.publish_start();
             if let Next::Slice(s) = &n {
@@ -3077,6 +3252,7 @@ mod enabled {
             use_why: String::new(),
             stall_said: -1.0,
             clock: 0.0,
+            aim: switches.objective_aim.then(ObjectiveAim::default),
             opens: switches
                 .opens
                 .iter()
@@ -3794,6 +3970,30 @@ mod enabled {
             let again = quest_progress(&[(3, Change::StageSet(40))], &mut obj);
             assert!(!again.0 && again.1 == ["a stage set again"]);
             assert!(quest_progress(&[(5, Change::Started)], &mut obj).0);
+        }
+
+        #[test]
+        fn the_objective_aid_says_how_far_and_which_side_or_elsewhere() {
+            use fo4_play::objective::Aim;
+            // Heading +X: a target 2400 units ahead and 30 degrees left.
+            let to = [
+                2400.0 * 30f64.to_radians().cos(),
+                2400.0 * 30f64.to_radians().sin(),
+                0.0,
+            ];
+            assert_eq!(
+                aim_line([0.0; 3], Some(0.0), &Aim::Target(to)),
+                "objective: 2400 units ahead, bear left"
+            );
+            assert_eq!(
+                aim_line([0.0; 3], Some(0.0), &Aim::Door([0.0, -300.0, 0.0])),
+                "objective: door 300 units to the right"
+            );
+            assert_eq!(
+                aim_line([0.0; 3], Some(0.0), &Aim::Elsewhere),
+                "objective: elsewhere"
+            );
+            assert!(CUE_AGAIN.starts_with(" - "));
         }
 
         #[test]

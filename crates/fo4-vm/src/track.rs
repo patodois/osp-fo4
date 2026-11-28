@@ -1726,7 +1726,7 @@ pub fn stored_position(
 /// read once ([`Cells`]) instead of searched for each reference: the same
 /// answers ([`Cells::read`] keeps a record's first membership, as
 /// [`space_of`] finds it).
-pub(crate) fn stored_position_with(
+pub fn stored_position_with(
     store: &Store,
     max: u64,
     k: &FormKey,
@@ -1798,7 +1798,7 @@ impl Cells {
         Cells(m)
     }
     /// [`space_of`] through the index.
-    fn space(&self, store: &Store, k: &FormKey) -> Option<FormKey> {
+    pub fn space(&self, store: &Store, k: &FormKey) -> Option<FormKey> {
         let w = store.overrides().winner(k)?;
         let cell = self.0.get(&(std::ptr::from_ref(w) as usize))?.clone();
         match store.world(&cell) {

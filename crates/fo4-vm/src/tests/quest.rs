@@ -826,3 +826,39 @@ fn a_stage_number_stored_twice_counts_its_fragment_once() {
     assert_eq!(i.stages.len(), 2);
     assert_eq!(i.unmapped_fragments, 0);
 }
+
+/// The objective aid's reading of an alias (`Quests::alias_holds`): the
+/// fill a run set first (a placed record's object, or none), else the
+/// forced reference; an alias the record lacks is an error. Nothing the
+/// run records about the rules it used changes.
+#[test]
+fn an_alias_holds_the_runs_fill_else_its_forced_reference() {
+    let store = store();
+    let b = Budget::new(8 << 20);
+    let info = quest::QuestInfo::load(&store, &key(Q1), &b)
+        .unwrap()
+        .unwrap();
+    let mut w = crate::World::default();
+    let forced = Ok(Some(quest::Fill::Record(key(BOX))));
+    assert_eq!(w.quests.alias_holds(&w, &info, 0), forced);
+    assert_eq!(
+        w.quests.alias_holds(&w, &info, 7),
+        Err("no reference alias of that index")
+    );
+    let o = crate::data::record_object(&mut w, &store, &key(STAT), "Form", &b).unwrap();
+    let mut state = quest::QuestState::default();
+    state.fills.insert(0, Val::Object(o));
+    w.quests
+        .states
+        .insert(crate::bind::record_key(&key(Q1)), state);
+    assert_eq!(
+        w.quests.alias_holds(&w, &info, 0),
+        Ok(Some(quest::Fill::Record(key(STAT))))
+    );
+    if let Some(s) = w.quests.states.values_mut().next() {
+        s.fills.insert(0, Val::None);
+    }
+    assert_eq!(w.quests.alias_holds(&w, &info, 0), Ok(None));
+    assert!(w.quests.unique_used.borrow().is_empty());
+    assert!(w.quests.location_used.borrow().is_empty());
+}

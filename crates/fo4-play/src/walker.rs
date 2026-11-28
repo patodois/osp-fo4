@@ -338,6 +338,20 @@ pub struct Held {
     /// The last blocked tick was held at the edge of the loaded land
     /// (`play_walk_held_at_land_edge_v1`), not by a shape.
     pub edge: bool,
+    /// Where the holding contact lies from the feet on the ground: the unit
+    /// horizontal direction against the normal of the wall contact the
+    /// last blocked tick recorded ([`toward_contact`]); `None` when none
+    /// was recorded or it faced up or down.
+    pub toward: Option<[f64; 2]>,
+}
+
+/// The unit horizontal direction from the walker toward a wall contact
+/// whose normal (from the shape toward the walker) is `normal`: the
+/// normal's horizontal part reversed; `None` when it has almost none (a
+/// floor or ceiling).
+pub fn toward_contact(normal: [f64; 3]) -> Option<[f64; 2]> {
+    let h = normal[0].hypot(normal[1]);
+    (h > 0.05).then(|| [-normal[0] / h, -normal[1] / h])
 }
 
 /// Whether a tick from `from` to `to` leaves the loaded land: `from`'s
@@ -355,6 +369,8 @@ pub fn off_land(land: &std::collections::BTreeSet<[i32; 2]>, from: [f64; 3], to:
 /// from its start end it (a blocked tick then starts another); otherwise a
 /// hold goes on through ticks that are not blocked (a wedged walker's
 /// step-up tries). `edge`: the tick was held at the land's edge.
+/// `toward`: where the tick's wall contact lies ([`toward_contact`]).
+#[allow(clippy::too_many_arguments)]
 pub fn next_held(
     prev: Option<Held>,
     t: f64,
@@ -363,6 +379,7 @@ pub fn next_held(
     feet: [f64; 3],
     top: Option<f64>,
     edge: bool,
+    toward: Option<[f64; 2]>,
 ) -> Option<Held> {
     if !keys {
         return None;
@@ -372,6 +389,11 @@ pub fn next_held(
         Some(h) if across(h.at) <= HELD_PROGRESS => Some(Held {
             top: if blocked { top.or(h.top) } else { h.top },
             edge: if blocked { edge } else { h.edge },
+            toward: if blocked {
+                toward.or(h.toward)
+            } else {
+                h.toward
+            },
             ..h
         }),
         _ => blocked.then_some(Held {
@@ -379,6 +401,7 @@ pub fn next_held(
             at: feet,
             top,
             edge,
+            toward,
         }),
     }
 }
@@ -2196,7 +2219,8 @@ impl Walker {
             None
         };
         if self.opts.held_cue {
-            self.held = next_held(self.held, to, keys, s.blocked, s.feet, top, edge);
+            let toward = s.wall.and_then(|w| toward_contact(w.normal));
+            self.held = next_held(self.held, to, keys, s.blocked, s.feet, top, edge, toward);
         }
         {
             let mut log = self.log.borrow_mut();
@@ -3875,13 +3899,16 @@ mod tests {
     #[test]
     fn a_hold_begins_blocked_and_ends_with_progress_or_no_key() {
         let f = |x: f64| [x, 0.0, 0.0];
-        assert_eq!(next_held(None, 1.0, true, false, f(0.0), None, false), None);
-        let h = next_held(None, 1.0, true, true, f(0.0), Some(30.0), false).unwrap();
+        assert_eq!(
+            next_held(None, 1.0, true, false, f(0.0), None, false, None),
+            None
+        );
+        let h = next_held(None, 1.0, true, true, f(0.0), Some(30.0), false, None).unwrap();
         assert_eq!((h.since, h.top), (1.0, Some(30.0)));
         // Wedged: unblocked step-up tries and a few units of jitter keep it.
-        let h2 = next_held(Some(h), 1.5, true, false, f(3.0), None, false).unwrap();
+        let h2 = next_held(Some(h), 1.5, true, false, f(3.0), None, false, None).unwrap();
         assert_eq!((h2.since, h2.top), (1.0, Some(30.0)));
-        let h3 = next_held(Some(h2), 2.0, true, true, f(-2.0), Some(70.0), false).unwrap();
+        let h3 = next_held(Some(h2), 2.0, true, true, f(-2.0), Some(70.0), false, None).unwrap();
         assert_eq!((h3.since, h3.top), (1.0, Some(70.0)));
         // Progress ends it; blocked again further on starts another.
         assert_eq!(
@@ -3892,15 +3919,28 @@ mod tests {
                 false,
                 f(HELD_PROGRESS + 1.0),
                 None,
-                false
+                false,
+                None
             ),
             None
         );
-        let h4 = next_held(Some(h3), 2.1, true, true, f(20.0), None, false).unwrap();
+        let h4 = next_held(Some(h3), 2.1, true, true, f(20.0), None, false, None).unwrap();
         assert_eq!(h4.since, 2.1);
+        // The side of the contact: the blocked tick's, kept through
+        // unblocked tries, the newest blocked tick's when it records one.
+        let left = Some([0.0, 1.0]);
+        let a = next_held(None, 3.0, true, true, f(0.0), None, false, left).unwrap();
+        assert_eq!(a.toward, left);
+        let b = next_held(Some(a), 3.1, true, false, f(1.0), None, false, None).unwrap();
+        assert_eq!(b.toward, left);
+        let right = Some([0.0, -1.0]);
+        let c = next_held(Some(b), 3.2, true, true, f(1.0), None, false, right).unwrap();
+        assert_eq!(c.toward, right);
+        assert_eq!(toward_contact([0.0, -1.0, 0.0]), Some([0.0, 1.0]));
+        assert_eq!(toward_contact([0.0, 0.0, 1.0]), None);
         // No key: no hold.
         assert_eq!(
-            next_held(Some(h3), 2.2, false, true, f(0.0), None, false),
+            next_held(Some(h3), 2.2, false, true, f(0.0), None, false, None),
             None
         );
     }

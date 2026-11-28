@@ -236,6 +236,10 @@ pub struct Shown {
     /// run started, or has just stopped ([`platform_status`]): the status
     /// line says so when nothing else holds it.
     pub platform: Option<String>,
+    /// `--play-objective-aim`: where the displayed objective's target lies
+    /// (`crate::play::aim_line`), on the status line when nothing above
+    /// holds it.
+    pub objective_aim: Option<String>,
 }
 
 /// A named platform as the status line reads it: the boxes of its moving
@@ -362,29 +366,71 @@ pub const HELD_LINGER: f64 = 8.0;
 /// shown for it to linger (as `fo4_play::walker::HELD_PROGRESS`).
 pub const HELD_LINGER_ACROSS: f64 = 8.0;
 
-/// What the held cue keeps between frames: its text, the feet where it was
-/// last given and that second ([`held_cue`]).
-pub type HeldKept = (String, [f64; 3], f64);
+/// Degrees either side of the view's heading within which the holding
+/// contact is said to be `ahead`; from there to 135 degrees it is at the
+/// left or right, beyond that behind. Viewer policy: the 33rd session's
+/// person stood at a barricade with the forward view open while a rail at
+/// the feet, to the side, held the walker, and took a full turn to see it.
+pub const HELD_AHEAD: f64 = 50.0;
 
-/// The held cue shown at second `t` with the feet at `feet`: the cue
-/// [`held_status`] gives, kept (text, feet, second last given) for
-/// [`HELD_LINGER`] after it stops giving one while the feet stay within
-/// [`HELD_LINGER_ACROSS`] of where it was. Returns the cue and what to keep.
+/// Where the holding contact lies from the view: `toward`, the unit
+/// horizontal direction from the feet toward it
+/// (`fo4_play::walker::Held::toward`), against `heading` (degrees from +X
+/// towards +Y, the camera's); `None` when either is not known.
+pub fn held_side(toward: Option<[f64; 2]>, heading: Option<f64>) -> Option<&'static str> {
+    let (d, h) = (toward?, heading?);
+    let rel = (d[1].atan2(d[0]).to_degrees() - h + 180.0).rem_euclid(360.0) - 180.0;
+    Some(match rel {
+        r if r.abs() <= HELD_AHEAD => "ahead",
+        r if (HELD_AHEAD..=135.0).contains(&r) => "at your left",
+        r if (-135.0..=-HELD_AHEAD).contains(&r) => "at your right",
+        _ => "behind you",
+    })
+}
+
+/// The held cue's words: [`held_status`]'s, with the side of the contact
+/// ([`held_side`]) after them when it is known (`blocked - at your left`,
+/// `blocked - low obstacle at your left`); never at the land's edge.
+pub fn held_words(status: &str, side: Option<&str>) -> String {
+    match side {
+        Some(_) if status.ends_with("no ground beyond") => status.to_string(),
+        Some(side) if status == "blocked" => format!("blocked - {side}"),
+        Some(side) => format!("{status} {side}"),
+        None => status.to_string(),
+    }
+}
+
+/// What the held cue keeps between frames: [`held_status`]'s text, the
+/// direction toward the contact, the feet where it was last given and that
+/// second ([`held_cue`]).
+pub type HeldKept = (String, Option<[f64; 2]>, [f64; 3], f64);
+
+/// The held cue shown at second `t` with the feet at `feet` and the view's
+/// heading `heading`: the cue [`held_status`] gives with the side of the
+/// contact `toward` ([`held_words`]), kept (text, direction, feet, second
+/// last given) for [`HELD_LINGER`] after it stops giving one while the feet
+/// stay within [`HELD_LINGER_ACROSS`] of where it was; the side is said
+/// again from the heading each frame, so a person turning to look sees it
+/// come ahead. Returns the cue and what to keep.
 pub fn held_cue(
     held: Option<(f64, Option<f64>, bool)>,
+    toward: Option<[f64; 2]>,
+    heading: Option<f64>,
     feet: [f64; 3],
     t: f64,
     kept: Option<HeldKept>,
 ) -> (Option<String>, Option<HeldKept>) {
     if let Some(s) = held_status(held, t) {
-        return (Some(s.clone()), Some((s, feet, t)));
+        let words = held_words(&s, held_side(toward, heading));
+        return (Some(words), Some((s, toward, feet, t)));
     }
     match kept {
-        Some((s, at, since))
+        Some((s, toward, at, since))
             if t - since < HELD_LINGER
                 && (at[0] - feet[0]).hypot(at[1] - feet[1]) <= HELD_LINGER_ACROSS =>
         {
-            (Some(s.clone()), Some((s, at, since)))
+            let words = held_words(&s, held_side(toward, heading));
+            (Some(words), Some((s, toward, at, since)))
         }
         _ => (None, None),
     }
@@ -418,7 +464,7 @@ impl Shown {
                 (true, true) => "paused - loading".into(),
                 (true, false) => "paused".into(),
                 (false, true) => "loading".into(),
-                (false, false) => self.platform.clone()?,
+                (false, false) => self.platform.clone().or(self.objective_aim.clone())?,
             },
         };
         let t = fit(&ascii(&t), columns);
@@ -616,16 +662,49 @@ mod tests {
     #[test]
     fn the_held_cue_lingers_after_the_key_is_let_go_while_the_feet_stay() {
         let feet = [0.0, 0.0, 0.0];
-        let (cue, kept) = held_cue(Some((10.0, Some(30.0), false)), feet, 11.0, None);
-        assert_eq!(cue.as_deref(), Some("blocked - low obstacle"));
-        let (cue, kept2) = held_cue(None, [3.0, 0.0, 0.0], 12.5, kept.clone());
-        assert_eq!(cue.as_deref(), Some("blocked - low obstacle"));
+        let cue = |held, f, t, kept| held_cue(held, None, None, f, t, kept);
+        let (c, kept) = cue(Some((10.0, Some(30.0), false)), feet, 11.0, None);
+        assert_eq!(c.as_deref(), Some("blocked - low obstacle"));
+        let (c, kept2) = cue(None, [3.0, 0.0, 0.0], 12.5, kept.clone());
+        assert_eq!(c.as_deref(), Some("blocked - low obstacle"));
         // Six seconds after the key was let go, the walker still there.
-        let (cue, kept3) = held_cue(None, feet, 17.0, kept2);
-        assert_eq!(cue.as_deref(), Some("blocked - low obstacle"));
-        assert_eq!(held_cue(None, feet, 19.1, kept3), (None, None));
-        assert_eq!(held_cue(None, [20.0, 0.0, 0.0], 11.5, kept), (None, None));
-        assert_eq!(held_cue(None, feet, 11.5, None), (None, None));
+        let (c, kept3) = cue(None, feet, 17.0, kept2);
+        assert_eq!(c.as_deref(), Some("blocked - low obstacle"));
+        assert_eq!(cue(None, feet, 19.1, kept3), (None, None));
+        assert_eq!(cue(None, [20.0, 0.0, 0.0], 11.5, kept), (None, None));
+        assert_eq!(cue(None, feet, 11.5, None), (None, None));
+    }
+
+    /// The 33rd session's barricade: the view open ahead, a rail at the
+    /// feet to the side holding the walker. The cue says which side, on
+    /// both sides, with the low wording when it applies, and says it again
+    /// from the heading while the person turns after letting go.
+    #[test]
+    fn the_held_cue_says_on_which_side_the_contact_is() {
+        let feet = [0.0; 3];
+        let tall = Some((10.0, Some(90.0), false));
+        let low = Some((10.0, Some(20.0), false));
+        // Heading +X (0 degrees): +Y is the left, -Y the right.
+        let (left, _) = held_cue(tall, Some([0.0, 1.0]), Some(0.0), feet, 11.0, None);
+        assert_eq!(left.as_deref(), Some("blocked - at your left"));
+        let (right, _) = held_cue(tall, Some([0.0, -1.0]), Some(0.0), feet, 11.0, None);
+        assert_eq!(right.as_deref(), Some("blocked - at your right"));
+        let (ahead, _) = held_cue(low, Some([1.0, 0.2]), Some(0.0), feet, 11.0, None);
+        assert_eq!(ahead.as_deref(), Some("blocked - low obstacle ahead"));
+        let (low_right, kept) = held_cue(low, Some([0.0, -1.0]), Some(0.0), feet, 11.0, None);
+        assert_eq!(
+            low_right.as_deref(),
+            Some("blocked - low obstacle at your right")
+        );
+        // Let go, then turned right by 90 degrees: the contact is ahead.
+        let (turned, _) = held_cue(None, None, Some(-90.0), feet, 12.0, kept);
+        assert_eq!(turned.as_deref(), Some("blocked - low obstacle ahead"));
+        assert_eq!(held_side(Some([-1.0, 0.0]), Some(0.0)), Some("behind you"));
+        assert_eq!(held_side(None, Some(0.0)), None);
+        // The land's edge names no side.
+        let edge = Some((10.0, None, true));
+        let (e, _) = held_cue(edge, Some([0.0, 1.0]), Some(0.0), feet, 11.0, None);
+        assert_eq!(e.as_deref(), Some("blocked - no ground beyond"));
     }
 
     /// The 31st session's long objective ran under the status line's place
@@ -812,5 +891,30 @@ mod tests {
         assert_eq!(r.size[1] as usize, 2 * 2 + 3 * (7 + 2) - 2);
         let without = Shown { confirm: None, ..s };
         assert_eq!(without.text(Slot::Prompt, 80).unwrap(), "E  open DOOR");
+    }
+
+    /// The objective aid stands on the status line when nothing else
+    /// holds it, and gives way to the held cue, a platform and loading.
+    #[test]
+    fn the_objective_aid_is_on_the_status_line_when_nothing_else_is() {
+        let aid = Shown {
+            objective_aim: Some("objective: 2400 units to the left".into()),
+            ..Shown::default()
+        };
+        assert_eq!(
+            aid.text(Slot::Status, 80).as_deref(),
+            Some("objective: 2400 units to the left")
+        );
+        let held = Shown {
+            platform: Some("blocked".into()),
+            ..aid.clone()
+        };
+        assert_eq!(held.text(Slot::Status, 80).as_deref(), Some("blocked"));
+        let loading = Shown {
+            loading: true,
+            ..aid.clone()
+        };
+        assert_eq!(loading.text(Slot::Status, 80).as_deref(), Some("loading"));
+        assert_eq!(Shown::default().text(Slot::Status, 80), None);
     }
 }

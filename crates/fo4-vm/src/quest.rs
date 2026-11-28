@@ -984,6 +984,48 @@ impl Quests {
 }
 
 impl Quests {
+    /// What a reference alias of a quest holds now, read without changing
+    /// the run or what it records about the rules it used (a viewer's
+    /// reading): the fill a run set (`Ok(None)` when it set none or
+    /// cleared it), else the alias's forced reference or location special
+    /// reference ([`QuestInfo::fill_of`] under the run's location switch),
+    /// else, when the run reads unique actors, the unique actor's placed
+    /// reference. The location readings after the list's
+    /// ([`Quests::fill_location`]) are not taken here. `info`: the quest's
+    /// record as [`info_by_key`] reads it.
+    pub fn alias_holds(
+        &self,
+        w: &World,
+        info: &QuestInfo,
+        id: u32,
+    ) -> Result<Option<Fill>, &'static str> {
+        let key = bind::record_key(&info.key);
+        let set = i32::try_from(id)
+            .ok()
+            .and_then(|i| self.states.get(&key)?.fills.get(&i));
+        match set {
+            Some(Val::Object(o)) => {
+                return w
+                    .objects
+                    .get(*o)
+                    .and_then(|x| x.key.as_deref())
+                    .and_then(key_record)
+                    .map(|k| Some(Fill::Record(k)))
+                    .ok_or("the run's fill is an object that is not a placed record");
+            }
+            Some(Val::None) => return Ok(None),
+            Some(_) => return Err("the run's fill is not a reference"),
+            None => {}
+        }
+        match info.fill_of(id, self.location_fills)? {
+            Some(k) => Ok(Some(Fill::Record(k))),
+            None => match (&self.unique, info.unique_actors.get(&id)) {
+                (Some(u), Some(base)) => u.fill(base).map(Some),
+                _ => Ok(None),
+            },
+        }
+    }
+
     /// [`QuestInfo::fill_of`] with the location readings the run turns on
     /// after the list's: repeated rows naming one reference
     /// (`quest_alias_location_ref_distinct_v1`), then, where the list has

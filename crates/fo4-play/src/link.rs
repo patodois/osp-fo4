@@ -63,6 +63,9 @@ pub struct Link {
     objectives: BTreeMap<(FormKey, i32), Option<String>>,
     /// The subtitle texts of the last status sent ([`Link::texts`]).
     last_texts: Vec<String>,
+    /// The objective of the last status sent: quest and objective index
+    /// ([`Link::objective_key`]).
+    objective_key: Option<(FormKey, i32)>,
 }
 
 impl Link {
@@ -77,6 +80,7 @@ impl Link {
             run: crate::live::RunState::default(),
             objectives: BTreeMap::new(),
             last_texts: Vec::new(),
+            objective_key: None,
         }
     }
 
@@ -85,6 +89,12 @@ impl Link {
     /// the last time the run asked for input.
     pub fn texts(&self) -> &[String] {
         &self.last_texts
+    }
+
+    /// The objective the last status sent showed: its quest and objective
+    /// index ([`crate::state::current_objective`]).
+    pub fn objective_key(&self) -> Option<&(FormKey, i32)> {
+        self.objective_key.as_ref()
     }
 
     /// The status at the run's present second; the timeline is read again
@@ -97,6 +107,7 @@ impl Link {
             self.timeline = run.timeline();
         }
         let changed = self.visibility.update(run.vm) || self.sent_visibility == 0;
+        self.objective_key = None;
         let moved = self.run.update(run.vm);
         let now = run.now();
         let mut status = Status {
@@ -109,6 +120,7 @@ impl Link {
             status.texts = spoken_texts(&f);
             status.notes = spoken_notes(&f);
             if let Some(k) = current_objective(&f) {
+                self.objective_key = Some(k.clone());
                 if !self.objectives.contains_key(&k) {
                     let (m, vfs) = run.sources;
                     let b = fo4_core::Budget::new(m.limits.max_memory);

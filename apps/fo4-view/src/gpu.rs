@@ -2128,6 +2128,8 @@ fn hud_update(
         Some(feet) => {
             let (cue, keep) = crate::hud::held_cue(
                 seen.held.map(|h| (h.since, h.top, h.edge)),
+                seen.held.and_then(|h| h.toward),
+                seen.heading,
                 feet,
                 seen.t,
                 held_kept.take(),
@@ -2162,6 +2164,7 @@ fn hud_update(
             || stood,
         ending: person.as_ref().is_some_and(|x| x.person.ended),
         platform,
+        objective_aim: seen.objective_aim.clone(),
     };
     // The log names what holds the status line each time it changes
     // (measurement only: what a person saw as "loading").
@@ -2678,6 +2681,8 @@ struct PlayWatch {
     prompt: Option<WatchedPrompt>,
     /// The viewport's where-to-go cue at the last change.
     cue: Option<Option<String>>,
+    /// The objective aid at the last change (`--play-objective-aim`).
+    aim: Option<Option<String>>,
 }
 
 /// What [`PlayWatch`] compares for its prompt lines: the prompt, the aim's
@@ -2721,6 +2726,7 @@ impl PlayWatch {
                     sample: 0.0,
                     prompt: None,
                     cue: None,
+                    aim: None,
                 })
             }
             Err(e) => {
@@ -2878,6 +2884,13 @@ fn watch_play<F: bevy::ecs::query::QueryFilter>(
             seen.cue.as_deref().unwrap_or("-")
         ));
         watch.cue = Some(seen.cue.clone());
+    }
+    if watch.aim.as_ref() != Some(&seen.objective_aim) {
+        lines.push(format!(
+            "aim\t{t:.3}\t{}",
+            seen.objective_aim.as_deref().unwrap_or("-")
+        ));
+        watch.aim = Some(seen.objective_aim.clone());
     }
     let mut wrote = !lines.is_empty() || walked;
     for l in lines {

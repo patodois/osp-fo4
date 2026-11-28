@@ -124,6 +124,12 @@
 # the same run, with less of the play clock standing (a play-mode policy,
 # no rule).
 --play-build-ahead
+# The status line says how far and on which side the displayed objective's
+# target lies, or the load door toward it, or that it is elsewhere, when
+# nothing else holds the line: of several targets the nearest in the
+# walker's space, whatever their conditions say
+# (play_objective_target_nearest_v1).
+--play-objective-aim
 # E meets what the crosshair enters first (play_activate_ray_first_met_v1).
 --play-pick-first-met
 # The caller's actions held until a stage keep their offset from it, and the
