@@ -495,6 +495,9 @@ pub struct Log {
     /// The held doors' boxes (`--play-held-doors`): (second, door, whether
     /// its box entered the walking world or left it, and why).
     pub held_doors: Vec<(f64, FormKey, bool, HeldWhy)>,
+    /// The static leaves (`--play-static-leaf-collision`): (second, leaf,
+    /// whether its collision left the walking world or came back).
+    pub leaves: Vec<(f64, FormKey, bool)>,
     /// With [`Options::report_walls`]: each stretch of blocked ticks
     /// against the same source, (first second, last second, ticks, what
     /// blocked: [`Live::describe_source`], the highest the shapes holding
@@ -873,6 +876,8 @@ pub struct Walker {
     state: RunState,
     /// The held doors whose boxes the log last gave as standing.
     held_logged: std::collections::BTreeSet<FormKey>,
+    /// The static leaves whose collision the walker last logged as out.
+    leaves_logged: std::collections::BTreeSet<FormKey>,
     /// `--play-report-platforms`: each named platform's state the log last
     /// gave ([`platform_state`]).
     platforms_logged: Vec<String>,
@@ -1055,6 +1060,7 @@ impl Walker {
             live,
             state: RunState::reading_doors(opts.held_doors),
             held_logged: Default::default(),
+            leaves_logged: Default::default(),
             platforms_logged: Vec::new(),
             held: None,
             land: None,
@@ -2528,6 +2534,13 @@ impl Walker {
                 }
             }
             self.toggled_open.clear();
+        }
+        if self.opts.static_leaves {
+            let now = self.live.leaves_letting().clone();
+            for k in now.symmetric_difference(&self.leaves_logged) {
+                log.leaves.push((self.t, k.clone(), now.contains(k)));
+            }
+            self.leaves_logged = now;
         }
         Ok(())
     }

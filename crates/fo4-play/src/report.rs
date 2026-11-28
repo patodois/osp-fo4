@@ -85,6 +85,19 @@ pub fn walker(l: &Log, report: &mut String) {
             crate::rules::HELD_DOORS
         );
     }
+    for (t, leaf, out) in &l.leaves {
+        let _ = writeln!(
+            report,
+            "static leaf: at {t} s the collision of {} {} the walking world ({})",
+            fo4_vm::bind::record_key(leaf),
+            if *out {
+                "left (no collision marker box meeting it stands)"
+            } else {
+                "came back (a box meeting it stands)"
+            },
+            crate::rules::STATIC_LEAF_COLLISION
+        );
+    }
     if l.ahead > 0 {
         let _ = writeln!(
             report,
