@@ -151,6 +151,11 @@ pub struct Play {
     /// aid that changes no outcome): the window's status line says where
     /// the displayed objective's target lies ([`crate::objective`]).
     pub objective_aim: bool,
+    /// `--play-objective-route` (`play_objective_route_navmesh_v1`; a
+    /// viewer aid that changes no outcome): under `--play-objective-aim`
+    /// the line gives the next turn of the way over the stored navigation
+    /// meshes ([`crate::route`]).
+    pub objective_route: bool,
     /// `--play-land-edge` (`play_walk_held_at_land_edge_v1`): in a
     /// worldspace the walker does not step from a grid square with loaded
     /// terrain into one of the follow grid without it.
@@ -250,6 +255,7 @@ impl Play {
             "--play-report-platforms" => &mut self.report_platforms,
             "--play-held-cue" => &mut self.held_cue,
             "--play-objective-aim" => &mut self.objective_aim,
+            "--play-objective-route" => &mut self.objective_route,
             "--play-land-edge" => &mut self.land_edge,
             "--play-build-ahead" => &mut self.build_ahead,
             "--play-action-after-offset" => &mut self.action_offset,
@@ -718,6 +724,9 @@ impl Play {
         }
         if self.objective_aim {
             let _ = writeln!(report, "switch: the window's status line points at the displayed objective's nearest target in the walker's space, else the load door toward one, else says it is elsewhere (--play-objective-aim, {}); the run is unchanged", crate::rules::OBJECTIVE_AIM);
+        }
+        if self.objective_route {
+            let _ = writeln!(report, "switch: the objective aid gives the next turn of the way over the stored navigation meshes of the cells between the walker and the point it aims at, found on a thread of its own, else the straight line (--play-objective-route, {}); the run is unchanged", crate::rules::OBJECTIVE_ROUTE);
         }
         if self.step_lookahead {
             let _ = writeln!(report, "switch: the walker's step-up tries the retries one radius, half and a quarter of a radius ahead before it takes a retry with the tick's own move that does not climb (--play-step-lookahead, {})", fo4_walk::rules::STEP_LOOKAHEAD);

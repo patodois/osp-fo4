@@ -25,6 +25,7 @@ pub mod objective;
 pub mod options;
 pub mod pick;
 pub mod report;
+pub mod route;
 mod run;
 pub mod state;
 pub mod walker;
@@ -40,6 +41,10 @@ pub mod rules {
     /// walker's space, else at the load door toward one
     /// (`--play-objective-aim`, [`crate::objective`]).
     pub const OBJECTIVE_AIM: &str = "play_objective_target_nearest_v1";
+    /// Under `OBJECTIVE_AIM`, the aid gives the way over the stored
+    /// navigation meshes to the point it aims at and that way's next turn
+    /// (`--play-objective-route`, [`crate::route`]).
+    pub const OBJECTIVE_ROUTE: &str = "play_objective_route_navmesh_v1";
     /// The run's player point is the walker's feet, sampled at each of the
     /// walker's ticks and joined by straight moves.
     pub const PLAYER_FEET: &str = "play_player_point_walker_feet_v1";
@@ -256,7 +261,7 @@ pub mod rules {
     /// terrain) is not taken: the walker stands, held (`--play-land-edge`).
     pub const LAND_EDGE: &str = "play_walk_held_at_land_edge_v1";
     /// Every rule above.
-    pub const ALL: [&str; 38] = [
+    pub const ALL: [&str; 39] = [
         PLAYER_FEET,
         RUN_CLOCK,
         ACTIVATE_RAY,
@@ -295,6 +300,7 @@ pub mod rules {
         LIGHT_MOVABLE_PASSED,
         LAND_EDGE,
         OBJECTIVE_AIM,
+        OBJECTIVE_ROUTE,
     ];
 }
 

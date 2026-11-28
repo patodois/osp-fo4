@@ -1574,6 +1574,65 @@ mod enabled {
         places: BTreeMap<FormKey, Option<(FormKey, [f64; 3])>>,
         doors: BTreeMap<(FormKey, FormKey), Vec<[f64; 3]>>,
         said: String,
+        /// `--play-objective-route`: the way's thread (started at the first
+        /// need), the last request sent, the newest answer and its report.
+        route: bool,
+        router: Option<fo4_play::route::Router>,
+        asked: Option<fo4_play::route::Ask>,
+        way: Option<(fo4_play::route::Ask, Result<fo4_play::route::Way, String>)>,
+        route_said: String,
+    }
+
+    /// How far the walker walks (game units on the ground) before the way
+    /// is asked for again from where it stands (viewer policy), and how far
+    /// the aimed point may move for an answer to still stand for it.
+    pub const ROUTE_RENEW: f64 = 256.0;
+    pub const ROUTE_SAME_GOAL: f64 = 32.0;
+
+    /// The objective aid's words with the way over the stored meshes
+    /// (`--play-objective-route`, `play_objective_route_navmesh_v1`): the
+    /// straight distance to the aimed point as [`aim_line`] gives it, then
+    /// the next turn of the way ([`fo4_play::route::next_turn`]): `- next
+    /// turn N units <side>` when a corner comes before the aimed point,
+    /// the side of the aimed point's end of the way when none does, and the
+    /// way left in brackets; `(no stored way: straight line)` with the
+    /// straight side when the search found none; [`aim_line`]'s words while
+    /// no answer has come.
+    pub fn route_line(
+        feet: [f64; 3],
+        heading: Option<f64>,
+        aim: &fo4_play::objective::Aim,
+        way: Option<&Result<fo4_play::route::Way, String>>,
+    ) -> String {
+        use fo4_play::objective::Aim;
+        let (door, to) = match aim {
+            Aim::Target(p) => ("", *p),
+            Aim::Door(p) => ("door ", *p),
+            Aim::Elsewhere => return aim_line(feet, heading, aim),
+        };
+        let ground = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        let d = ground(feet, to);
+        match way {
+            Some(Err(_)) => format!(
+                "objective: {door}{d:.0} units {} (no stored way: straight line)",
+                cue_side(feet, heading, to)
+            ),
+            Some(Ok(w)) => match fo4_play::route::next_turn(&w.points, feet) {
+                Some(t) if t.last => format!(
+                    "objective: {door}{d:.0} units {} (way {:.0})",
+                    cue_side(feet, heading, t.at),
+                    t.left
+                ),
+                Some(t) => format!(
+                    "objective: {door}{d:.0} units - next turn {:.0} units {} (way {:.0})",
+                    ground(feet, t.at),
+                    cue_side(feet, heading, t.at),
+                    t.left
+                ),
+                None => aim_line(feet, heading, aim),
+            },
+            None => aim_line(feet, heading, aim),
+        }
     }
 
     /// The objective aid's words (viewer aid, `--play-objective-aim`): the
@@ -2917,6 +2976,11 @@ mod enabled {
                         places,
                         doors,
                         said,
+                        route,
+                        router,
+                        asked,
+                        way,
+                        route_said,
                     } = a;
                     let cells = cells.get_or_insert_with(|| fo4_vm::track::Cells::read(store));
                     let ids = targets.entry((q.clone(), o)).or_insert_with(|| {
@@ -3007,7 +3071,78 @@ mod enabled {
                         );
                         *said = report;
                     }
-                    aim.map(|x| aim_line(feet, heading, &x))
+                    let to = match &aim {
+                        Some(fo4_play::objective::Aim::Target(p))
+                        | Some(fo4_play::objective::Aim::Door(p)) => Some(*p),
+                        _ => None,
+                    };
+                    match (to, *route) {
+                        (Some(to), true) => {
+                            if router.is_none() {
+                                match fo4_play::route::Router::spawn(run.sources().0.clone()) {
+                                    Ok(r) => *router = Some(r),
+                                    Err(e) => println!("play: objective route: {e}"),
+                                }
+                            }
+                            let ground =
+                                |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]);
+                            if let Some(r) = router.as_mut() {
+                                if let Some((ask, got, secs)) = r.poll() {
+                                    let report = match &got {
+                                        Ok(w) => format!(
+                                            "way {:.0} units, {} corners ({} cells, {} meshes, {} triangles, put on {:.0}/{:.0})",
+                                            w.length,
+                                            w.points.len().saturating_sub(2),
+                                            w.cells,
+                                            w.meshes,
+                                            w.triangles,
+                                            w.snapped[0],
+                                            w.snapped[1]
+                                        ),
+                                        Err(e) => format!("no way: {e}"),
+                                    };
+                                    // A line when the answer turns from a way to none
+                                    // or back, or the aimed point changes.
+                                    let state = format!(
+                                        "{} {:.0} {:.0}",
+                                        got.is_ok(),
+                                        ask.to[0],
+                                        ask.to[1]
+                                    );
+                                    if *route_said != state {
+                                        println!(
+                                            "play: objective route at {:.3} s of the run: {report} in {secs:.2} s",
+                                            run.now()
+                                        );
+                                        *route_said = state;
+                                    }
+                                    *way = Some((ask, got));
+                                }
+                                let renew = match asked.as_ref() {
+                                    None => true,
+                                    Some(q) => {
+                                        q.space != space
+                                            || ground(q.to, to) > ROUTE_SAME_GOAL
+                                            || ground(q.from, feet) > ROUTE_RENEW
+                                    }
+                                };
+                                if renew {
+                                    let q = fo4_play::route::Ask {
+                                        space: space.clone(),
+                                        from: feet,
+                                        to,
+                                    };
+                                    r.ask(q.clone());
+                                    *asked = Some(q);
+                                }
+                            }
+                            let answer = way.as_ref().filter(|(q, _)| {
+                                q.space == space && ground(q.to, to) <= ROUTE_SAME_GOAL
+                            });
+                            aim.map(|x| route_line(feet, heading, &x, answer.map(|w| &w.1)))
+                        }
+                        _ => aim.map(|x| aim_line(feet, heading, &x)),
+                    }
                 }
                 _ => None,
             };
@@ -3252,7 +3387,10 @@ mod enabled {
             use_why: String::new(),
             stall_said: -1.0,
             clock: 0.0,
-            aim: switches.objective_aim.then(ObjectiveAim::default),
+            aim: switches.objective_aim.then(|| ObjectiveAim {
+                route: switches.objective_route,
+                ..ObjectiveAim::default()
+            }),
             opens: switches
                 .opens
                 .iter()
@@ -3994,6 +4132,55 @@ mod enabled {
                 "objective: elsewhere"
             );
             assert!(CUE_AGAIN.starts_with(" - "));
+        }
+
+        #[test]
+        fn the_objective_route_names_the_next_turn_beside_the_distance() {
+            use fo4_play::objective::Aim;
+            use fo4_play::route::Way;
+            let way = |points: Vec<[f64; 3]>| Way {
+                length: 0.0,
+                points,
+                cells: 1,
+                meshes: 1,
+                triangles: 1,
+                expanded: 1,
+                snapped: [0.0; 2],
+            };
+            // Heading +X; the target 1000 units ahead, behind a wall the way
+            // goes round: first 400 units to the left, then on.
+            let to = [1000.0, 0.0, 0.0];
+            let w = Ok(way(vec![
+                [0.0, 0.0, 0.0],
+                [0.0, 400.0, 0.0],
+                [1000.0, 400.0, 0.0],
+                to,
+            ]));
+            assert_eq!(
+                route_line([0.0; 3], Some(0.0), &Aim::Target(to), Some(&w)),
+                "objective: 1000 units - next turn 400 units to the left (way 1800)"
+            );
+            // Past the last corner: the end's side and the way left.
+            assert_eq!(
+                route_line(
+                    [1000.0, 390.0, 0.0],
+                    Some(-90.0),
+                    &Aim::Target(to),
+                    Some(&w)
+                ),
+                "objective: 390 units ahead (way 390)"
+            );
+            // None found: the straight line, said so.
+            let none: Result<Way, String> = Err("no stored way joins them".into());
+            assert_eq!(
+                route_line([0.0; 3], Some(0.0), &Aim::Door(to), Some(&none)),
+                "objective: door 1000 units ahead (no stored way: straight line)"
+            );
+            // No answer yet: today's words.
+            assert_eq!(
+                route_line([0.0; 3], Some(0.0), &Aim::Target(to), None),
+                aim_line([0.0; 3], Some(0.0), &Aim::Target(to))
+            );
         }
 
         #[test]

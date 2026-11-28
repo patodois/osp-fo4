@@ -19,6 +19,8 @@ fo4-walk.workspace = true
 # lock file (another step's) does not change.
 fo4-pex = { path = "../fo4-pex" }
 fo4-vm = { path = "../fo4-vm" }
+# The objective aid's way over the stored navigation meshes (`route`).
+fo4-nav = { path = "../fo4-nav" }
 # The run (`fo4_vm::run`, `quest_run new-game`) takes the voice files'
 # seconds from its caller: read from their headers here.
 fo4-audio = { path = "../fo4-audio" }

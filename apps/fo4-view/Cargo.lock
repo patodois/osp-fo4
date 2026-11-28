@@ -2002,6 +2002,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fo4-nav"
+version = "0.1.0"
+dependencies = [
+ "fo4-core",
+ "fo4-plugin",
+ "serde",
+]
+
+[[package]]
 name = "fo4-nif"
 version = "0.1.0"
 dependencies = [
@@ -2023,6 +2032,7 @@ version = "0.1.0"
 dependencies = [
  "fo4-audio",
  "fo4-core",
+ "fo4-nav",
  "fo4-pex",
  "fo4-plugin",
  "fo4-scene",
