@@ -94,6 +94,11 @@ pub struct Play {
     pub persistent: bool,
     /// `--play-light-movables` (`play_light_movable_static_passed_v1`).
     pub light_movables: bool,
+    /// `--play-static-leaf-collision`
+    /// (`play_static_leaf_collision_follows_drawing_v1`): a static leaf's
+    /// own collision is out while the collision marker boxes meeting it are
+    /// all down ([`crate::live::Live::with_leaves`]).
+    pub static_leaves: bool,
     /// `--play-step-lookahead` (`fo4_walk`'s
     /// `walk_step_lookahead_unless_climbed_v1`): the walker's step-up tries
     /// the retries ahead before it takes a retry that does not climb.
@@ -267,6 +272,7 @@ impl Play {
             "--play-objective-aim" => &mut self.objective_aim,
             "--play-objective-route" => &mut self.objective_route,
             "--play-objective-route-dry" => &mut self.objective_route_dry,
+            "--play-static-leaf-collision" => &mut self.static_leaves,
             "--play-objective-waits" => &mut self.objective_waits,
             "--play-land-edge" => &mut self.land_edge,
             "--play-build-ahead" => &mut self.build_ahead,
@@ -584,6 +590,7 @@ impl Play {
             stored_open: self.door_stored_open,
             persistent: self.persistent,
             light_movables: self.light_movables,
+            static_leaves: self.static_leaves,
         }
     }
 
@@ -622,6 +629,7 @@ impl Play {
             door_stored_open: self.door_stored_open,
             persistent: self.persistent,
             light_movables: self.light_movables,
+            static_leaves: self.static_leaves,
             ..walker::Options::default()
         };
         if let Some(v) = self.walk_speed {
@@ -700,6 +708,7 @@ impl Play {
             stored_open,
             light_passed,
             land,
+            leaves,
         } = built;
         let _ = writeln!(
             report,
@@ -742,6 +751,9 @@ impl Play {
         }
         if self.objective_route {
             let _ = writeln!(report, "switch: the objective aid gives the next turn of the way over the stored navigation meshes of the cells between the walker and the point it aims at, found on a thread of its own, else the straight line (--play-objective-route, {}); the run is unchanged", crate::rules::OBJECTIVE_ROUTE);
+        }
+        if self.static_leaves {
+            let _ = writeln!(report, "switch: a static whose model is a leaf has its own collision out of the walking world while the collision marker boxes meeting its bounds are all down, as the window draws it letting the way (--play-static-leaf-collision, {})", crate::rules::STATIC_LEAF_COLLISION);
         }
         if self.objective_route_dry {
             let _ = writeln!(report, "switch: the way's search weighs {} times a stored triangle whose flag byte 16 sets bit 2, read as water (--play-objective-route-dry, {}); the run is unchanged", crate::route::WATER_WEIGHT, crate::rules::OBJECTIVE_ROUTE_DRY);
@@ -815,7 +827,8 @@ impl Play {
                     .with_held_doors(held)
                     .with_closed_at_load(closed_at_load)
                     .with_open_pose(open_pose)
-                    .with_stored_open(stored_open);
+                    .with_stored_open(stored_open)
+                    .with_leaves(leaves);
                 walker::Walker::new(fo4_walk::World::new(), Vec::new(), script, opts)?
                     .with_live(live, nowait)
             }

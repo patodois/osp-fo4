@@ -198,6 +198,10 @@ pub struct Options {
     /// builds again ([`crate::world::Options::light_movables`];
     /// `play_light_movable_static_passed_v1`, `--play-light-movables`).
     pub light_movables: bool,
+    /// The static leaves listed for the live world in the walking worlds
+    /// the walker builds again ([`crate::world::Options::static_leaves`];
+    /// `play_static_leaf_collision_follows_drawing_v1`).
+    pub static_leaves: bool,
     /// The longest standing slice (seconds; `--play-stand`), and how far
     /// ahead the walker looks for a moving platform before it stands: a
     /// policy of the play mode, no game claim. `None` (the default): a
@@ -253,6 +257,7 @@ impl Default for Options {
             door_stored_open: false,
             persistent: false,
             light_movables: false,
+            static_leaves: false,
             stand: None,
             first_met: false,
             pick_actors: false,
@@ -2794,6 +2799,7 @@ impl Walker {
             stored_open: self.opts.door_stored_open,
             persistent: self.opts.persistent,
             light_movables: self.opts.light_movables,
+            static_leaves: self.opts.static_leaves,
         }
     }
 
@@ -2861,6 +2867,7 @@ impl Walker {
                     ))
                     .with_open_pose(std::mem::take(&mut built.open_pose))
                     .with_stored_open(std::mem::take(&mut built.stored_open))
+                    .with_leaves(std::mem::take(&mut built.leaves))
             }),
             None => Live::fixed(built.world, built.refs),
         }

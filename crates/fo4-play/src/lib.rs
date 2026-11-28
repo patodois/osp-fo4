@@ -50,6 +50,10 @@ pub mod rules {
     /// bit 2 is water and the way avoids it while a dry way exists
     /// (`--play-objective-route-dry`, [`crate::route::WATER_BIT`]).
     pub const OBJECTIVE_ROUTE_DRY: &str = "play_objective_route_water_flag_v1";
+    /// A static whose model is a leaf has its own collision out of the
+    /// walking world while the collision marker boxes meeting it are all
+    /// down (`--play-static-leaf-collision`, [`crate::live::Live::with_leaves`]).
+    pub const STATIC_LEAF_COLLISION: &str = "play_static_leaf_collision_follows_drawing_v1";
     /// Under `OBJECTIVE_AIM`, at the objective's target the aid names what
     /// the quest's next stages not done wait for, from the stage-setter
     /// table (`--play-objective-waits`, [`crate::waits`]).
@@ -270,7 +274,7 @@ pub mod rules {
     /// terrain) is not taken: the walker stands, held (`--play-land-edge`).
     pub const LAND_EDGE: &str = "play_walk_held_at_land_edge_v1";
     /// Every rule above.
-    pub const ALL: [&str; 41] = [
+    pub const ALL: [&str; 42] = [
         PLAYER_FEET,
         RUN_CLOCK,
         ACTIVATE_RAY,
@@ -311,6 +315,7 @@ pub mod rules {
         OBJECTIVE_AIM,
         OBJECTIVE_ROUTE,
         OBJECTIVE_ROUTE_DRY,
+        STATIC_LEAF_COLLISION,
         OBJECTIVE_WAITS,
     ];
 }

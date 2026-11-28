@@ -26,6 +26,9 @@ use fo4_vm::Vm;
 use fo4_walk::{World, WorldSet};
 use std::collections::BTreeMap;
 
+/// World-axis bounds: min and max.
+type Bounds = ([f64; 3], [f64; 3]);
+
 /// A piece's key: (kind, index): `(0, 0)` the world as loaded, `(1, 0)`
 /// the dormant collision, `(2, n)` a moved reference.
 pub type Key = (u8, u32);
@@ -414,6 +417,12 @@ pub struct Live {
     /// doors' reading from load ([`crate::rules::DOOR_STORED_OPEN`],
     /// [`Live::with_stored_open`]).
     stored_open: std::collections::BTreeSet<FormKey>,
+    /// The static leaves (`play_static_leaf_collision_follows_drawing_v1`,
+    /// [`Live::with_leaves`]): each one's placed object bounds; and those
+    /// whose collision is out now, the collision marker boxes meeting them
+    /// all down.
+    leaves: BTreeMap<FormKey, ([f64; 3], [f64; 3])>,
+    leaves_let: std::collections::BTreeSet<FormKey>,
     pub stats: Stats,
 }
 
@@ -441,6 +450,8 @@ impl Live {
             closed_at_load: Default::default(),
             open_pose: Default::default(),
             stored_open: Default::default(),
+            leaves: BTreeMap::new(),
+            leaves_let: Default::default(),
             stats: Stats::default(),
         })
     }
@@ -536,6 +547,67 @@ impl Live {
     /// ([`Live::with_stored_open`]).
     pub fn stored_open(&self) -> &std::collections::BTreeSet<FormKey> {
         &self.stored_open
+    }
+
+    /// The static leaves of the world as loaded
+    /// (`play_static_leaf_collision_follows_drawing_v1`,
+    /// `--play-static-leaf-collision`; [`crate::world::Built::leaves`]): by
+    /// reference, its placed object bounds. While collision marker boxes
+    /// meet a leaf's bounds and none of them stands, the leaf's own
+    /// collision is out of the walking world, as the window draws the leaf
+    /// letting the way then ([`Live::apply`]).
+    pub fn with_leaves(mut self, leaves: BTreeMap<FormKey, ([f64; 3], [f64; 3])>) -> Live {
+        self.leaves = leaves.into_iter().map(|(k, v)| (norm(&k), v)).collect();
+        self
+    }
+
+    /// The static leaves whose collision is out now ([`Live::with_leaves`]).
+    pub fn leaves_letting(&self) -> &std::collections::BTreeSet<FormKey> {
+        &self.leaves_let
+    }
+
+    /// The leaves whose collision goes or comes back under the marker boxes
+    /// standing now; returns how many changed.
+    fn follow_leaves(&mut self) -> usize {
+        if self.leaves.is_empty() {
+            return 0;
+        }
+        let boxes = self.marker_boxes();
+        let meets = |a: &([f64; 3], [f64; 3]), b: &MarkerBoxState| {
+            (0..3).all(|i| a.0[i] <= b.max[i] && b.min[i] <= a.1[i])
+        };
+        let mut changed = 0;
+        let leaves: Vec<(FormKey, Bounds)> =
+            self.leaves.iter().map(|(k, v)| (k.clone(), *v)).collect();
+        for (k, bounds) in leaves {
+            let met: Vec<&MarkerBoxState> = boxes
+                .iter()
+                .filter(|(bk, b)| **bk != k && meets(&bounds, b))
+                .map(|(_, b)| b)
+                .collect();
+            let lets = !met.is_empty() && met.iter().all(|b| !b.standing);
+            if lets == self.leaves_let.contains(&k) {
+                continue;
+            }
+            let Some(i) = self.info.get(&k) else {
+                continue;
+            };
+            let piece = if i.piece == 0 { BASE } else { DORMANT };
+            let at_home = self
+                .decided
+                .get(&k)
+                .is_none_or(|d| *d == Decision::Present([0.0; 3]));
+            for src in &i.sources {
+                self.set.set_hidden(&piece, *src, lets || !at_home);
+            }
+            if lets {
+                self.leaves_let.insert(k);
+            } else {
+                self.leaves_let.remove(&k);
+            }
+            changed += 1;
+        }
+        changed
     }
 
     /// The doors whose boxes this live world holds (shown or not).
@@ -723,8 +795,9 @@ impl Live {
             let i = &self.info[k];
             let piece = if i.piece == 0 { BASE } else { DORMANT };
             let at_home = *d == Decision::Present([0.0; 3]);
+            let let_through = self.leaves_let.contains(k);
             for src in &i.sources {
-                self.set.set_hidden(&piece, *src, !at_home);
+                self.set.set_hidden(&piece, *src, !at_home || let_through);
             }
             let was_moved = matches!(before, Some(Decision::Present(v)) if v != [0.0; 3]);
             let is_moved = matches!(d, Decision::Present(v) if *v != [0.0; 3]);
@@ -766,11 +839,12 @@ impl Live {
             }
             held_changed += 1;
         }
+        let leaves_changed = self.follow_leaves();
         let took = started.elapsed().as_secs_f64();
         self.stats.applies += 1;
         self.stats.seconds += took;
         self.stats.longest = self.stats.longest.max(took);
-        Ok(changed.len() + held_changed)
+        Ok(changed.len() + held_changed + leaves_changed)
     }
 
     fn rebuild_moved(&mut self, b: &Budget) -> Result<()> {
@@ -1092,6 +1166,100 @@ mod tests {
         l.mirror_into(&mut set).unwrap();
         assert_eq!(contacts(l.space()), contacts(&set));
         assert!(set.keys().all(|k| *k != [i32::MAX, 1]));
+    }
+
+    /// `play_static_leaf_collision_follows_drawing_v1`: a gate whose leaf
+    /// is drawn letting the way once the collision marker box meeting it
+    /// is down: its own collision goes with it, and comes back when the box
+    /// stands again. Without the reading it stays.
+    #[test]
+    fn a_leaf_lets_the_way_while_the_boxes_meeting_it_are_down() {
+        let b = Budget::new(1 << 24);
+        let build = |leaves: bool| {
+            let mut w = World::new();
+            w.add_triangles(
+                &[
+                    [
+                        [-500.0, -500.0, 0.0],
+                        [500.0, -500.0, 0.0],
+                        [500.0, 500.0, 0.0],
+                    ],
+                    [
+                        [-500.0, -500.0, 0.0],
+                        [500.0, 500.0, 0.0],
+                        [-500.0, 500.0, 0.0],
+                    ],
+                ],
+                "floor",
+                &b,
+            )
+            .unwrap();
+            // The gate (reference 1) across x = 100, its box (reference
+            // 5, a collision marker) across x = 95 to 105.
+            w.add_triangles(
+                &[
+                    [
+                        [100.0, -200.0, 0.0],
+                        [100.0, 200.0, 0.0],
+                        [100.0, 200.0, 300.0],
+                    ],
+                    [
+                        [100.0, -200.0, 0.0],
+                        [100.0, 200.0, 300.0],
+                        [100.0, -200.0, 300.0],
+                    ],
+                ],
+                "gate",
+                &b,
+            )
+            .unwrap();
+            let corners = crate::world::held_door_corners(
+                fo4_scene::transform::Transform {
+                    translation: [100.0, 0.0, 0.0],
+                    ..fo4_scene::transform::Transform::IDENTITY
+                },
+                [-5.0, -150.0, 0.0],
+                [5.0, 150.0, 200.0],
+            );
+            w.add_hull(&corners, 0.0, "marker box", &b).unwrap();
+            let mut infos = BTreeMap::new();
+            infos.insert(key(1), info(0, false, vec![1]));
+            infos.insert(key(5), info(0, false, vec![2]));
+            let l = Live::new(
+                w,
+                vec![None, Some(key(1)), Some(key(5))],
+                Piece::default(),
+                infos,
+                key(100),
+                false,
+            )
+            .unwrap()
+            .with_unpicked(&[2]);
+            if leaves {
+                l.with_leaves(BTreeMap::from([(
+                    key(1),
+                    ([98.0, -200.0, 0.0], [102.0, 200.0, 300.0]),
+                )]))
+            } else {
+                l
+            }
+        };
+        for leaves in [true, false] {
+            let mut l = build(leaves);
+            // The box stands: the gate holds.
+            l.apply(&state(&[(5, Some(true), true)], &[]), &b).unwrap();
+            assert!(l.leaves_letting().is_empty());
+            assert!(!l.space().is_hidden(&BASE, 1));
+            // The run disables the box: the gate's collision goes with it.
+            l.apply(&state(&[(5, Some(false), false)], &[]), &b)
+                .unwrap();
+            assert!(l.space().is_hidden(&BASE, 2));
+            assert_eq!(l.space().is_hidden(&BASE, 1), leaves);
+            assert_eq!(l.leaves_letting().contains(&key(1)), leaves);
+            // The box stands again: so does the gate.
+            l.apply(&state(&[(5, Some(true), true)], &[]), &b).unwrap();
+            assert!(!l.space().is_hidden(&BASE, 1));
+        }
     }
 
     /// `play_door_closed_blocked_holds_v1`: [`live`] with, in the dormant

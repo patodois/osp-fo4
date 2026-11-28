@@ -85,6 +85,11 @@
 # collision out: the checkpoint gate's frame stands beside the gate's box
 # (refr_static_fields_collision_unchanged_v1).
 --play-collision-static-fields
+# A static whose model is a leaf has its own collision out while the
+# collision marker boxes meeting it are all down, as it is drawn letting the
+# way then (play_static_leaf_collision_follows_drawing_v1): the checkpoint
+# gate passes once the guard lets the player through.
+--play-static-leaf-collision
 # An activator's unread PNAM, FNAM, ATTX and RADR and its reference's XLRT do
 # not keep its collision out: the living room's stereo cabinet stands
 # (acti_fields_receiver_collision_unchanged_v1).

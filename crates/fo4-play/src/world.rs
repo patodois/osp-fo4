@@ -218,6 +218,13 @@ pub struct Options {
     /// (`play_light_movable_static_passed_v1`, `--play-light-movables`).
     /// Off: their collision stands, as before.
     pub light_movables: bool,
+    /// The statics whose model is a leaf (`fo4_scene::leaf::read`) are
+    /// listed with their placed object bounds ([`Built::leaves`]) for the
+    /// live world, which takes a leaf's own collision out while the
+    /// collision marker boxes meeting it are all down
+    /// (`play_static_leaf_collision_follows_drawing_v1`,
+    /// `--play-static-leaf-collision`). Off: none listed, as before.
+    pub static_leaves: bool,
 }
 
 /// The longest extent (world units, along each of the object bounds' axes,
@@ -348,6 +355,61 @@ pub struct Built {
     /// land's edge (`play_walk_held_at_land_edge_v1`); `None` when the
     /// neighbours were not searched (an interior cell, no grid).
     pub land: Option<std::collections::BTreeSet<[i32; 2]>>,
+    /// With [`Options::static_leaves`]: the loaded statics whose model is
+    /// a leaf, by reference, with their placed object bounds (world axes,
+    /// min and max).
+    pub leaves: BTreeMap<FormKey, ([f64; 3], [f64; 3])>,
+}
+
+/// The placed object bounds of an instance (the box of its base's OBND
+/// corners placed by the reference's transform and scale, world axes).
+fn placed_bounds(i: &fo4_scene::Instance) -> Option<([f64; 3], [f64; 3])> {
+    let o = i.base.as_ref()?.common.bounds?;
+    let t = i.reference.data.transform?;
+    let r =
+        fo4_scene::transform::Transform::euler(t, i.reference.data.scale.unwrap_or(1.0)).ok()?;
+    let (mut min, mut max) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+    for k in 0..8 {
+        let c = [0, 1, 2].map(|a| f64::from(o[a + if k & (1 << a) != 0 { 3 } else { 0 }]));
+        let w = r.apply(c);
+        for a in 0..3 {
+            min[a] = min[a].min(w[a]);
+            max[a] = max[a].max(w[a]);
+        }
+    }
+    Some((min, max))
+}
+
+/// The loaded statics of `scene` whose model is a leaf
+/// (`fo4_scene::leaf::read`), with their placed object bounds.
+fn static_leaves(
+    scene: &fo4_scene::Scene,
+    loader: &Loader<'_>,
+    b: &Budget,
+) -> BTreeMap<FormKey, ([f64; 3], [f64; 3])> {
+    let mut out = BTreeMap::new();
+    for i in &scene.instances {
+        let Some(base) = &i.base else { continue };
+        if base.record.signature != *b"STAT" || i.editor_marker {
+            continue;
+        }
+        let Some(&asset) = base.assets.first() else {
+            continue;
+        };
+        let is_leaf = loader
+            .assets
+            .with_decoded(asset, &b.child(), |d| {
+                let fo4_scene::DecodedAsset::Model(n) = d else {
+                    return Ok(false);
+                };
+                Ok(fo4_scene::leaf::read(&n, b)?.is_ok())
+            })
+            .unwrap_or(false);
+        if let (true, Some(bounds)) = (is_leaf, placed_bounds(i)) {
+            out.insert(norm(&i.reference.key), bounds);
+        }
+    }
+    out
 }
 
 /// Whether the placed reference `key` stores an `ONAM` subrecord (the
@@ -943,6 +1005,18 @@ fn build_with<'s>(
         no_bounds,
         c.without_collision.len()
     );
+    let leaves = if o.static_leaves {
+        static_leaves(&scene, loader, budget)
+    } else {
+        BTreeMap::new()
+    };
+    if !leaves.is_empty() {
+        counts.insert(
+            "static leaves listed for the live world (play_static_leaf_collision_follows_drawing_v1)"
+                .to_string(),
+            leaves.len() as u64,
+        );
+    }
     let space = space_key;
     let mut doors = BTreeMap::new();
     if o.doors {
@@ -1102,6 +1176,7 @@ fn build_with<'s>(
         stored_open,
         light_passed,
         land,
+        leaves,
     })
 }
 
