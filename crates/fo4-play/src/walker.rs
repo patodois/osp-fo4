@@ -958,12 +958,19 @@ pub const AHEAD_LEAD: f64 = 1536.0;
 /// stand within [`AHEAD_LEAD`] of it (`--play-build-ahead`); `None` in the
 /// square's middle.
 pub fn ahead_square(feet: [f64; 3], sq: [i32; 2]) -> Option<[i32; 2]> {
+    ahead_squares(feet, sq).first().copied()
+}
+
+/// The grid squares the feet near (`--play-build-ahead`): beyond each edge
+/// of `sq` within [`AHEAD_LEAD`] of the feet, the nearest edge first, then
+/// the square beyond the corner when two edges are that near (a walker
+/// turning along the nearer edge crosses the other one).
+pub fn ahead_squares(feet: [f64; 3], sq: [i32; 2]) -> Vec<[i32; 2]> {
     let side = crate::world::CELL_SIZE;
     let local = [
         feet[0] - f64::from(sq[0]) * side,
         feet[1] - f64::from(sq[1]) * side,
     ];
-    // (distance to the edge, step across it) along each axis.
     let near = |v: f64| -> (f64, i32) {
         if v < side - v {
             (v, -1)
@@ -973,12 +980,18 @@ pub fn ahead_square(feet: [f64; 3], sq: [i32; 2]) -> Option<[i32; 2]> {
     };
     let (dx, sx) = near(local[0]);
     let (dy, sy) = near(local[1]);
-    let (d, step) = if dx <= dy {
-        (dx, [sx, 0])
-    } else {
-        (dy, [0, sy])
-    };
-    (d < AHEAD_LEAD).then(|| [sq[0] + step[0], sq[1] + step[1]])
+    let mut edges = [(dx, [sq[0] + sx, sq[1]]), (dy, [sq[0], sq[1] + sy])];
+    // Ties go to the x edge, as the single square ahead always did.
+    edges.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out: Vec<[i32; 2]> = edges
+        .iter()
+        .filter(|(d, _)| *d < AHEAD_LEAD)
+        .map(|(_, q)| *q)
+        .collect();
+    if out.len() == 2 {
+        out.push([sq[0] + sx, sq[1] + sy]);
+    }
+    out
 }
 
 /// What [`Walker::with_on_load`] calls: the cell a walking world is about
@@ -1727,6 +1740,16 @@ impl Walker {
     /// (terrain, a box).
     pub fn held_reference(&self) -> Option<FormKey> {
         self.live.reference_of_source(self.held?.source?)
+    }
+
+    /// Whether the collision that holds the walker in its last hold stands
+    /// fixed in the walking world (the world as built, or the collision
+    /// the run enabled where it was stored) rather than on a piece that
+    /// moves (a named platform's part, a reference the run moved); `None`
+    /// when no source is known. For a viewer's kind word only.
+    pub fn held_fixed(&self) -> Option<bool> {
+        let (k, _) = self.live.space().source(self.held?.source?)?;
+        Some(*k == crate::live::BASE || *k == crate::live::DORMANT)
     }
 
     /// The named platforms' moving parts where their collision stands
@@ -2604,11 +2627,12 @@ impl Walker {
         feet: [f64; 3],
         sq: [i32; 2],
     ) -> Result<(), String> {
-        let Some(next) = ahead_square(feet, sq) else {
-            return Ok(());
-        };
         let options = self.world_options();
-        if self.kept_square(run, space, next, options) {
+        let wanted: Vec<[i32; 2]> = ahead_squares(feet, sq)
+            .into_iter()
+            .filter(|next| !self.kept_square(run, space, *next, options))
+            .collect();
+        if wanted.is_empty() {
             return Ok(());
         }
         if self.ahead.is_none() {
@@ -2647,7 +2671,9 @@ impl Walker {
         }
         if let Some(a) = self.ahead.as_mut() {
             let before = a.counts[0];
-            a.ask((space.clone(), next, options));
+            for next in wanted {
+                a.ask((space.clone(), next, options));
+            }
             self.log.borrow_mut().ahead += a.counts[0] - before;
         }
         Ok(())

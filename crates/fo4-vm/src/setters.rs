@@ -334,32 +334,27 @@ pub fn attachments(
 ) -> Result<(Vec<Attachment>, BTreeMap<String, u64>)> {
     let mut out = Vec::new();
     let mut counts: BTreeMap<String, u64> = BTreeMap::new();
-    let winners: Vec<(FormKey, [u8; 4])> = store
+    let winners: Vec<FormKey> = store
         .winners()
         .filter(|w| !w.deleted)
-        .map(|w| {
-            (
-                store.overrides().form_key(w.key, store.order()),
-                w.signature,
-            )
-        })
+        .map(|w| store.overrides().form_key(w.key, store.order()))
         .collect();
-    for (k, s) in &winners {
-        let bb = b.child();
-        let Some((r, plugin)) = store.raw_with_plugin(k, &bb)? else {
-            continue;
-        };
+    // Each plugin checked stable around the whole scan, not around each
+    // record (`Store::raw_each`): the same records, without two file
+    // status reads a record.
+    store.raw_each(&winners, b, |k, r, plugin, bb| {
+        let s = &r.signature;
         let Some(sub) = r.subrecords.iter().find(|x| x.signature == *b"VMAD") else {
-            continue;
+            return Ok(());
         };
         let file = r.source.file.clone();
-        let v = match Vmad::read(r.data(sub), r.signature, &file, sub.offset, &bb) {
+        let v = match Vmad::read(r.data(sub), r.signature, &file, sub.offset, bb) {
             Ok(v) => v,
             Err(_) => {
                 *counts
                     .entry(format!("VMAD that does not read\t{}", sig(*s)))
                     .or_default() += 1;
-                continue;
+                return Ok(());
             }
         };
         let quest = if *s == *b"QUST" {
@@ -445,7 +440,8 @@ pub fn attachments(
                 .entry(format!("VMAD with bytes after its blocks\t{}", sig(*s)))
                 .or_default() += 1;
         }
-    }
+        Ok(())
+    })?;
     Ok((out, counts))
 }
 

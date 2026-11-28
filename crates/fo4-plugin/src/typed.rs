@@ -1230,8 +1230,54 @@ impl Store {
         };
         let s = &self.sources[w.plugin].1;
         s.check_stable()?;
-        let record = crate::record_at(s.as_ref(), w.offset, s.len(), &self.limits, b)?;
+        let record = self.raw_unchecked(key, w, b)?;
         s.check_stable()?;
+        Ok(Some(record))
+    }
+    /// The winning records `keys` read one after another, each given to
+    /// `each` with the index of its plugin and a scope of `b` for what it
+    /// reads: [`Store::raw`]'s reads, every plugin checked stable before
+    /// its first read and after the last (not around each record), so a
+    /// plugin changed meanwhile fails the whole read. A key with no winner
+    /// is skipped.
+    pub fn raw_each(
+        &self,
+        keys: &[FormKey],
+        b: &Budget,
+        mut each: impl FnMut(&FormKey, Record, usize, &Budget) -> Result<()>,
+    ) -> Result<()> {
+        let mut used = vec![false; self.sources.len()];
+        let mut result = Ok(());
+        for key in keys {
+            let Some(w) = self.overrides.winner(key) else {
+                continue;
+            };
+            if !used[w.plugin] {
+                self.sources[w.plugin].1.check_stable()?;
+                used[w.plugin] = true;
+            }
+            let scope = b.child();
+            let r = self
+                .raw_unchecked(key, w, &scope)
+                .and_then(|record| each(key, record, w.plugin, &scope));
+            if r.is_err() {
+                result = r;
+                break;
+            }
+        }
+        for (i, u) in used.iter().enumerate() {
+            if *u {
+                self.sources[i].1.check_stable()?;
+            }
+        }
+        result
+    }
+    /// The winning occurrence `w` of `key` read from its plugin without
+    /// the stability checks around it ([`Store::raw`] and
+    /// [`Store::raw_each`] make them).
+    fn raw_unchecked(&self, key: &FormKey, w: &crate::Override, b: &Budget) -> Result<Record> {
+        let s = &self.sources[w.plugin].1;
+        let record = crate::record_at(s.as_ref(), w.offset, s.len(), &self.limits, b)?;
         let mapped = self.order.remap(
             w.plugin,
             record.form_id,
@@ -1253,7 +1299,7 @@ impl Store {
                 "different record on reread",
             ));
         }
-        Ok(Some(record))
+        Ok(record)
     }
     /// Any indexed occurrence (winning or overridden) read again from its
     /// plugin, with the index of that plugin for resolving its FormIDs.

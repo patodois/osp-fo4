@@ -203,6 +203,194 @@ pub fn build_table(m: &Manifest) -> Result<(Table, Store), String> {
     Ok((t, store))
 }
 
+/// What a setter of the table gives the waits' line ([`wants_of`] reads
+/// nothing else): a stage set by another stage, or the person's act on its
+/// subject.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Then {
+    Stage(FormKey, i32),
+    Act(Act, Subject),
+}
+
+/// One row the waits keep of the table: a setter of a constant quest
+/// (normalised key) and stage whose need is a stage or one of the person's
+/// acts ([`act_of`]); the setters whose need is neither give the line
+/// nothing and are left out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    pub quest: FormKey,
+    pub stage: i32,
+    pub then: Then,
+}
+
+/// The rows of a table, in the table's order: all the waits' line reads of
+/// it, a few hundred kilobytes where the table and what built it take
+/// hundreds of megabytes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Rows(pub Vec<Row>);
+
+impl Rows {
+    /// The rows of `t`.
+    pub fn of(t: &Table) -> Rows {
+        let mut out = Vec::new();
+        for s in &t.setters {
+            let (Some(q), Some(stage)) = (s.quest.get(), s.stage.get()) else {
+                continue;
+            };
+            let then = match &s.need {
+                Need::Stage(q2, n2) => Then::Stage(norm(q2), *n2),
+                n => match act_of(n) {
+                    Some((act, subject)) => Then::Act(act, subject),
+                    None => continue,
+                },
+            };
+            out.push(Row {
+                quest: norm(q),
+                stage: *stage,
+                then,
+            });
+        }
+        Rows(out)
+    }
+
+    /// One line a row: `QUEST STAGE` then `stage QUEST STAGE` or `ACT`
+    /// and its subject (`placed KEY`, `base KEY`, `alias QUEST INDEX`,
+    /// `none`), tab-separated (read back by [`Rows::parse`]).
+    pub fn text(&self) -> String {
+        use std::fmt::Write as _;
+        let key = fo4_scene::timeline::key_text;
+        let mut out = String::new();
+        for r in &self.0 {
+            let then = match &r.then {
+                Then::Stage(q, n) => format!("stage\t{}\t{n}", key(q)),
+                Then::Act(a, sub) => {
+                    let sub = match sub {
+                        Subject::Placed(k) => format!("placed\t{}", key(k)),
+                        Subject::Base(k) => format!("base\t{}", key(k)),
+                        Subject::Alias(q, i) => format!("alias\t{}\t{i}", key(q)),
+                        Subject::None => "none".into(),
+                    };
+                    format!("{}\t{sub}", act_word(*a))
+                }
+            };
+            let _ = writeln!(out, "{}\t{}\t{then}", key(&r.quest), r.stage);
+        }
+        out
+    }
+
+    /// The rows [`Rows::text`] wrote.
+    pub fn parse(text: &str) -> Result<Rows, String> {
+        let bad = |l: &str| format!("PlayWaitsRow: {l:?}");
+        let key = |w: Option<&str>, l: &str| {
+            w.and_then(fo4_scene::timeline::parse_key)
+                .map(|k| norm(&k))
+                .ok_or_else(|| bad(l))
+        };
+        let num = |w: Option<&str>, l: &str| -> Result<i32, String> {
+            w.and_then(|x| x.parse().ok()).ok_or_else(|| bad(l))
+        };
+        let mut out = Vec::new();
+        for l in text.lines().filter(|l| !l.is_empty()) {
+            let mut w = l.split('\t');
+            let quest = key(w.next(), l)?;
+            let stage = num(w.next(), l)?;
+            let then = match w.next() {
+                Some("stage") => Then::Stage(key(w.next(), l)?, num(w.next(), l)?),
+                Some(a) => {
+                    let act = act_named(a).ok_or_else(|| bad(l))?;
+                    let subject = match w.next() {
+                        Some("placed") => Subject::Placed(key(w.next(), l)?),
+                        Some("base") => Subject::Base(key(w.next(), l)?),
+                        Some("alias") => {
+                            let q = key(w.next(), l)?;
+                            let i = num(w.next(), l)?;
+                            Subject::Alias(q, i16::try_from(i).map_err(|_| bad(l))?)
+                        }
+                        Some("none") => Subject::None,
+                        _ => return Err(bad(l)),
+                    };
+                    Then::Act(act, subject)
+                }
+                None => return Err(bad(l)),
+            };
+            if w.next().is_some() {
+                return Err(bad(l));
+            }
+            out.push(Row { quest, stage, then });
+        }
+        Ok(Rows(out))
+    }
+}
+
+/// An act's word in [`Rows::text`].
+fn act_word(a: Act) -> &'static str {
+    match a {
+        Act::Use => "use",
+        Act::Enter => "enter",
+        Act::Leave => "leave",
+        Act::Talk => "talk",
+        Act::Read => "read",
+        Act::Take => "take",
+        Act::Defeat => "defeat",
+    }
+}
+
+fn act_named(w: &str) -> Option<Act> {
+    [
+        Act::Use,
+        Act::Enter,
+        Act::Leave,
+        Act::Talk,
+        Act::Read,
+        Act::Take,
+        Act::Defeat,
+    ]
+    .into_iter()
+    .find(|a| act_word(*a) == w)
+}
+
+/// [`wants_of`] over the rows the waits keep: the same acts.
+pub fn wants_of_rows(rows: &Rows, quest: &FormKey, stage: i32, depth: usize) -> Vec<Want> {
+    let q = norm(quest);
+    let mut out: Vec<Want> = Vec::new();
+    for r in rows.0.iter().filter(|r| r.quest == q && r.stage == stage) {
+        match &r.then {
+            Then::Stage(q2, n2) if depth > 0 => {
+                for w in wants_of_rows(rows, q2, *n2, depth - 1) {
+                    if !out.iter().any(|o| o.act == w.act && o.subject == w.subject) {
+                        out.push(Want { stage, ..w });
+                    }
+                }
+            }
+            Then::Stage(..) => {}
+            Then::Act(act, subject) => {
+                if !out.iter().any(|o| o.act == *act && o.subject == *subject) {
+                    out.push(Want {
+                        stage,
+                        act: *act,
+                        subject: subject.clone(),
+                    });
+                }
+            }
+        }
+        if out.len() >= MAX_ACTS {
+            break;
+        }
+    }
+    out
+}
+
+/// The rows of the table built from `m` ([`build_table`], [`Rows::of`]):
+/// what a process that only builds them writes out.
+pub fn build_rows(m: &Manifest) -> Result<Rows, String> {
+    build_table(m).map(|(t, _)| Rows::of(&t))
+}
+
+/// What builds the rows for a [`Waiter`]: [`build_rows`] on the waits'
+/// thread, or a caller's builder (a process of its own, whose memory goes
+/// with it).
+pub type RowsBuilder = Box<dyn FnOnce(&Manifest) -> Result<Rows, String> + Send>;
+
 /// One thread that builds the table at its first request and then answers
 /// each request (the newest of those queued).
 pub struct Waiter {
@@ -213,23 +401,33 @@ pub struct Waiter {
 
 impl Waiter {
     pub fn spawn(m: Manifest) -> Result<Self, String> {
+        Self::spawn_with(m, Box::new(|m: &Manifest| build_rows(m)))
+    }
+
+    /// [`Waiter::spawn`] whose rows `build` gives, once, at the first
+    /// request.
+    pub fn spawn_with(m: Manifest, build: RowsBuilder) -> Result<Self, String> {
         let (to, requests) = channel::<Ask>();
         let (answers, from) = channel::<Answer>();
         let thread = std::thread::Builder::new()
             .name("play objective waits".into())
             .spawn(move || {
-                let mut table: Option<Result<Table, String>> = None;
+                let mut rows: Option<Result<Rows, String>> = None;
+                let mut build = Some(build);
                 while let Ok(mut next) = requests.recv() {
                     while let Ok(newer) = requests.try_recv() {
                         next = newer;
                     }
                     let started = std::time::Instant::now();
-                    let t = table.get_or_insert_with(|| build_table(&m).map(|(t, _)| t));
+                    let t = rows.get_or_insert_with(|| match build.take() {
+                        Some(b) => b(&m),
+                        None => Err("PlayWaitsRows: no builder".into()),
+                    });
                     let r = match t {
                         Ok(t) => {
                             let mut all = Vec::new();
                             for s in &next.stages {
-                                all.extend(wants_of(t, &next.quest, *s, CHAIN_DEPTH));
+                                all.extend(wants_of_rows(t, &next.quest, *s, CHAIN_DEPTH));
                             }
                             Ok(all)
                         }
@@ -376,5 +574,48 @@ mod tests {
             object_id: 1,
         };
         assert_eq!(wants_of(&t, &upper, 40, 0).len(), 1);
+    }
+
+    /// The rows kept of a table give the waits' line the same acts as the
+    /// table, and read back from their text unchanged.
+    #[test]
+    fn the_rows_kept_give_the_same_acts_and_read_back() {
+        let t = Table {
+            setters: vec![
+                setter(1, 34, Need::Stage(key(3), 2)),
+                setter(
+                    1,
+                    34,
+                    Need::Event("ontimer".into(), On::Record(key(1), *b"QUST")),
+                ),
+                setter(
+                    3,
+                    2,
+                    Need::Event("ontriggerenter".into(), On::Record(key(9), *b"REFR")),
+                ),
+                setter(3, 2, Need::Line(key(8), true)),
+                setter(1, 40, Need::Event("ondeath".into(), On::Alias(key(1), 92))),
+                setter(
+                    1,
+                    41,
+                    Need::Event("onread".into(), On::Record(key(7), *b"BOOK")),
+                ),
+            ],
+            ..Table::default()
+        };
+        let rows = Rows::of(&t);
+        // The timer gives the line nothing: not kept.
+        assert_eq!(rows.0.len(), 5);
+        for (q, st) in [(1, 34), (3, 2), (1, 40), (1, 41), (1, 99)] {
+            for depth in [0, CHAIN_DEPTH] {
+                assert_eq!(
+                    wants_of_rows(&rows, &key(q), st, depth),
+                    wants_of(&t, &key(q), st, depth)
+                );
+            }
+        }
+        let back = Rows::parse(&rows.text()).unwrap();
+        assert_eq!(back, rows);
+        assert!(Rows::parse("t.esm:00000001\t3\tswim\tnone\n").is_err());
     }
 }

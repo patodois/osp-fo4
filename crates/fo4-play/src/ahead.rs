@@ -31,10 +31,12 @@ pub type Serve<'s, K, T> = dyn for<'x> FnMut(&'x mut Builder<'x, K, T>) + 's;
 /// build began.
 pub const SKIPPED: &str = "PlayBuildAheadSkipped";
 
-/// One thread that builds the newest of what it is asked. A request a newer
-/// one replaced is answered as skipped, and one still queued behind another
-/// build when it is needed is not waited for: the caller builds it in place.
-/// The world handed over is the same either way, only the wait differs.
+/// One thread that builds what it is asked in the newest round, in the order
+/// asked. A request of a round a newer one replaced is answered as skipped,
+/// and one still queued behind another build when it is needed is not
+/// waited for by [`Ahead::take`]: the caller builds it ([`Ahead::build_waiting`]
+/// builds it next on the thread). The world handed over is the same either
+/// way, only the wait differs.
 pub struct Ahead<K, T> {
     to: Option<Sender<(u64, K)>>,
     from: Receiver<Told<K, T>>,
@@ -85,24 +87,38 @@ where
             .name("play build ahead".into())
             .spawn(move || {
                 let mut serve = |build: &mut Builder<'_, K, T>| {
-                    while let Ok(mut next) = requests.recv() {
-                        // Only the newest request is built; the older ones
-                        // are answered as skipped, for the caller to build
-                        // in place.
-                        while let Ok(newer) = requests.try_recv() {
-                            let (round, k) = std::mem::replace(&mut next, newer);
-                            let skipped = Told::Done((round, k, Err(SKIPPED.into())));
-                            if answers.send(skipped).is_err() {
-                                return;
+                    let mut queue: std::collections::VecDeque<(u64, K)> = Default::default();
+                    loop {
+                        if queue.is_empty() {
+                            match requests.recv() {
+                                Ok(r) => queue.push_back(r),
+                                Err(_) => return,
                             }
                         }
-                        let (round, k) = next;
+                        while let Ok(r) = requests.try_recv() {
+                            queue.push_back(r);
+                        }
+                        // The requests of the newest round are built in the
+                        // order asked; those of an older round are answered
+                        // as skipped, for the caller to build.
+                        let newest = queue.iter().map(|r| r.0).max().unwrap_or(0);
+                        while let Some(i) = queue.iter().position(|r| r.0 < newest) {
+                            if let Some((round, k)) = queue.remove(i) {
+                                let skipped = Told::Done((round, k, Err(SKIPPED.into())));
+                                if answers.send(skipped).is_err() {
+                                    return;
+                                }
+                            }
+                        }
+                        let Some((round, k)) = queue.pop_front() else {
+                            continue;
+                        };
                         if answers.send(Told::Begun(round, k.clone())).is_err() {
-                            break;
+                            return;
                         }
                         let r = build(&k);
                         if answers.send(Told::Done((round, k, r))).is_err() {
-                            break;
+                            return;
                         }
                     }
                 };
@@ -312,8 +328,7 @@ mod tests {
         assert!(a.take(&[0, 1]).is_none());
         // Not asked: the caller builds it.
         assert!(a.take(&[5, 5]).is_none());
-        // Queued behind another build (and replaced by a newer request):
-        // the caller builds it.
+        // Queued behind another build: `take` leaves it to the caller.
         let held = gate.lock().unwrap();
         a.ask([1, 1]);
         while started.try_recv().ok() != Some([1, 1]) {
@@ -321,8 +336,8 @@ mod tests {
         }
         a.ask([3, 3]);
         a.ask([4, 4]);
-        drop(held);
         assert!(a.take(&[3, 3]).is_none());
+        drop(held);
         // Asked and finished before it is needed: taken ready.
         a.ask([2, 0]);
         while !a.ready(&[2, 0]) {
@@ -373,6 +388,53 @@ mod tests {
         assert_eq!(order.first(), Some(&([7, 7], 1)));
         assert_eq!(order.last().map(|x| x.0), Some([2, 2]));
         assert!(order.windows(2).all(|w| w[1].1 == w[0].1 + 1));
+    }
+
+    /// Every square asked in the newest round is built, in the order asked;
+    /// those of a round a hand-over ended are skipped.
+    #[test]
+    fn every_square_of_the_round_is_built_in_the_order_asked() {
+        let gate = Arc::new(Mutex::new(()));
+        let g = Arc::clone(&gate);
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let o = Arc::clone(&order);
+        let mut a: Ahead<[i32; 2], World> = Ahead::spawn(move || {
+            move |k: &[i32; 2]| {
+                drop(g.lock().unwrap());
+                o.lock().unwrap().push(*k);
+                square_world(k)
+            }
+        })
+        .unwrap();
+        let held = gate.lock().unwrap();
+        a.ask([1, 0]);
+        a.ask([0, 1]);
+        a.ask([1, 1]);
+        drop(held);
+        for k in [[1, 0], [0, 1], [1, 1]] {
+            while !a.ready(&k) {
+                std::thread::yield_now();
+            }
+        }
+        assert_eq!(*order.lock().unwrap(), vec![[1, 0], [0, 1], [1, 1]]);
+        assert!(a.take(&[0, 1]).unwrap().is_ok());
+        // The round ended: the others went with it.
+        assert!(a.take(&[1, 1]).is_none());
+    }
+
+    /// Near two edges, both squares beyond them are asked, the nearer first,
+    /// and the square beyond the corner after them.
+    #[test]
+    fn near_a_corner_both_edges_and_the_corner_are_asked() {
+        use crate::walker::{ahead_squares, AHEAD_LEAD};
+        let side = crate::world::CELL_SIZE;
+        let feet = [side - 100.0, 300.0, 0.0];
+        assert_eq!(ahead_squares(feet, [0, 0]), vec![[1, 0], [0, -1], [1, -1]]);
+        let feet = [side - 500.0, side - 50.0, 0.0];
+        assert_eq!(ahead_squares(feet, [0, 0]), vec![[0, 1], [1, 0], [1, 1]]);
+        let one = [side - 10.0, side / 2.0, 0.0];
+        assert_eq!(ahead_squares(one, [0, 0]), vec![[1, 0]]);
+        assert!(ahead_squares([side / 2.0, AHEAD_LEAD + 1.0, 0.0], [0, 0]).is_empty());
     }
 
     /// The square built ahead is the one beyond the nearest edge, once the
