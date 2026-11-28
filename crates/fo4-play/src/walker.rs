@@ -353,6 +353,11 @@ pub struct Held {
     pub source: Option<u32>,
 }
 
+/// How many of the walker's radii a check of the way ([`Walker::check_way`])
+/// lets its copy slide off a leg (along a wall it brushes) before the leg
+/// counts as refused (a viewer's policy).
+pub const CHECK_SLIDE_RADII: f64 = 4.0;
+
 /// What [`Walker::check_way`] found: the units its copy walked along the
 /// way, whether it reached the way's end, and where it was refused (its
 /// feet then, why, and the placed reference whose collision held it).
@@ -1793,7 +1798,10 @@ impl Walker {
                 return Some(out);
             }
             let from = c.feet;
-            let p = c.walk_toward(world, *to);
+            // Brushing along a wall is walking: only a stop, a drop or a
+            // slide of several radii off the leg refuses it.
+            let slide = CHECK_SLIDE_RADII * c.params.radius;
+            let p = c.walk_toward_within(world, *to, slide);
             out.checked += ground(from, p.feet);
             if !p.reached {
                 let by = p.wall.and_then(|g| self.live.reference_of_source(g.source));
@@ -1803,6 +1811,27 @@ impl Walker {
         }
         out.whole = true;
         Some(out)
+    }
+
+    /// The walker's feet, its space and its present second (`None` before
+    /// the first slice placed it).
+    pub fn place(&self) -> Option<([f64; 3], FormKey, f64)> {
+        Some((self.character.as_ref()?.feet, self.space.clone()?, self.t))
+    }
+
+    /// Adds a command to the input at its second (not before the walker's
+    /// present one), after the commands already due then: for a driver
+    /// that steers the walker as it goes (a measurement's autopilot; the
+    /// person's own commands come through [`Walker::with_arrivals`]).
+    pub fn push_command(&mut self, e: crate::input::Event) {
+        let e = crate::input::Event {
+            t: e.t.max(self.t),
+            ..e
+        };
+        let events = &mut self.script.events;
+        let at = self.next_event
+            + events[self.next_event.min(events.len())..].partition_point(|x| x.t <= e.t);
+        events.insert(at.min(events.len()), e);
     }
 
     /// Whether the walking world is loaded at `p`: inside an interior's

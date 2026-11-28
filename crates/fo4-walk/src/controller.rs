@@ -601,6 +601,19 @@ impl Character {
     /// is moved, its tick set to the probe's): where it stopped and why,
     /// for a caller that goes on from there along a way of several legs.
     pub fn walk_toward<W: Space + ?Sized>(&mut self, world: &W, to: V3) -> WalkProbe {
+        let slide = self.params.radius;
+        self.walk_toward_within(world, to, slide)
+    }
+
+    /// [`Character::walk_toward`] that lets the walk slide up to `slide`
+    /// units off the straight line (along a wall it brushes) before it
+    /// counts as stopped ([`ProbeStop::Slid`]).
+    pub fn walk_toward_within<W: Space + ?Sized>(
+        &mut self,
+        world: &W,
+        to: V3,
+        slide: f64,
+    ) -> WalkProbe {
         let c = self;
         // A tick moves the copy at most half a radius: a longer move
         // raised by the step height crosses more than one riser of a
@@ -653,7 +666,7 @@ impl Character {
             let off = (rel[0] * dir[1] - rel[1] * dir[0]).abs();
             let stop = if s.blocked {
                 Some(ProbeStop::Blocked)
-            } else if off > c.params.radius {
+            } else if off > slide {
                 Some(ProbeStop::Slid)
             } else if s.feet[2] < floor {
                 Some(ProbeStop::Dropped)

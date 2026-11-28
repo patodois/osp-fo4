@@ -1592,6 +1592,8 @@ mod enabled {
         /// point (`Walker::check_way`), left out of the next searches, and
         /// what the check of the way shown found.
         avoid: Vec<[f64; 3]>,
+        /// Searches again since the last request from a new place.
+        retries: usize,
         way_check: Option<fo4_play::walker::WayCheck>,
         /// `--play-objective-route-dry` (`play_objective_route_water_flag_v1`).
         dry: bool,
@@ -1767,10 +1769,14 @@ mod enabled {
     }
 
     /// How far along the way (game units) its check against the walking
-    /// world walks at most, and how many refused places a goal's searches
-    /// leave out before the way is shown as it is (viewer policy).
+    /// world walks at most, and how many times one request is searched
+    /// again round a refused place before the way is shown as it is
+    /// (viewer policy).
     pub const ROUTE_CHECK_MOST: f64 = 6000.0;
     pub const ROUTE_AVOID_MOST: usize = 4;
+    /// The most refused places kept for a goal's searches (the oldest
+    /// go first).
+    pub const ROUTE_AVOID_KEPT: usize = 16;
 
     /// [`route_line`] with what the way's check against the walking world
     /// found (`fo4_play::walker::Walker::check_way`): `checked N units
@@ -3237,6 +3243,7 @@ mod enabled {
                         way,
                         route_said,
                         avoid,
+                        retries,
                         way_check,
                         dry,
                         waits,
@@ -3527,7 +3534,7 @@ mod enabled {
                                     };
                                     let refused = check.as_ref().and_then(|c| c.refused.clone());
                                     match refused {
-                                        Some((at, why, by)) if avoid.len() < ROUTE_AVOID_MOST => {
+                                        Some((at, why, by)) if *retries < ROUTE_AVOID_MOST => {
                                             println!(
                                                 "play: objective route at {:.3} s of the run: the walking world refuses the way {:.0} units on at {:.0},{:.0} ({why:?}{}); searched again without it",
                                                 run.now(),
@@ -3539,6 +3546,10 @@ mod enabled {
                                                     .unwrap_or_default()
                                             );
                                             avoid.push(at);
+                                            if avoid.len() > ROUTE_AVOID_KEPT {
+                                                avoid.remove(0);
+                                            }
+                                            *retries += 1;
                                             let q = fo4_play::route::Ask {
                                                 avoid: avoid.clone(),
                                                 ..ask
@@ -3568,6 +3579,7 @@ mod enabled {
                                     }
                                 };
                                 if renew {
+                                    *retries = 0;
                                     let q = fo4_play::route::Ask {
                                         space: space.clone(),
                                         from: feet,
