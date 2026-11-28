@@ -459,8 +459,10 @@ pub struct Log {
     pub blocked: u64,
     /// Ticks undone at the land's edge (`play_walk_held_at_land_edge_v1`).
     pub land_edge: u64,
-    /// `--play-build-ahead`: grid squares asked ahead (independent of the
-    /// thread's pace; how each crossing got its world is not kept here).
+    /// `--play-build-ahead`: grid squares beyond the nearest edge asked
+    /// ahead (independent of the thread's pace; the squares beyond the
+    /// other near edge and the corner, asked with them, are not counted;
+    /// how each crossing got its world is not kept here).
     pub ahead: u64,
     pub stepped: u64,
     /// Ticks the walker ended in the air.
@@ -2784,12 +2786,17 @@ impl Walker {
                 },
             )?);
         }
+        // play.txt counts the squares beyond the nearest edge asked, as
+        // before the corners were asked too: the count stays the run's.
+        let first = ahead_square(feet, sq);
         if let Some(a) = self.ahead.as_mut() {
-            let before = a.counts[0];
             for next in wanted {
+                let before = a.counts[0];
                 a.ask((space.clone(), next, options));
+                if Some(next) == first {
+                    self.log.borrow_mut().ahead += a.counts[0] - before;
+                }
             }
-            self.log.borrow_mut().ahead += a.counts[0] - before;
         }
         Ok(())
     }
