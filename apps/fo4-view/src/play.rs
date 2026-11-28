@@ -1581,6 +1581,78 @@ mod enabled {
         asked: Option<fo4_play::route::Ask>,
         way: Option<(fo4_play::route::Ask, Result<fo4_play::route::Way, String>)>,
         route_said: String,
+        /// `--play-objective-waits`: the stage-setter table's thread
+        /// (started at the first need), the last request, the newest
+        /// answer and its report.
+        waits: bool,
+        waiter: Option<fo4_play::waits::Waiter>,
+        waits_asked: Option<fo4_play::waits::Ask>,
+        waits_got: Option<WaitsGot>,
+        waits_said: String,
+    }
+
+    type WaitsGot = (
+        fo4_play::waits::Ask,
+        Result<Vec<fo4_play::waits::Want>, String>,
+    );
+
+    /// How near the objective's target (game units on the ground) the
+    /// walker counts as there for the waits' line (viewer policy): the
+    /// 34th session's person stood 29 to 445 units from it at the house.
+    pub const HERE_REACH: f64 = 512.0;
+
+    /// One act of the waits' line: the act, the subject's display name
+    /// when the records give one, and its place when it stands in the
+    /// walker's space.
+    pub type HereAct = (fo4_play::waits::Act, Option<String>, Option<[f64; 3]>);
+
+    /// The waits' line (`--play-objective-waits`,
+    /// `play_objective_waits_setters_v1`): `objective: here - ` and the
+    /// first acts (at most two, distinct) the next stages' setters name,
+    /// each `<verb> <name>` (a subject with no name: `the marked place`
+    /// for enter and leave, else `it`), with the distance and side when the
+    /// subject stands in this space more than [`CUE_STRAIGHT`] units away;
+    /// ` (not run in this build)` when no act named is one the play mode
+    /// gives the run; `objective: here - the records name no act for what
+    /// comes next` when there is none.
+    pub fn here_line(feet: [f64; 3], heading: Option<f64>, acts: &[HereAct]) -> String {
+        let mut words: Vec<String> = Vec::new();
+        let mut played = false;
+        for (act, name, at) in acts {
+            let name = match (name, act) {
+                (Some(n), _) => n.clone(),
+                (None, fo4_play::waits::Act::Enter | fo4_play::waits::Act::Leave) => {
+                    "the marked place".into()
+                }
+                (None, _) => "it".into(),
+            };
+            let mut w = format!("{} {name}", act.verb());
+            if let Some(p) = at {
+                let d = (p[0] - feet[0]).hypot(p[1] - feet[1]);
+                if d > CUE_STRAIGHT {
+                    w += &format!(" {d:.0} units {}", cue_side(feet, heading, *p));
+                }
+            }
+            if !words.contains(&w) {
+                words.push(w);
+                played |= act.played();
+            }
+            if words.len() == 2 {
+                break;
+            }
+        }
+        if words.is_empty() {
+            return "objective: here - the records name no act for what comes next".into();
+        }
+        format!(
+            "objective: here - {}{}",
+            words.join("; "),
+            if played {
+                ""
+            } else {
+                " (not run in this build)"
+            }
+        )
     }
 
     /// How far the walker walks (game units on the ground) before the way
@@ -2981,6 +3053,11 @@ mod enabled {
                         asked,
                         way,
                         route_said,
+                        waits,
+                        waiter,
+                        waits_asked,
+                        waits_got,
+                        waits_said,
                     } = a;
                     let cells = cells.get_or_insert_with(|| fo4_vm::track::Cells::read(store));
                     let ids = targets.entry((q.clone(), o)).or_insert_with(|| {
@@ -3007,6 +3084,7 @@ mod enabled {
                                 .clone()
                         });
                     let mut at = Vec::new();
+                    let mut held_refs: Vec<FormKey> = Vec::new();
                     let mut how = Vec::new();
                     for id in ids.iter() {
                         let held = match (&info, u32::try_from(*id)) {
@@ -3023,6 +3101,7 @@ mod enabled {
                                     .clone();
                                 match p {
                                     Some(p) => {
+                                        held_refs.push(k.clone());
                                         how.push(format!(
                                             "alias {id} {} in {}",
                                             fo4_scene::timeline::key_text(&k),
@@ -3076,7 +3155,135 @@ mod enabled {
                         | Some(fo4_play::objective::Aim::Door(p)) => Some(*p),
                         _ => None,
                     };
+                    // At the target: what the quest's next stages wait for.
+                    let here = match (&aim, &info) {
+                        (Some(fo4_play::objective::Aim::Target(p)), Some(info))
+                            if *waits && (p[0] - feet[0]).hypot(p[1] - feet[1]) <= HERE_REACH =>
+                        {
+                            let st = w.quests.states.get(&fo4_vm::bind::record_key(&info.key));
+                            let stages: Vec<i32> =
+                                info.stages.iter().map(|s| i32::from(s.stage)).collect();
+                            let stages = fo4_play::waits::waited_stages(&stages, |n| {
+                                st.and_then(|s| s.is_done(n))
+                            });
+                            let ask = fo4_play::waits::Ask {
+                                quest: q.clone(),
+                                stages,
+                            };
+                            if waiter.is_none() {
+                                match fo4_play::waits::Waiter::spawn(run.sources().0.clone()) {
+                                    Ok(x) => *waiter = Some(x),
+                                    Err(e) => println!("play: objective waits: {e}"),
+                                }
+                            }
+                            if let Some(x) = waiter.as_mut() {
+                                if let Some((got_ask, got, secs)) = x.poll() {
+                                    let report = match &got {
+                                        Ok(ws) => ws
+                                            .iter()
+                                            .map(|w| {
+                                                format!(
+                                                    "stage {} {} {:?}",
+                                                    w.stage,
+                                                    w.act.verb(),
+                                                    w.subject
+                                                )
+                                            })
+                                            .collect::<Vec<_>>()
+                                            .join(", "),
+                                        Err(e) => format!("no table: {e}"),
+                                    };
+                                    let report = format!(
+                                        "{} stages {:?}: {}",
+                                        fo4_scene::timeline::key_text(&got_ask.quest),
+                                        got_ask.stages,
+                                        if report.is_empty() {
+                                            "no act".into()
+                                        } else {
+                                            report
+                                        }
+                                    );
+                                    if *waits_said != report {
+                                        println!(
+                                            "play: objective waits at {:.3} s of the run: {report} ({secs:.2} s)",
+                                            run.now()
+                                        );
+                                        *waits_said = report;
+                                    }
+                                    *waits_got = Some((got_ask, got));
+                                }
+                                if waits_asked.as_ref() != Some(&ask) {
+                                    x.ask(ask.clone());
+                                    *waits_asked = Some(ask.clone());
+                                }
+                            }
+                            match waits_got.as_ref().filter(|g| g.0 == ask) {
+                                Some((_, Ok(wants))) => {
+                                    let (m, vfs) = run.sources();
+                                    let mut texts =
+                                        fo4_play::state::Texts::new(vfs, &m.language, &b);
+                                    let mut acts: Vec<HereAct> = Vec::new();
+                                    for want in wants {
+                                        use fo4_play::waits::Subject as S;
+                                        let k = match &want.subject {
+                                            S::Placed(k) | S::Base(k) => Some(k.clone()),
+                                            S::Alias(aq, ai) => {
+                                                let ainfo = if fo4_scene::timeline::norm(aq)
+                                                    == fo4_scene::timeline::norm(&q)
+                                                {
+                                                    Some(info.clone())
+                                                } else {
+                                                    None
+                                                };
+                                                match ainfo.map(|i| {
+                                                    w.quests.alias_holds(
+                                                        w,
+                                                        &i,
+                                                        u32::try_from(*ai).unwrap_or(u32::MAX),
+                                                    )
+                                                }) {
+                                                    Some(Ok(Some(
+                                                        fo4_vm::quest::Fill::Record(k),
+                                                    ))) => Some(k),
+                                                    _ => None,
+                                                }
+                                            }
+                                            S::None => held_refs.first().cloned(),
+                                        };
+                                        let name = k.as_ref().and_then(|k| {
+                                            fo4_vm::bind::base_of(store, k, &b)
+                                                .ok()
+                                                .flatten()
+                                                .and_then(|base| texts.display_name(store, &base))
+                                                .or_else(|| texts.display_name(store, k))
+                                        });
+                                        let place = match (&want.subject, &k) {
+                                            (S::Base(_), _) | (_, None) => None,
+                                            (_, Some(k)) => places
+                                                .entry(k.clone())
+                                                .or_insert_with(|| {
+                                                    fo4_play::objective::place_of(
+                                                        store, cells, k, &b,
+                                                    )
+                                                    .ok()
+                                                })
+                                                .clone()
+                                                .filter(|(sp, _)| {
+                                                    fo4_scene::timeline::norm(sp) == space
+                                                })
+                                                .map(|(_, p)| p),
+                                        };
+                                        acts.push((want.act, name, place));
+                                    }
+                                    Some(here_line(feet, heading, &acts))
+                                }
+                                _ => None,
+                            }
+                        }
+                        _ => None,
+                    };
                     match (to, *route) {
+                        _ if here.is_some() => here,
                         (Some(to), true) => {
                             if router.is_none() {
                                 match fo4_play::route::Router::spawn(run.sources().0.clone()) {
@@ -3389,6 +3596,7 @@ mod enabled {
             clock: 0.0,
             aim: switches.objective_aim.then(|| ObjectiveAim {
                 route: switches.objective_route,
+                waits: switches.objective_waits,
                 ..ObjectiveAim::default()
             }),
             opens: switches
@@ -4132,6 +4340,35 @@ mod enabled {
                 "objective: elsewhere"
             );
             assert!(CUE_AGAIN.starts_with(" - "));
+        }
+
+        #[test]
+        fn at_the_target_the_line_names_what_comes_next() {
+            use fo4_play::waits::Act;
+            // Heading +X: a trigger 300 units to the left, then a thing to
+            // use with no place in this space.
+            let acts: Vec<HereAct> = vec![
+                (Act::Enter, None, Some([0.0, 300.0, 0.0])),
+                (Act::Use, Some("Terminal".into()), None),
+                (Act::Talk, Some("Mr. Someone".into()), None),
+            ];
+            assert_eq!(
+                here_line([0.0; 3], Some(0.0), &acts),
+                "objective: here - enter the marked place 300 units to the left; use Terminal"
+            );
+            // Only acts the play mode does not give the run: said so.
+            let fights: Vec<HereAct> = vec![
+                (Act::Defeat, Some("Creature".into()), Some([5.0, 0.0, 0.0])),
+                (Act::Defeat, Some("Creature".into()), Some([5.0, 0.0, 0.0])),
+            ];
+            assert_eq!(
+                here_line([0.0; 3], Some(0.0), &fights),
+                "objective: here - defeat Creature (not run in this build)"
+            );
+            assert_eq!(
+                here_line([0.0; 3], Some(0.0), &[]),
+                "objective: here - the records name no act for what comes next"
+            );
         }
 
         #[test]

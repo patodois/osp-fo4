@@ -156,6 +156,11 @@ pub struct Play {
     /// the line gives the next turn of the way over the stored navigation
     /// meshes ([`crate::route`]).
     pub objective_route: bool,
+    /// `--play-objective-waits` (`play_objective_waits_setters_v1`; a
+    /// viewer aid that changes no outcome): under `--play-objective-aim`,
+    /// at the objective's target the line names what the quest's next
+    /// stages wait for ([`crate::waits`]).
+    pub objective_waits: bool,
     /// `--play-land-edge` (`play_walk_held_at_land_edge_v1`): in a
     /// worldspace the walker does not step from a grid square with loaded
     /// terrain into one of the follow grid without it.
@@ -256,6 +261,7 @@ impl Play {
             "--play-held-cue" => &mut self.held_cue,
             "--play-objective-aim" => &mut self.objective_aim,
             "--play-objective-route" => &mut self.objective_route,
+            "--play-objective-waits" => &mut self.objective_waits,
             "--play-land-edge" => &mut self.land_edge,
             "--play-build-ahead" => &mut self.build_ahead,
             "--play-action-after-offset" => &mut self.action_offset,
@@ -724,6 +730,9 @@ impl Play {
         }
         if self.objective_aim {
             let _ = writeln!(report, "switch: the window's status line points at the displayed objective's nearest target in the walker's space, else the load door toward one, else says it is elsewhere (--play-objective-aim, {}); the run is unchanged", crate::rules::OBJECTIVE_AIM);
+        }
+        if self.objective_waits {
+            let _ = writeln!(report, "switch: at the displayed objective's target the objective aid names the acts the stage-setter table gives for the quest's next stages not done (use, enter, leave, talk, read, take, defeat), read on a thread of its own (--play-objective-waits, {}); the run is unchanged", crate::rules::OBJECTIVE_WAITS);
         }
         if self.objective_route {
             let _ = writeln!(report, "switch: the objective aid gives the next turn of the way over the stored navigation meshes of the cells between the walker and the point it aims at, found on a thread of its own, else the straight line (--play-objective-route, {}); the run is unchanged", crate::rules::OBJECTIVE_ROUTE);

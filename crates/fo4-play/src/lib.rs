@@ -28,6 +28,7 @@ pub mod report;
 pub mod route;
 mod run;
 pub mod state;
+pub mod waits;
 pub mod walker;
 pub mod world;
 
@@ -45,6 +46,10 @@ pub mod rules {
     /// navigation meshes to the point it aims at and that way's next turn
     /// (`--play-objective-route`, [`crate::route`]).
     pub const OBJECTIVE_ROUTE: &str = "play_objective_route_navmesh_v1";
+    /// Under `OBJECTIVE_AIM`, at the objective's target the aid names what
+    /// the quest's next stages not done wait for, from the stage-setter
+    /// table (`--play-objective-waits`, [`crate::waits`]).
+    pub const OBJECTIVE_WAITS: &str = "play_objective_waits_setters_v1";
     /// The run's player point is the walker's feet, sampled at each of the
     /// walker's ticks and joined by straight moves.
     pub const PLAYER_FEET: &str = "play_player_point_walker_feet_v1";
@@ -261,7 +266,7 @@ pub mod rules {
     /// terrain) is not taken: the walker stands, held (`--play-land-edge`).
     pub const LAND_EDGE: &str = "play_walk_held_at_land_edge_v1";
     /// Every rule above.
-    pub const ALL: [&str; 39] = [
+    pub const ALL: [&str; 40] = [
         PLAYER_FEET,
         RUN_CLOCK,
         ACTIVATE_RAY,
@@ -301,6 +306,7 @@ pub mod rules {
         LAND_EDGE,
         OBJECTIVE_AIM,
         OBJECTIVE_ROUTE,
+        OBJECTIVE_WAITS,
     ];
 }
 
