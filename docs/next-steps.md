@@ -478,6 +478,21 @@ own refusals (collision build, persistent join: a reference's data limit is that
 vault table is not seen; the containers' fields (drawing and collision together); a memo of parsed collision models
 for the dream's hold; the player's pod drawn open.
 
+Thirty-sixth-round fixes (the thirty-fourth sessions; `spec/play.md`, the thirty-fourth-session step): under the
+objective aid the line names the next turn of the way over the navigation meshes the records store, with the
+straight distance beside it and the way left (`--play-objective-route`, `play_objective_route_navmesh_v1`, pending,
+in the preset; `fo4_play::route`, its search on a thread of its own; `route_census` prints what the meshes give along
+a play track). Within 512 units of the target the line names what the quest's next stages wait for, from the
+stage-setter table (`--play-objective-waits`, `play_objective_waits_setters_v1`; `fo4_play::waits`, the table built
+once on a thread of its own; `waits_probe`). The held cue's side is that of the contact most against the walk, with
+a generic kind word from the holding reference's record type. Found, not changed: the checkpoint gate's leaf
+static stores an empty `ONAM` and an `XACT` word on its reference, and its own collision at the stored pose holds
+the walker while the leaf is drawn open; the asked-again ending is said only for trigger volumes, never at an
+activation. Next: make the leaf static's collision follow its drawn pose under one pending rule (the walking world
+of `fo4_play` must take the static leaves' poses as the window does); load the drawing of the square ahead on the
+data thread and upload it in slices; read the dream's cell ahead of the sit; the channel under the footbridge; the
+rest of round 34's leftovers.
+
 Thirty-fifth-round fixes (the thirty-third sessions; `spec/play.md`, the thirty-third-session step): the
 status line points at the displayed objective's target when nothing else holds it (`--play-objective-aim`,
 `play_objective_target_nearest_v1`, pending, in the preset): the objective's QSTA targets, the reference each alias

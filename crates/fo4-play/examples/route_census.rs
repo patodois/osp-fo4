@@ -13,7 +13,9 @@
 //! aid's search finds (`fo4_play::route::Cache::way`): its length against
 //! the straight line, its corners, the next turn, the search's seconds,
 //! or why there is none. A summary by space ends it. Output goes to
-//! standard output; it is never versioned.
+//! standard output; it is never versioned. With a fifth argument SECONDS,
+//! the way of the first sample at or after that second is printed point by
+//! point (`point X Y Z` lines) after its line.
 use fo4_core::{Budget, Manifest};
 use fo4_play::objective::{aim, doors_toward, place_of, Aim};
 use fo4_play::route::{next_turn, snap, Ask, Cache};
@@ -41,6 +43,7 @@ fn run() -> Result<(), E> {
         return Err(usage.into());
     }
     let step: f64 = a.get(3).map(|s| s.parse()).transpose()?.unwrap_or(20.0);
+    let mut dump: Option<f64> = a.get(4).map(|s| s.parse()).transpose()?;
     let m = Manifest::load(Path::new(&a[0]))?;
     let store = Store::open(&m, &Budget::new(m.limits.max_override_memory))?;
     let b = Budget::new(m.limits.max_memory);
@@ -163,6 +166,7 @@ fn run() -> Result<(), E> {
             }
             None => None,
         };
+        let mut points = String::new();
         if let Some((what, to)) = to {
             s.asked += 1;
             let straight = (to[0] - feet[0]).hypot(to[1] - feet[1]);
@@ -182,6 +186,12 @@ fn run() -> Result<(), E> {
                         s.longer += 1;
                     }
                     let turn = next_turn(&w.points, *feet);
+                    if dump.is_some_and(|d| *t >= d) {
+                        dump = None;
+                        for p in &w.points {
+                            points += &format!("point {:.1} {:.1} {:.1}\n", p[0], p[1], p[2]);
+                        }
+                    }
                     line += &format!(
                         "\t{what} {straight:.0} straight: way {:.0} ({:.2}x), {} corners, next turn {} ({} cells, {} meshes, {} triangles, put on {:.0}/{:.0}, {:.2} s)",
                         w.length,
@@ -209,6 +219,7 @@ fn run() -> Result<(), E> {
             }
         }
         println!("{line}");
+        print!("{points}");
     }
     println!("# by space: samples, feet on a stored mesh, ways asked, found, longer than the straight line by 10%, search seconds");
     for (k, s) in &sums {

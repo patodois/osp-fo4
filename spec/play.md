@@ -2652,6 +2652,48 @@ gate's leaf turned open (`play_static_leaf_two_pose_v1`): the drawn leaf and its
 the leaf's collision follow its drawn pose would be a pending rule of its own; not done. The channel under the
 footbridge was not probed.
 
+### The objective's walkable way, what the target waits for, and the holding piece (the thirty-fourth-session step)
+
+**The way over the stored meshes.** The 34th session's A followed round 35's straight bearing from the lower town
+forks back to the house street (the distance fell from about 30,000 to 445) and found that, taken literally, it
+led toward a drop, across a channel and into town frontage; indoors it sometimes pointed back. What the records
+store for walking along both sessions' tracks (`route_census`, an example of `fo4-play`; printed, not versioned):
+every sample of the postwar worldspace stood on a stored navigation mesh (the live `NAVM` children of the exterior
+cells around it), and the project's search over the meshes of the cells between the walker and the house found a
+way from each, 1.07 to 1.6 times the straight line, in about 0.01 s once the cells are read; in the prewar
+worldspace and the vault all but three samples (the lift's shaft, two doors off the meshes). `--play-objective-route`
+(`play_objective_route_navmesh_v1`, pending; in the preset; a viewer aid that changes no outcome) gives, under the
+objective aid, the way to the point the aid aims at (`fo4_play::route`): an interior cell's meshes, or the exterior
+cells of every grid square the walker and the point span widened by two squares (five when that finds none), joined
+across neighbour words and kind-0 edge links (`fo4_nav::NavGraph`, `nav_path_search_v1`), the walker and the point
+put on the nearest triangle (400 and 200 units, 800 and 400 for the point). The line keeps the straight distance and
+names the way's first corner not yet reached and the way left: `objective: 26070 units - next turn 840 units to the
+right (way 31200)`; at the last leg `objective: 390 units ahead (way 390)`; with no way found `(no stored way:
+straight line)`. The search runs on a thread of its own with its own records (`fo4_play::route::Router`, the
+build-ahead pattern), asked again after 256 units of walking or when the aimed point moves; the frame and the run
+never wait for it. The window log says each change of answer (`play: objective route at ...`).
+
+**At the target.** At the house street the person stood within 29 units of the search objective's target and the
+objective stayed open with no named act. In the data the quest's next stages not done after the highest one done
+are set by a counter that six quest aliases' deaths advance (`waits_probe`; the run's `--next-blockers` names the
+same wait for the stopped search scene). `--play-objective-waits` (`play_objective_waits_setters_v1`, pending; in the
+preset) names, within 512 units of the target, the acts the stage-setter table (`fo4_vm::setters::table_with`)
+gives for those stages, followed back through stages set by stages: `objective: here - use ...`, `enter the marked
+place 300 units to the left`, `talk to ...`, `defeat ...`, the subject's display name read from the records at run
+time; `(not run in this build)` when none of the acts named is one the play mode gives the run (reading, taking,
+fights). The table is built once on a thread of its own (about 19 s and 1 GiB at the first need). The 33rd session's
+A at the checkpoint had no objective displayed (the prewar run's first is at 1082 s); there the asked-again cue
+already pointed at the house the person had left, whose entering the table gives as what sets the waited stage.
+
+**Which piece holds the walker.** The tick's recorded wall contact (`fo4_walk::State::wall`) is now the contact whose
+horizontal normal most opposes the tick's wished direction, not the last one the capsule was pushed out of: where
+two solids stand close (a rail end and a cone) the side said is that of the piece that holds the walk. The walk is
+unchanged (only the held cue and `--play-report-walls` read it). The held cue adds a generic kind word from the
+record type of the holding reference's base (`blocked - at your right (a fixed piece)`; `hud::held_kind`; no name
+from the data). The asked-again ending `- walk in there again` is said only by the `Go back` cue, which names trigger
+volumes whose entering asked about a stage the run has set since; an activation (the crib, the vault's controls)
+never asks again in that sense, so the cue cannot appear there.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;
