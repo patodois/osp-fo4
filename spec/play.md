@@ -2666,7 +2666,7 @@ worldspace and the vault all but three samples (the lift's shaft, two doors off 
 objective aid, the way to the point the aid aims at (`fo4_play::route`): an interior cell's meshes, or the exterior
 cells of every grid square the walker and the point span widened by two squares (five when that finds none), joined
 across neighbour words and kind-0 edge links (`fo4_nav::NavGraph`, `nav_path_search_v1`), the walker and the point
-put on the nearest triangle (400 and 200 units, 800 and 400 for the point). The line keeps the straight distance and
+put on the nearest triangle (400 and 200 units, 800 and 400 for the point); each corner is moved 64 units off the edge it turns round (at most half that edge): the funnel's corners lie on the meshes' border, where a solid can reach past it. The line keeps the straight distance and
 names the way's first corner not yet reached and the way left: `objective: 26070 units - next turn 840 units to the
 right (way 31200)`; at the last leg `objective: 390 units ahead (way 390)`; with no way found `(no stored way:
 straight line)`. The search runs on a thread of its own with its own records (`fo4_play::route::Router`, the

@@ -266,15 +266,67 @@ pub fn way_with(
             fo4_nav::PathError::NoPath { .. } => "no stored way joins them".to_string(),
             other => format!("{other:?}"),
         })?;
+    let mut points = c.points;
+    clear_corners(&mut points, &c.portals, CLEARANCE);
+    let length = points
+        .windows(2)
+        .map(|w| {
+            ((w[1][0] - w[0][0]).powi(2)
+                + (w[1][1] - w[0][1]).powi(2)
+                + (w[1][2] - w[0][2]).powi(2))
+            .sqrt()
+        })
+        .sum();
     Ok(Way {
-        points: c.points,
-        length: c.length,
+        points,
+        length,
         cells: 0,
         meshes: n,
         triangles,
         expanded: c.expanded,
         snapped: [ground(from, start), ground(to, goal)],
     })
+}
+
+/// How far a corner of the way is moved off the meshes' edge it turns
+/// round (game units on the ground), at most half the crossing edge: the
+/// funnel's corners lie on the edge of a hole or a wall's border, where a
+/// solid's collision can reach past the meshes (the 34th A's walk along
+/// the way held against a street post at such a corner).
+pub const CLEARANCE: f64 = 64.0;
+
+/// Moves each corner of `points` (not the ends) that lies on an end of
+/// one or more of the corridor's `portals` toward the portals' other ends
+/// (the mean of the unit directions), by `clearance` or half the shortest
+/// of those portals, whichever is less.
+pub fn clear_corners(points: &mut [[f64; 3]], portals: &[[[f64; 3]; 2]], clearance: f64) {
+    let n = points.len();
+    if n < 3 {
+        return;
+    }
+    for p in points[1..n - 1].iter_mut() {
+        let mut dir = [0.0f64; 2];
+        let mut most = f64::INFINITY;
+        for [a, b] in portals {
+            for (on, other) in [(a, b), (b, a)] {
+                if (on[0] - p[0]).abs() < 1e-6 && (on[1] - p[1]).abs() < 1e-6 {
+                    let (dx, dy) = (other[0] - on[0], other[1] - on[1]);
+                    let len = dx.hypot(dy);
+                    if len > 0.0 {
+                        dir[0] += dx / len;
+                        dir[1] += dy / len;
+                        most = most.min(len / 2.0);
+                    }
+                }
+            }
+        }
+        let dl = dir[0].hypot(dir[1]);
+        if dl > 1e-9 && most.is_finite() {
+            let k = clearance.min(most) / dl;
+            p[0] += dir[0] * k;
+            p[1] += dir[1] * k;
+        }
+    }
 }
 
 /// The next turn of a way for feet `feet`: the first corner after the
@@ -590,6 +642,36 @@ mod tests {
         let t2 = next_turn(&w.points, [350.0, 700.0, 0.0]).unwrap();
         assert!(t2.last);
         assert_eq!(t2.at, w.points[w.points.len() - 1]);
+    }
+
+    #[test]
+    fn the_ways_corners_stand_clear_of_the_edge_they_turn_round() {
+        let m = u_floor();
+        let b = Budget::new(1 << 24);
+        let w = way_with(
+            vec![&m],
+            |_, _| None,
+            [50.0, 50.0, 0.0],
+            [350.0, 50.0, 0.0],
+            &b,
+        )
+        .unwrap();
+        // The neck's inner corners (the wall's ends) at (100, 900) and
+        // (300, 900): no corner of the way within 40 units of either.
+        for p in &w.points[1..w.points.len() - 1] {
+            for c in [[100.0, 900.0], [300.0, 900.0]] {
+                assert!(
+                    (p[0] - c[0]).hypot(p[1] - c[1]) > 40.0,
+                    "{p:?} {:?}",
+                    w.points
+                );
+            }
+        }
+        // Moved toward the portals' other ends: a lone corner on one
+        // portal goes halfway at most.
+        let mut pts = vec![[0.0, 0.0, 0.0], [10.0, 0.0, 0.0], [20.0, 0.0, 0.0]];
+        clear_corners(&mut pts, &[[[10.0, 0.0, 0.0], [10.0, 30.0, 0.0]]], 64.0);
+        assert_eq!(pts[1], [10.0, 15.0, 0.0]);
     }
 
     #[test]
