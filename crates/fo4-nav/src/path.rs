@@ -352,6 +352,23 @@ impl<'a> NavGraph<'a> {
         goal: [f64; 3],
         b: &Budget,
     ) -> std::result::Result<Corridor, PathError> {
+        self.find_path_between_with(s, start, g, goal, b, &|_| Some(1.0))
+    }
+
+    /// [`NavGraph::find_path_between`] where `weight(node)` multiplies the
+    /// cost of entering a triangle (at least 1, so the search stays exact)
+    /// or, `None`, leaves it out of the search; the start and goal
+    /// triangles are always entered. The caller's weights, not a fact of
+    /// the meshes.
+    pub fn find_path_between_with(
+        &self,
+        s: NodeId,
+        start: [f64; 3],
+        g: NodeId,
+        goal: [f64; 3],
+        b: &Budget,
+        weight: &dyn Fn(NodeId) -> Option<f64>,
+    ) -> std::result::Result<Corridor, PathError> {
         let si = self.index(s).ok_or(PathError::BadNode(s))?;
         let gi = self.index(g).ok_or(PathError::BadNode(g))?;
         let n = self.node_count();
@@ -389,8 +406,16 @@ impl<'a> NavGraph<'a> {
                 if done[a.to as usize] {
                     continue;
                 }
+                let w = if a.to == gi || a.to == si {
+                    1.0
+                } else {
+                    match weight(self.node(a.to)) {
+                        Some(w) => w.max(1.0),
+                        None => continue,
+                    }
+                };
                 let to_c = self.centroid(a.to);
-                let ng = cost[node as usize] + dist(c, to_c);
+                let ng = cost[node as usize] + w * dist(c, to_c);
                 if ng < cost[a.to as usize] {
                     cost[a.to as usize] = ng;
                     came[a.to as usize] = node;

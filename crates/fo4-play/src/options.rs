@@ -156,6 +156,11 @@ pub struct Play {
     /// the line gives the next turn of the way over the stored navigation
     /// meshes ([`crate::route`]).
     pub objective_route: bool,
+    /// `--play-objective-route-dry` (`play_objective_route_water_flag_v1`;
+    /// a viewer aid that changes no outcome): under
+    /// `--play-objective-route` the way's search weighs the triangles whose
+    /// flags read as water ([`crate::route::WATER_WEIGHT`]).
+    pub objective_route_dry: bool,
     /// `--play-objective-waits` (`play_objective_waits_setters_v1`; a
     /// viewer aid that changes no outcome): under `--play-objective-aim`,
     /// at the objective's target the line names what the quest's next
@@ -261,6 +266,7 @@ impl Play {
             "--play-held-cue" => &mut self.held_cue,
             "--play-objective-aim" => &mut self.objective_aim,
             "--play-objective-route" => &mut self.objective_route,
+            "--play-objective-route-dry" => &mut self.objective_route_dry,
             "--play-objective-waits" => &mut self.objective_waits,
             "--play-land-edge" => &mut self.land_edge,
             "--play-build-ahead" => &mut self.build_ahead,
@@ -736,6 +742,9 @@ impl Play {
         }
         if self.objective_route {
             let _ = writeln!(report, "switch: the objective aid gives the next turn of the way over the stored navigation meshes of the cells between the walker and the point it aims at, found on a thread of its own, else the straight line (--play-objective-route, {}); the run is unchanged", crate::rules::OBJECTIVE_ROUTE);
+        }
+        if self.objective_route_dry {
+            let _ = writeln!(report, "switch: the way's search weighs {} times a stored triangle whose flag byte 16 sets bit 2, read as water (--play-objective-route-dry, {}); the run is unchanged", crate::route::WATER_WEIGHT, crate::rules::OBJECTIVE_ROUTE_DRY);
         }
         if self.step_lookahead {
             let _ = writeln!(report, "switch: the walker's step-up tries the retries one radius, half and a quarter of a radius ahead before it takes a retry with the tick's own move that does not climb (--play-step-lookahead, {})", fo4_walk::rules::STEP_LOOKAHEAD);

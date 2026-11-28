@@ -348,6 +348,20 @@ pub struct Held {
     pub source: Option<u32>,
 }
 
+/// What [`Walker::check_way`] found: the units its copy walked along the
+/// way, whether it reached the way's end, and where it was refused (its
+/// feet then, why, and the placed reference whose collision held it).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WayCheck {
+    pub checked: f64,
+    pub whole: bool,
+    pub refused: Option<(
+        [f64; 3],
+        Option<fo4_walk::controller::ProbeStop>,
+        Option<FormKey>,
+    )>,
+}
+
 /// The unit horizontal direction from the walker toward a wall contact
 /// whose normal (from the shape toward the walker) is `normal`: the
 /// normal's horizontal part reversed; `None` when it has almost none (a
@@ -1740,6 +1754,60 @@ impl Walker {
     /// (terrain, a box).
     pub fn held_reference(&self) -> Option<FormKey> {
         self.live.reference_of_source(self.held?.source?)
+    }
+
+    /// The objective aid's way checked against the walking world
+    /// (`--play-objective-route`, `play_objective_route_navmesh_v1`): a
+    /// copy of the walker walks the way's legs from its feet, corner after
+    /// corner ([`fo4_walk::controller::Character::walk_toward`]: walls,
+    /// steps, slopes and drops as the walker meets them), as far as the
+    /// walking world is loaded ([`Walker::loaded_at`]) and at most `most`
+    /// units. Reading only: the walker is not moved. `None` with no
+    /// character yet or a way of less than two points.
+    pub fn check_way(&self, points: &[[f64; 3]], most: f64) -> Option<WayCheck> {
+        let c0 = self.character.as_ref()?;
+        if points.len() < 2 {
+            return None;
+        }
+        let mut c = c0.clone();
+        let world = self.live.space();
+        let feet = c.feet;
+        let ground = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        // The corners after the segment nearest the feet (as the next
+        // turn finds them).
+        let first = crate::route::next_turn(points, feet)
+            .and_then(|t| points.iter().position(|p| *p == t.at))
+            .unwrap_or(1);
+        let mut out = WayCheck {
+            checked: 0.0,
+            whole: false,
+            refused: None,
+        };
+        for to in &points[first..] {
+            if !self.loaded_at(*to) || out.checked >= most {
+                return Some(out);
+            }
+            let from = c.feet;
+            let p = c.walk_toward(world, *to);
+            out.checked += ground(from, p.feet);
+            if !p.reached {
+                let by = p.wall.and_then(|g| self.live.reference_of_source(g.source));
+                out.refused = Some((p.feet, p.stop, by));
+                return Some(out);
+            }
+        }
+        out.whole = true;
+        Some(out)
+    }
+
+    /// Whether the walking world is loaded at `p`: inside an interior's
+    /// world, or in one of the grid squares whose terrain an exterior
+    /// build loaded.
+    pub fn loaded_at(&self, p: [f64; 3]) -> bool {
+        match &self.land {
+            Some(squares) => squares.contains(&crate::world::square(p)),
+            None => true,
+        }
     }
 
     /// Whether the collision that holds the walker in its last hold stands
@@ -3867,6 +3935,88 @@ mod tests {
         assert!(off_land(&land, [4095.0, 0.0, 0.0], [4097.0, 0.0, 0.0]));
         assert!(!off_land(&land, [4000.0, 0.0, 0.0], [4090.0, 0.0, 0.0]));
         assert!(!off_land(&land, [4097.0, 0.0, 0.0], [4200.0, 0.0, 0.0]));
+    }
+
+    /// The 35th sessions' way led into a street post and a bank the walker
+    /// cannot climb: the way is checked against the walking world, leg by
+    /// leg, as far as it is loaded, and the place that refuses it is said.
+    #[test]
+    fn a_way_is_checked_against_the_walking_world_as_far_as_it_is_loaded() {
+        let b = Budget::new(1 << 24);
+        let mut world = World::new();
+        world
+            .add_triangles(
+                &[
+                    [
+                        [0.0, -2000.0, 0.0],
+                        [8000.0, -2000.0, 0.0],
+                        [8000.0, 2000.0, 0.0],
+                    ],
+                    [
+                        [0.0, -2000.0, 0.0],
+                        [8000.0, 2000.0, 0.0],
+                        [0.0, 2000.0, 0.0],
+                    ],
+                ],
+                "ground",
+                &b,
+            )
+            .unwrap();
+        let post = world
+            .add_hull(
+                &(0..8)
+                    .map(|i| {
+                        [
+                            if i & 1 == 0 { 980.0 } else { 1020.0 },
+                            if i & 2 == 0 { -40.0 } else { 40.0 },
+                            if i & 4 == 0 { 0.0 } else { 200.0 },
+                        ]
+                    })
+                    .collect::<Vec<_>>(),
+                0.0,
+                "post",
+                &b,
+            )
+            .unwrap();
+        world.rebuild(256.0, &b).unwrap();
+        let land: std::collections::BTreeSet<[i32; 2]> = [[0, 0], [0, -1]].into_iter().collect();
+        let start = Point {
+            t: 0.0,
+            space: key(1),
+            pos: [500.0, 0.0, 5.0],
+            facing: None,
+        };
+        let mut w = Walker::new(
+            world,
+            vec![None, Some(key(7))],
+            Script::parse("0 face 0\n2 end\n").unwrap(),
+            Options::default(),
+        )
+        .unwrap()
+        .with_land(Some(land));
+        let _ = w.step(0.0, Some(&start)).unwrap();
+        let feet = w.character.as_ref().unwrap().feet;
+        // Straight through the post: refused there, by the post.
+        let through = [feet, [1500.0, 0.0, 0.0]];
+        let c = w.check_way(&through, 4000.0).unwrap();
+        let (at, why, by) = c.refused.clone().unwrap();
+        assert!(at[0] > 900.0 && at[0] < 1000.0, "{c:?}");
+        assert_eq!(why, Some(fo4_walk::controller::ProbeStop::Blocked));
+        assert_eq!(by, Some(key(7)));
+        assert!(!c.whole);
+        let _ = post;
+        // Round it: walked whole.
+        let round = [feet, [1000.0, 300.0, 0.0], [1500.0, 0.0, 0.0]];
+        let c = w.check_way(&round, 4000.0).unwrap();
+        assert!(c.whole && c.refused.is_none(), "{c:?}");
+        assert!(c.checked > 1000.0);
+        // Beyond the loaded squares the check stops, neither whole nor
+        // refused; the walker has not moved.
+        let far = [feet, [1000.0, 300.0, 0.0], [6000.0, 300.0, 0.0]];
+        let c = w.check_way(&far, 10000.0).unwrap();
+        assert!(!c.whole && c.refused.is_none());
+        assert!(c.checked > 500.0 && c.checked < 700.0, "{c:?}");
+        assert_eq!(w.character.as_ref().unwrap().feet, feet);
     }
 
     /// The 32nd sessions: `blocked - low obstacle` against a barricade's

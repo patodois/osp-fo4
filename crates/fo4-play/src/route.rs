@@ -220,6 +220,8 @@ pub fn way_over(
     store: &Store,
     from: [f64; 3],
     to: [f64; 3],
+    avoid: &[[f64; 3]],
+    wet: f64,
     b: &Budget,
 ) -> Result<Way, String> {
     let index: HashMap<FormKey, usize> = meshes
@@ -236,11 +238,13 @@ pub fn way_over(
             .flatten()?;
         index.get(&norm(&k)).copied()
     };
-    way_with(
+    way_weighed(
         meshes.iter().map(|m| &m.mesh).collect(),
         resolve,
         from,
         to,
+        avoid,
+        wet,
         b,
     )
 }
@@ -251,6 +255,21 @@ pub fn way_with(
     resolve: impl Fn(usize, u32) -> Option<usize>,
     from: [f64; 3],
     to: [f64; 3],
+    avoid: &[[f64; 3]],
+    b: &Budget,
+) -> Result<Way, String> {
+    way_weighed(meshes, resolve, from, to, avoid, 1.0, b)
+}
+
+/// [`way_with`] where a triangle that reads as water ([`WATER_BIT`])
+/// costs `wet` times a dry one.
+pub fn way_weighed(
+    meshes: Vec<&Navmesh>,
+    resolve: impl Fn(usize, u32) -> Option<usize>,
+    from: [f64; 3],
+    to: [f64; 3],
+    avoid: &[[f64; 3]],
+    wet: f64,
     b: &Budget,
 ) -> Result<Way, String> {
     let triangles = meshes.iter().map(|m| m.triangles.len()).sum();
@@ -260,8 +279,20 @@ pub fn way_with(
         .ok_or("the aimed point is on no stored mesh")?;
     let graph =
         NavGraph::build(meshes, resolve, |k| k == LINK_KIND, b).map_err(|e| e.to_string())?;
+    let weight = |n: NodeId| {
+        let m = graph.meshes()[n.mesh as usize];
+        let t = usize::from(n.triangle);
+        if !avoid.is_empty() && near_avoided(m, t, avoid) {
+            return None;
+        }
+        let water = m
+            .triangles
+            .get(t)
+            .is_some_and(|x| x.flags[0] & WATER_BIT != 0);
+        Some(if water { wet } else { 1.0 })
+    };
     let c = graph
-        .find_path_between(s, start, g, goal, b)
+        .find_path_between_with(s, start, g, goal, b, &weight)
         .map_err(|e| match e {
             fo4_nav::PathError::NoPath { .. } => "no stored way joins them".to_string(),
             other => format!("{other:?}"),
@@ -376,6 +407,50 @@ pub struct Ask {
     pub space: FormKey,
     pub from: [f64; 3],
     pub to: [f64; 3],
+    /// Places a check of the way against the walking world refused
+    /// ([`crate::walker::Walker::check_way`]): the triangles within
+    /// [`AVOID_RADIUS`] of each are left out of the search.
+    pub avoid: Vec<[f64; 3]>,
+    /// What entering a triangle that reads as water costs against a dry
+    /// one ([`WATER_WEIGHT`] under `play_objective_route_water_flag_v1`,
+    /// 1 without it).
+    pub wet: f64,
+}
+
+/// Byte 16's bit read as water under `play_objective_route_water_flag_v1`:
+/// in the postwar town's meshes 8,860 of the 8,884 triangles setting it lie
+/// in cells that store a water height and 5,783 of them more than 64 units
+/// below it, against 178 of 200,168 triangles whose byte 16 is 0 (round
+/// 37's `nav_flag_probe`). A reading of the data, not a rule the game is
+/// known to follow.
+pub const WATER_BIT: u8 = 0x04;
+/// The weight of a water triangle under that rule: a dry way up to this
+/// many times longer is taken instead (a viewer's policy).
+pub const WATER_WEIGHT: f64 = 8.0;
+
+/// How near a refused place a triangle (a corner or its centre, on the
+/// ground, within [`SNAP_RISE`] in height) is left out of the next search
+/// (game units; a viewer's policy).
+pub const AVOID_RADIUS: f64 = 96.0;
+
+/// Whether triangle `t` of `m` lies near one of `avoid` ([`AVOID_RADIUS`]).
+pub fn near_avoided(m: &Navmesh, t: usize, avoid: &[[f64; 3]]) -> bool {
+    let Some(c) = m.corners(t) else {
+        return false;
+    };
+    let c = c.map(|v| v.map(f64::from));
+    let centre = [
+        (c[0][0] + c[1][0] + c[2][0]) / 3.0,
+        (c[0][1] + c[1][1] + c[2][1]) / 3.0,
+        (c[0][2] + c[1][2] + c[2][2]) / 3.0,
+    ];
+    avoid.iter().any(|p| {
+        c.iter()
+            .chain(std::iter::once(&centre))
+            .any(|v| ground(*v, *p) <= AVOID_RADIUS && (v[2] - p[2]).abs() <= SNAP_RISE)
+            || (fo4_nav::path::height_in(&c.map(|v| v.map(|x| x as f32)), p[0], p[1])
+                .is_some_and(|z| (z - p[2]).abs() <= SNAP_RISE))
+    })
 }
 
 /// What the router thread keeps between requests: the exterior cells of
@@ -412,7 +487,7 @@ impl Cache {
             Some(CellKind::Interior) => {
                 let ms = self.meshes(store, &ask.space, b);
                 let refs: Vec<&Mesh> = ms.iter().collect();
-                let mut w = way_over(&refs, store, ask.from, ask.to, b)?;
+                let mut w = way_over(&refs, store, ask.from, ask.to, &ask.avoid, ask.wet, b)?;
                 w.cells = 1;
                 Ok(w)
             }
@@ -438,7 +513,16 @@ impl Cache {
                     let held: Vec<Rc<Vec<Mesh>>> =
                         keys.iter().map(|k| self.meshes(store, k, b)).collect();
                     let refs: Vec<&Mesh> = held.iter().flat_map(|v| v.iter()).collect();
-                    last = way_over(&refs, store, ask.from, ask.to, &b.child()).map(|mut w| {
+                    last = way_over(
+                        &refs,
+                        store,
+                        ask.from,
+                        ask.to,
+                        &ask.avoid,
+                        ask.wet,
+                        &b.child(),
+                    )
+                    .map(|mut w| {
                         w.cells = keys.len();
                         w
                     });
@@ -628,7 +712,7 @@ mod tests {
         let b = Budget::new(1 << 24);
         let from = [50.0, 50.0, 0.0];
         let to = [350.0, 50.0, 0.0];
-        let w = way_with(vec![&m], |_, _| None, from, to, &b).unwrap();
+        let w = way_with(vec![&m], |_, _| None, from, to, &[], &b).unwrap();
         // Up the left strip, across the neck, down the right one: well
         // over the 300 units of the straight line.
         assert!(w.length > 1600.0, "{w:?}");
@@ -653,6 +737,7 @@ mod tests {
             |_, _| None,
             [50.0, 50.0, 0.0],
             [350.0, 50.0, 0.0],
+            &[],
             &b,
         )
         .unwrap();
@@ -689,9 +774,101 @@ mod tests {
             |_, _| None,
             [-1000.0, 0.0, 0.0],
             [350.0, 50.0, 0.0],
+            &[],
             &b,
         );
         assert!(e.unwrap_err().contains("no stored mesh"));
+    }
+
+    /// A place the walking world refused (a post at the neck) leaves its
+    /// triangles out: with no other way through there is none; on a floor
+    /// with room round it, the way goes round.
+    #[test]
+    fn a_refused_place_is_left_out_of_the_next_search() {
+        let m = u_floor();
+        let b = Budget::new(1 << 24);
+        let (from, to) = ([50.0, 50.0, 0.0], [350.0, 50.0, 0.0]);
+        let neck = [200.0, 950.0, 0.0];
+        assert!(way_with(vec![&m], |_, _| None, from, to, &[], &b).is_ok());
+        let e = way_with(vec![&m], |_, _| None, from, to, &[neck], &b);
+        assert_eq!(e.unwrap_err(), "no stored way joins them");
+        // A wide floor: the way passes the refused place by.
+        let mut t = Vec::new();
+        for i in 0..10 {
+            for j in 0..10 {
+                let (x, y) = (f32::from(i as u8) * 100.0, f32::from(j as u8) * 100.0);
+                t.push([
+                    [x, y, 0.0],
+                    [x + 100.0, y, 0.0],
+                    [x + 100.0, y + 100.0, 0.0],
+                ]);
+                t.push([
+                    [x, y, 0.0],
+                    [x + 100.0, y + 100.0, 0.0],
+                    [x, y + 100.0, 0.0],
+                ]);
+            }
+        }
+        let wide = mesh(&t);
+        let (a, z) = ([50.0, 500.0, 0.0], [950.0, 500.0, 0.0]);
+        let post = [500.0, 500.0, 0.0];
+        let w = way_with(vec![&wide], |_, _| None, a, z, &[post], &b).unwrap();
+        let near = w
+            .points
+            .windows(2)
+            .map(|s| ground(nearest_on_segment(post, s[0], s[1]).0, post))
+            .fold(f64::INFINITY, f64::min);
+        assert!(near > 50.0, "{:?}", w.points);
+        let straight = way_with(vec![&wide], |_, _| None, a, z, &[], &b).unwrap();
+        let near_plain = straight
+            .points
+            .windows(2)
+            .map(|s| ground(nearest_on_segment(post, s[0], s[1]).0, post))
+            .fold(f64::INFINITY, f64::min);
+        assert!(near_plain < 50.0, "{:?}", straight.points);
+    }
+
+    /// The 35th session's channel: the way waded across where a footbridge
+    /// stands further along. With the water's weight the dry way is taken
+    /// while one exists; without it, the straight wade.
+    #[test]
+    fn a_dry_way_is_taken_over_water_while_one_exists() {
+        let mut t = Vec::new();
+        for i in 0..10 {
+            for j in 0..10 {
+                let (x, y) = (f32::from(i as u8) * 100.0, f32::from(j as u8) * 100.0);
+                t.push([
+                    [x, y, 0.0],
+                    [x + 100.0, y, 0.0],
+                    [x + 100.0, y + 100.0, 0.0],
+                ]);
+                t.push([
+                    [x, y, 0.0],
+                    [x + 100.0, y + 100.0, 0.0],
+                    [x, y + 100.0, 0.0],
+                ]);
+            }
+        }
+        let mut m = mesh(&t);
+        // A channel along x from 400 to 600, a bridge across it at y 800.
+        for (i, tri) in t.iter().enumerate() {
+            let cx = (tri[0][0] + tri[1][0] + tri[2][0]) / 3.0;
+            let cy = (tri[0][1] + tri[1][1] + tri[2][1]) / 3.0;
+            if (400.0..600.0).contains(&cx) && !(800.0..900.0).contains(&cy) {
+                m.triangles[i].flags[0] |= WATER_BIT;
+            }
+        }
+        let b = Budget::new(1 << 24);
+        let (a, z) = ([150.0, 150.0, 0.0], [850.0, 150.0, 0.0]);
+        let wade = way_weighed(vec![&m], |_, _| None, a, z, &[], 1.0, &b).unwrap();
+        assert!(
+            wade.points.iter().all(|p| p[1] < 400.0),
+            "{:?}",
+            wade.points
+        );
+        let dry = way_weighed(vec![&m], |_, _| None, a, z, &[], WATER_WEIGHT, &b).unwrap();
+        assert!(dry.points.iter().any(|p| p[1] > 750.0), "{:?}", dry.points);
+        assert!(dry.length > wade.length);
     }
 
     #[test]
@@ -704,6 +881,7 @@ mod tests {
             |_, _| None,
             [20.0, 20.0, 0.0],
             [520.0, 20.0, 0.0],
+            &[],
             &b,
         );
         assert_eq!(e.unwrap_err(), "no stored way joins them");

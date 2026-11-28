@@ -160,6 +160,29 @@ const PENETRATION_TOLERANCE: f64 = 1e-6;
 pub const WALK_PROBE_TICK: f64 = 0.1;
 /// Most ticks one [`Character::walks_to`] runs.
 pub const WALK_PROBE_MAX_TICKS: u64 = 400;
+
+/// Why a probe walk ([`Character::walk_toward`]) stopped short.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum ProbeStop {
+    /// A steep contact kept a tick to less than half its move.
+    Blocked,
+    /// Slid more than a radius off the straight line.
+    Slid,
+    /// Dropped more than the character's height below the lower end.
+    Dropped,
+    /// Not there within [`WALK_PROBE_MAX_TICKS`] probe ticks.
+    TooFar,
+}
+
+/// Where a probe walk ended: whether it got there, why not, the feet then
+/// and the wall contact of its last tick.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct WalkProbe {
+    pub reached: bool,
+    pub stop: Option<ProbeStop>,
+    pub feet: V3,
+    pub wall: Option<Ground>,
+}
 /// Most ticks one [`Character::step`] runs; a longer frame drops the rest.
 pub const MAX_TICKS_PER_STEP: u32 = 30;
 /// Most substeps of one move.
@@ -571,6 +594,14 @@ impl Character {
     /// eye stops it where a sight line passes over.
     pub fn walks_to<W: Space + ?Sized>(&self, world: &W, to: V3) -> bool {
         let mut c = self.clone();
+        c.walk_toward(world, to).reached
+    }
+
+    /// [`Character::walks_to`]'s walk, made by this character itself (it
+    /// is moved, its tick set to the probe's): where it stopped and why,
+    /// for a caller that goes on from there along a way of several legs.
+    pub fn walk_toward<W: Space + ?Sized>(&mut self, world: &W, to: V3) -> WalkProbe {
+        let c = self;
         // A tick moves the copy at most half a radius: a longer move
         // raised by the step height crosses more than one riser of a
         // flight of steps and is refused where the walker, at its own
@@ -588,8 +619,15 @@ impl Character {
         let d = [to[0] - from[0], to[1] - from[1]];
         let len = d[0].hypot(d[1]);
         let reach = 0.5 * c.params.radius;
+        let mut out = WalkProbe {
+            reached: false,
+            stop: None,
+            feet: from,
+            wall: None,
+        };
         if len <= reach {
-            return true;
+            out.reached = true;
+            return out;
         }
         let dir = [d[0] / len, d[1] / len];
         let heading = dir[1].atan2(dir[0]);
@@ -601,7 +639,8 @@ impl Character {
         };
         let per_tick = speed * tick;
         if per_tick.is_nan() || per_tick <= 0.0 {
-            return false;
+            out.stop = Some(ProbeStop::Blocked);
+            return out;
         }
         let floor = from[2].min(to[2]) - c.params.height;
         let ticks = (len / per_tick).ceil() as u64 + 8;
@@ -609,18 +648,32 @@ impl Character {
         let most = (WALK_PROBE_MAX_TICKS as f64 * WALK_PROBE_TICK / tick).ceil() as u64;
         for _ in 0..ticks.min(most) {
             let s = c.tick(world, input);
+            out.feet = s.feet;
             let rel = [s.feet[0] - from[0], s.feet[1] - from[1]];
             let off = (rel[0] * dir[1] - rel[1] * dir[0]).abs();
-            if s.blocked || off > c.params.radius || s.feet[2] < floor {
-                return false;
+            let stop = if s.blocked {
+                Some(ProbeStop::Blocked)
+            } else if off > c.params.radius {
+                Some(ProbeStop::Slid)
+            } else if s.feet[2] < floor {
+                Some(ProbeStop::Dropped)
+            } else {
+                None
+            };
+            if stop.is_some() {
+                out.stop = stop;
+                out.wall = s.wall;
+                return out;
             }
             // Reached: as far along the line as the target, less the
             // reach (a tick may step past it).
             if rel[0] * dir[0] + rel[1] * dir[1] >= len - reach {
-                return true;
+                out.reached = true;
+                return out;
             }
         }
-        false
+        out.stop = Some(ProbeStop::TooFar);
+        out
     }
 
     /// Ticks without input until the character is on the ground and has not

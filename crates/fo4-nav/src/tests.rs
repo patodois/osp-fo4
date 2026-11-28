@@ -447,6 +447,42 @@ fn a_hole_forces_a_detour_around_its_corner() {
     }
 }
 
+/// A caller's weights: a triangle left out forces the way round it, and a
+/// heavier one is avoided while a lighter way exists.
+#[test]
+fn left_out_or_heavier_triangles_turn_the_way_aside() {
+    let s = grid_mesh(3, 3, 10.0, 0.0, &[]);
+    let m = Navmesh::read(&s.bytes(), "t", 0, &budget()).unwrap();
+    let g = NavGraph::build(vec![&m], |_, _| None, |_| true, &budget()).unwrap();
+    let (a, z) = ([5.0, 5.0, 0.0], [25.0, 5.0, 0.0]);
+    let (sa, sz) = (g.locate(a).unwrap(), g.locate(z).unwrap());
+    let plain = g.find_path_between(sa, a, sz, z, &budget()).unwrap();
+    assert_eq!(plain.points.len(), 2);
+    // The bottom middle square's triangles (centroids at x 10..20, y < 10).
+    let centre = |n: crate::NodeId| {
+        let c = m.corners(usize::from(n.triangle)).unwrap();
+        [
+            (c[0][0] + c[1][0] + c[2][0]) / 3.0,
+            (c[0][1] + c[1][1] + c[2][1]) / 3.0,
+        ]
+    };
+    let middle = |n: crate::NodeId| {
+        let c = centre(n);
+        c[0] > 10.0 && c[0] < 20.0 && c[1] < 10.0
+    };
+    let round = g
+        .find_path_between_with(sa, a, sz, z, &budget(), &|n| (!middle(n)).then_some(1.0))
+        .unwrap();
+    assert!(round.nodes.iter().all(|n| !middle(*n)));
+    assert!(round.points.len() > 2);
+    let heavy = g
+        .find_path_between_with(sa, a, sz, z, &budget(), &|n| {
+            Some(if middle(n) { 50.0 } else { 1.0 })
+        })
+        .unwrap();
+    assert!(heavy.nodes.iter().all(|n| !middle(*n)));
+}
+
 #[test]
 fn a_cut_mesh_has_two_components_and_no_path() {
     let s = grid_mesh(3, 1, 10.0, 0.0, &[(0, 1)]);

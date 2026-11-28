@@ -1299,6 +1299,37 @@ fn the_rigid_motion_rule_is_registered_and_pending() {
     );
 }
 
+/// A probe walked by the character itself says where it stopped, why and
+/// what wall held it, and goes on from there along the next leg.
+#[test]
+fn a_walk_probe_says_where_and_why_it_stopped() {
+    use crate::controller::ProbeStop;
+    let b = budget();
+    let mut w = World::new();
+    floor(&mut w, &b);
+    let wall = w
+        .add_hull(
+            &cuboid([140.0, -60.0, 0.0], [170.0, 60.0, 60.0]),
+            0.0,
+            "cabinet",
+            &b,
+        )
+        .unwrap();
+    let mut c = character([0.0, 0.0, 0.0]);
+    c.settle(&w, 600);
+    let p = c.clone().walk_toward(&w, [300.0, 0.0, 0.0]);
+    assert!(!p.reached);
+    assert_eq!(p.stop, Some(ProbeStop::Blocked));
+    assert!(p.feet[0] > 60.0 && p.feet[0] < 140.0, "{:?}", p.feet);
+    assert_eq!(p.wall.map(|g| g.source), Some(wall));
+    // Two legs round it: the second starts where the first ended.
+    let first = c.walk_toward(&w, [100.0, 150.0, 0.0]);
+    assert!(first.reached && first.stop.is_none());
+    let second = c.walk_toward(&w, [300.0, 150.0, 0.0]);
+    assert!(second.reached);
+    assert!(c.feet[0] > 280.0);
+}
+
 #[test]
 fn a_walk_probe_is_stopped_by_low_furniture_a_sight_line_passes_over() {
     let b = budget();

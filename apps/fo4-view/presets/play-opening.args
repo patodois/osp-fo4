@@ -134,6 +134,10 @@
 # to the point it aims at, found on a thread of its own, else the straight
 # line (play_objective_route_navmesh_v1).
 --play-objective-route
+# Of the stored triangles, those whose flag byte 16 sets bit 2 are read as
+# water and the way's search weighs them 8 times, so a dry way (the channel's
+# footbridge) is taken while one exists (play_objective_route_water_flag_v1).
+--play-objective-route-dry
 # At the target, the aid names what the quest's next stages not done wait
 # for, from the stage-setter table (play_objective_waits_setters_v1).
 --play-objective-waits

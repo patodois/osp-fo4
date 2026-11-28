@@ -175,6 +175,8 @@ fn run() -> Result<(), E> {
                 space: space.clone(),
                 from: *feet,
                 to,
+                avoid: Vec::new(),
+                wet: 1.0,
             };
             let r = cache.way(&store, &ask, &b.child());
             let secs = started.elapsed().as_secs_f64();

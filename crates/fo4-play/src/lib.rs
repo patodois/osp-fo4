@@ -46,6 +46,10 @@ pub mod rules {
     /// navigation meshes to the point it aims at and that way's next turn
     /// (`--play-objective-route`, [`crate::route`]).
     pub const OBJECTIVE_ROUTE: &str = "play_objective_route_navmesh_v1";
+    /// Under `OBJECTIVE_ROUTE`, a stored triangle whose flag byte 16 sets
+    /// bit 2 is water and the way avoids it while a dry way exists
+    /// (`--play-objective-route-dry`, [`crate::route::WATER_BIT`]).
+    pub const OBJECTIVE_ROUTE_DRY: &str = "play_objective_route_water_flag_v1";
     /// Under `OBJECTIVE_AIM`, at the objective's target the aid names what
     /// the quest's next stages not done wait for, from the stage-setter
     /// table (`--play-objective-waits`, [`crate::waits`]).
@@ -266,7 +270,7 @@ pub mod rules {
     /// terrain) is not taken: the walker stands, held (`--play-land-edge`).
     pub const LAND_EDGE: &str = "play_walk_held_at_land_edge_v1";
     /// Every rule above.
-    pub const ALL: [&str; 40] = [
+    pub const ALL: [&str; 41] = [
         PLAYER_FEET,
         RUN_CLOCK,
         ACTIVATE_RAY,
@@ -306,6 +310,7 @@ pub mod rules {
         LAND_EDGE,
         OBJECTIVE_AIM,
         OBJECTIVE_ROUTE,
+        OBJECTIVE_ROUTE_DRY,
         OBJECTIVE_WAITS,
     ];
 }

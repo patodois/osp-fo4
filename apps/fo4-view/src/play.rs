@@ -1588,6 +1588,13 @@ mod enabled {
         asked: Option<fo4_play::route::Ask>,
         way: Option<(fo4_play::route::Ask, Result<fo4_play::route::Way, String>)>,
         route_said: String,
+        /// The places the walking world refused on the ways to the aimed
+        /// point (`Walker::check_way`), left out of the next searches, and
+        /// what the check of the way shown found.
+        avoid: Vec<[f64; 3]>,
+        way_check: Option<fo4_play::walker::WayCheck>,
+        /// `--play-objective-route-dry` (`play_objective_route_water_flag_v1`).
+        dry: bool,
         /// `--play-objective-waits`: the stage-setter table's thread
         /// (started at the first need), the last request, the newest
         /// answer and its report.
@@ -1757,6 +1764,39 @@ mod enabled {
                 " (not run in this build)"
             }
         )
+    }
+
+    /// How far along the way (game units) its check against the walking
+    /// world walks at most, and how many refused places a goal's searches
+    /// leave out before the way is shown as it is (viewer policy).
+    pub const ROUTE_CHECK_MOST: f64 = 6000.0;
+    pub const ROUTE_AVOID_MOST: usize = 4;
+
+    /// [`route_line`] with what the way's check against the walking world
+    /// found (`fo4_play::walker::Walker::check_way`): `checked N units
+    /// ahead` when it stopped where the walking world ends, `checked` when
+    /// it walked the way whole, `held N units ahead` when it was refused
+    /// there after the searches round it, in the brackets after the way.
+    pub fn route_line_checked(
+        feet: [f64; 3],
+        heading: Option<f64>,
+        aim: &fo4_play::objective::Aim,
+        way: Option<&Result<fo4_play::route::Way, String>>,
+        check: Option<&fo4_play::walker::WayCheck>,
+    ) -> String {
+        let line = route_line(feet, heading, aim, way);
+        let Some(c) = check.filter(|_| matches!(way, Some(Ok(_)))) else {
+            return line;
+        };
+        let words = match (&c.refused, c.whole) {
+            (Some(_), _) => format!("held {:.0} units ahead", c.checked),
+            (None, true) => "checked".to_string(),
+            (None, false) => format!("checked {:.0} units ahead", c.checked),
+        };
+        match line.strip_suffix(')') {
+            Some(head) if head.contains("(way ") => format!("{head}, {words})"),
+            _ => line,
+        }
     }
 
     /// How far the walker walks (game units on the ground) before the way
@@ -3196,6 +3236,9 @@ mod enabled {
                         asked,
                         way,
                         route_said,
+                        avoid,
+                        way_check,
+                        dry,
                         waits,
                         manifest,
                         waiter,
@@ -3472,7 +3515,49 @@ mod enabled {
                                         );
                                         *route_said = state;
                                     }
-                                    *way = Some((ask, got));
+                                    // The way checked against the walking
+                                    // world before it is shown; a place it
+                                    // refuses is searched round, up to
+                                    // ROUTE_AVOID_MOST places a goal.
+                                    let check = match &got {
+                                        Ok(w) if ask.space == space => {
+                                            self.walker.check_way(&w.points, ROUTE_CHECK_MOST)
+                                        }
+                                        _ => None,
+                                    };
+                                    let refused = check.as_ref().and_then(|c| c.refused.clone());
+                                    match refused {
+                                        Some((at, why, by)) if avoid.len() < ROUTE_AVOID_MOST => {
+                                            println!(
+                                                "play: objective route at {:.3} s of the run: the walking world refuses the way {:.0} units on at {:.0},{:.0} ({why:?}{}); searched again without it",
+                                                run.now(),
+                                                check.as_ref().map_or(0.0, |c| c.checked),
+                                                at[0],
+                                                at[1],
+                                                by.as_ref()
+                                                    .map(|k| format!(", {}", fo4_scene::timeline::key_text(k)))
+                                                    .unwrap_or_default()
+                                            );
+                                            avoid.push(at);
+                                            let q = fo4_play::route::Ask {
+                                                avoid: avoid.clone(),
+                                                ..ask
+                                            };
+                                            r.ask(q.clone());
+                                            *asked = Some(q);
+                                        }
+                                        _ => {
+                                            *way = Some((ask, got));
+                                            *way_check = check;
+                                        }
+                                    }
+                                }
+                                // Another goal or space: the refused places
+                                // were of the ways to the one before.
+                                if asked.as_ref().is_some_and(|q| {
+                                    q.space != space || ground(q.to, to) > ROUTE_SAME_GOAL
+                                }) {
+                                    avoid.clear();
                                 }
                                 let renew = match asked.as_ref() {
                                     None => true,
@@ -3487,6 +3572,12 @@ mod enabled {
                                         space: space.clone(),
                                         from: feet,
                                         to,
+                                        avoid: avoid.clone(),
+                                        wet: if *dry {
+                                            fo4_play::route::WATER_WEIGHT
+                                        } else {
+                                            1.0
+                                        },
                                     };
                                     r.ask(q.clone());
                                     *asked = Some(q);
@@ -3495,7 +3586,10 @@ mod enabled {
                             let answer = way.as_ref().filter(|(q, _)| {
                                 q.space == space && ground(q.to, to) <= ROUTE_SAME_GOAL
                             });
-                            aim.map(|x| route_line(feet, heading, &x, answer.map(|w| &w.1)))
+                            let check = answer.and(way_check.as_ref());
+                            aim.map(|x| {
+                                route_line_checked(feet, heading, &x, answer.map(|w| &w.1), check)
+                            })
                         }
                         _ => aim.map(|x| aim_line(feet, heading, &x)),
                     }
@@ -3759,6 +3853,7 @@ mod enabled {
             clock: 0.0,
             aim: switches.objective_aim.then(|| ObjectiveAim {
                 route: switches.objective_route,
+                dry: switches.objective_route_dry,
                 waits: switches.objective_waits,
                 manifest: manifest.to_string(),
                 ..ObjectiveAim::default()
@@ -4628,6 +4723,55 @@ mod enabled {
             assert_eq!(
                 route_line([0.0; 3], Some(0.0), &Aim::Target(to), None),
                 aim_line([0.0; 3], Some(0.0), &Aim::Target(to))
+            );
+        }
+
+        /// The way's check against the walking world is said in its
+        /// brackets: walked whole, as far as the walking world goes, or
+        /// held where it was refused.
+        #[test]
+        fn the_ways_check_is_said_beside_the_way() {
+            use fo4_play::objective::Aim;
+            use fo4_play::route::Way;
+            use fo4_play::walker::WayCheck;
+            let to = [1000.0, 0.0, 0.0];
+            let w = Ok(Way {
+                length: 0.0,
+                points: vec![[0.0, 0.0, 0.0], [0.0, 400.0, 0.0], [1000.0, 400.0, 0.0], to],
+                cells: 1,
+                meshes: 1,
+                triangles: 1,
+                expanded: 1,
+                snapped: [0.0; 2],
+            });
+            let line = |c: WayCheck| {
+                route_line_checked([0.0; 3], Some(0.0), &Aim::Target(to), Some(&w), Some(&c))
+            };
+            let part = WayCheck {
+                checked: 650.0,
+                whole: false,
+                refused: None,
+            };
+            assert_eq!(
+                line(part.clone()),
+                "objective: 1000 units - next turn 400 units to the left (way 1800, checked 650 units ahead)"
+            );
+            assert!(line(WayCheck {
+                whole: true,
+                ..part.clone()
+            })
+            .ends_with("(way 1800, checked)"));
+            assert!(line(WayCheck {
+                refused: Some(([0.0, 300.0, 0.0], None, None)),
+                checked: 300.0,
+                ..part
+            })
+            .ends_with("(way 1800, held 300 units ahead)"));
+            // No way: no check said.
+            let none: Result<Way, String> = Err("no stored way joins them".into());
+            assert_eq!(
+                route_line_checked([0.0; 3], Some(0.0), &Aim::Target(to), Some(&none), None),
+                "objective: 1000 units ahead (no stored way: straight line)"
             );
         }
 
