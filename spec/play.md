@@ -2603,7 +2603,7 @@ only): each objective holds target entries (QSTA: an alias index of the quest, f
 target's own conditions after it); an alias is filled by a forced reference, a unique actor's one placed actor, a
 location's special reference, another quest's alias, or at run time. The objective displayed after the vault stores
 one target, a unique-actor alias whose one placed actor stands at the house, 24,000 to 33,000 units back up the
-road from where the person walked; an objective displayed in the vault stores four targets filled from a
+road from where the person walked; an objective displayed earlier, in the prewar worldspace, stores four targets filled from a
 location's references, each with two conditions. `--play-objective-aim` (`play_objective_target_nearest_v1`,
 pending; in the preset; a viewer aid that changes no outcome) puts on the status line, when nothing else holds it,
 where the objective the run displays last and has not ended points: of its targets whose alias holds a placed
