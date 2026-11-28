@@ -478,6 +478,24 @@ own refusals (collision build, persistent join: a reference's data limit is that
 vault table is not seen; the containers' fields (drawing and collision together); a memo of parsed collision models
 for the dream's hold; the player's pod drawn open.
 
+Thirty-fifth-round fixes (the thirty-third sessions; `spec/play.md`, the thirty-third-session step): the
+status line points at the displayed objective's target when nothing else holds it (`--play-objective-aim`,
+`play_objective_target_nearest_v1`, pending, in the preset): the objective's QSTA targets, the reference each alias
+holds in the run (`fo4_vm::quest::Quests::alias_holds`, read only), the nearest in the walker's space, else the
+load door one XTEL links toward it, else `elsewhere` (`fo4_play::objective`; `objective_probe` prints what the
+records store). The prewar run displays no objective before the vault; there the asked-again cue now ends with
+`- walk in there again`. The held cue names the side of the wall contact from the view (`blocked - at your left`),
+said again as the view turns. Below the water's stored height the whole frame is tinted in the surface's colour
+(GPU quad and CPU blend agree). The window's load and the walking world choose references about a cell by one
+function (`fo4_scene::grid::absorb_about`), and a synthetic follow-grid walk finds at its end what a fresh load
+there holds. Measured, not changed: at the first bridge the window's drawing load is 0.89 s (neighbours 0.11,
+references 0.31, draw list 0.24) and its upload 0.22 s while the run waits; entering the dream the load is 4.70 s,
+4.16 s of it the interior cell's own models (3.17 s inflating archive files the 1 GiB file cache no longer held).
+Next: load the drawing of the square ahead on the data thread and upload it in slices, so the run need not wait
+at a crossing; read the dream's cell ahead of the sit; the checkpoint gate's leaf (drawn open, its collision at the stored
+pose), the channel's way out; the leftovers of round 34. The lower town's stop was a sunk car drawn and solid
+alike (the walker stood on it).
+
 Thirty-fourth-round fixes (the thirty-second sessions; `spec/play.md`, the thirty-second-session step): the
 river's straight seams were the terrain's texture passes sorted with the water by each mesh's middle (a quadrant's
 pass nearer than the water square's middle added its texture over the water); the passes now come before every

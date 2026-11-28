@@ -2595,6 +2595,63 @@ from shortly before it (the eye still at the crossing's feet, from the frame log
 4.0 s in B and 5.5 s in A without it, 1.2 s with it (the drawing load and upload). A headless replay runs the clock
 faster than the wall, so there the thread is often still building at the crossing and the gain is small.
 
+### The objective's way, the side of the hold, the eye under the water and the recentre (the thirty-third-session step)
+
+**Where the objective is.** The 33rd session's A walked the postwar town's lower forks for 24 minutes with only the
+objective's text on screen. What the records store for a displayed objective (`objective_probe`, measurement notes
+only): each objective holds target entries (QSTA: an alias index of the quest, flag bits, a keyword, and the
+target's own conditions after it); an alias is filled by a forced reference, a unique actor's one placed actor, a
+location's special reference, another quest's alias, or at run time. The objective displayed after the vault stores
+one target, a unique-actor alias whose one placed actor stands at the house, 24,000 to 33,000 units back up the
+road from where the person walked; an objective displayed in the vault stores four targets filled from a
+location's references, each with two conditions. `--play-objective-aim` (`play_objective_target_nearest_v1`,
+pending; in the preset; a viewer aid that changes no outcome) puts on the status line, when nothing else holds it,
+where the objective the run displays last and has not ended points: of its targets whose alias holds a placed
+reference now (`fo4_vm::quest::Quests::alias_holds`, read without changing the run: the fill a run set, else the
+forced, location or unique-actor reference), whatever their conditions say, the nearest on the ground in the
+walker's space (`objective: 2400 units ahead, bear left`, the cue's words); with none there, the nearest load
+door of the walker's space that leads straight into a target's space (`objective: door ...`: the teleport place of
+the target space's door that leads out to this one, or this interior's own door, `fo4_play::objective::doors_toward`);
+else `objective: elsewhere`. The place is the reference's stored one: an actor the run moves is pointed at where
+its record stands. The window log names, at each change, the objective, its targets and what each alias holds. The
+asked-again cue (`Go back: ...`) now ends with what is left to do there, `- walk in there again`: at the
+checkpoint the person had left the house before a stage there ran, and the prewar run displays no objective at all
+before the vault (its first is displayed at 1082 s in A).
+
+**Which side the contact is on.** The held cue names where the wall contact the walker reports lies from the view
+(`fo4_play::walker::Held::toward`, the reversed horizontal normal of the last blocked tick's contact,
+`hud::held_side`): `ahead` within 50 degrees of the camera's heading, `at your left`, `at your right` to 135,
+`behind you` past that, after `blocked - ` or after `low obstacle`; never at the land's edge. While the cue lingers
+after the key is let go the side is said again each frame from the heading, so a person turning toward the rail
+sees it come `ahead`. A viewer aid.
+
+**The eye below the water.** From under the river's surface at 1234.3 s (B) the scene was untinted: the eye stood
+77 units under the square's stored 7280, and the surface over it covers only a sliver near the horizon of the
+loaded squares, the sky beyond them is behind no water. With `--draw-water` the window keeps each load's water
+squares (`GpuScene::water`) and, while the camera stands below the stored height of the square it is in
+(`fo4_render::terrain::water_above_eye`), draws one quad over the whole frame in the surface's own colour and
+opacity (`gpu::spawn_tint`); the CPU frame takes the same blend (`fo4_render::terrain::tint_below_water`), and a
+GPU test checks both. The surface itself stays two-sided. No rule about swimming; walking is unchanged.
+
+**Recentre equals a fresh load.** The window's drawing load and the walking world's build now choose the placed
+references about the loaded cell by one function, `fo4_scene::grid::absorb_about` (the cells within the radius,
+and with the persistent switch the worldspace's persistent references standing in the loaded squares). A test over
+a synthetic row of four exterior cells, with temporary references and references carrying the persistent flag
+(one initially disabled), walks a follow grid across the four squares and finds at its end what a fresh load at
+the end square holds, drawn and disabled.
+
+**What held the walker at two stops (probed, nothing changed).** At the lower town's road stop (A, from 3827 s to
+the end) the walker stood on a car sunk nose-down at the roadside, drawn and solid alike: its collision
+mesh reaches 42 units above the terrain there, the step-up had taken the walker onto its rear, and the contacts
+holding it (normals up and back, reaching 12 units above the feet) are the car's own sloping body, so the cue's
+`low obstacle` was right (`--play-report-walls`; a headless frame from above shows the car where the walker
+stands). No join or collision-read defect. At the checkpoint's gate line (A, 601 to 717 s) the walker was held on
+one line by the checkpoint's collision marker box (`play_collision_marker_boxes_v1`, until the guard lets the
+player through) and by the gate's statics at their stored pose, while `--draw-static-leaves` draws the
+gate's leaf turned open (`play_static_leaf_two_pose_v1`): the drawn leaf and its collision disagree there. Making
+the leaf's collision follow its drawn pose would be a pending rule of its own; not done. The channel under the
+footbridge was not probed.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;
