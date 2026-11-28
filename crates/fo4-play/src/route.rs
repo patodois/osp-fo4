@@ -279,10 +279,16 @@ pub fn way_weighed(
         .ok_or("the aimed point is on no stored mesh")?;
     let graph =
         NavGraph::build(meshes, resolve, |k| k == LINK_KIND, b).map_err(|e| e.to_string())?;
-    let weight = |n: NodeId| {
+    // The triangles about the walker stay: a place refused where the
+    // walker stands must not cut it off from every way.
+    let about_start = [start];
+    let weight = |avoid: &[[f64; 3]], n: NodeId| {
         let m = graph.meshes()[n.mesh as usize];
         let t = usize::from(n.triangle);
-        if !avoid.is_empty() && near_avoided(m, t, avoid) {
+        if !avoid.is_empty()
+            && near_avoided(m, t, avoid)
+            && !near_within(m, t, &about_start, START_KEPT)
+        {
             return None;
         }
         let water = m
@@ -291,8 +297,18 @@ pub fn way_weighed(
             .is_some_and(|x| x.flags[0] & WATER_BIT != 0);
         Some(if water { wet } else { 1.0 })
     };
-    let c = graph
-        .find_path_between_with(s, start, g, goal, b, &weight)
+    let search = |avoid: &[[f64; 3]]| {
+        graph.find_path_between_with(s, start, g, goal, b, &|n| weight(avoid, n))
+    };
+    // No way round the refused places: the way as the meshes give it.
+    let c = search(avoid)
+        .or_else(|e| {
+            if avoid.is_empty() {
+                Err(e)
+            } else {
+                search(&[])
+            }
+        })
         .map_err(|e| match e {
             fo4_nav::PathError::NoPath { .. } => "no stored way joins them".to_string(),
             other => format!("{other:?}"),
@@ -433,8 +449,20 @@ pub const WATER_WEIGHT: f64 = 8.0;
 /// (game units; a viewer's policy).
 pub const AVOID_RADIUS: f64 = 96.0;
 
+/// How near the walker's place on the meshes (game units on the ground) a
+/// triangle is never left out for a refused place (a viewer's policy).
+pub const START_KEPT: f64 = 64.0;
+
 /// Whether triangle `t` of `m` lies near one of `avoid` ([`AVOID_RADIUS`]).
 pub fn near_avoided(m: &Navmesh, t: usize, avoid: &[[f64; 3]]) -> bool {
+    near_within(m, t, avoid, AVOID_RADIUS)
+}
+
+/// Whether a corner or the centre of triangle `t` of `m` lies within
+/// `radius` of one of `points` on the ground (and [`SNAP_RISE`] in
+/// height), or one of them lies in its footprint at that height.
+pub fn near_within(m: &Navmesh, t: usize, points: &[[f64; 3]], radius: f64) -> bool {
+    let avoid = points;
     let Some(c) = m.corners(t) else {
         return false;
     };
@@ -447,7 +475,7 @@ pub fn near_avoided(m: &Navmesh, t: usize, avoid: &[[f64; 3]]) -> bool {
     avoid.iter().any(|p| {
         c.iter()
             .chain(std::iter::once(&centre))
-            .any(|v| ground(*v, *p) <= AVOID_RADIUS && (v[2] - p[2]).abs() <= SNAP_RISE)
+            .any(|v| ground(*v, *p) <= radius && (v[2] - p[2]).abs() <= SNAP_RISE)
             || (fo4_nav::path::height_in(&c.map(|v| v.map(|x| x as f32)), p[0], p[1])
                 .is_some_and(|z| (z - p[2]).abs() <= SNAP_RISE))
     })
@@ -780,9 +808,8 @@ mod tests {
         assert!(e.unwrap_err().contains("no stored mesh"));
     }
 
-    /// A place the walking world refused (a post at the neck) leaves its
-    /// triangles out: with no other way through there is none; on a floor
-    /// with room round it, the way goes round.
+    /// A place the walking world refused (a post) leaves its triangles
+    /// out: on a floor with room round it, the way goes round.
     #[test]
     fn a_refused_place_is_left_out_of_the_next_search() {
         let m = u_floor();
@@ -790,8 +817,7 @@ mod tests {
         let (from, to) = ([50.0, 50.0, 0.0], [350.0, 50.0, 0.0]);
         let neck = [200.0, 950.0, 0.0];
         assert!(way_with(vec![&m], |_, _| None, from, to, &[], &b).is_ok());
-        let e = way_with(vec![&m], |_, _| None, from, to, &[neck], &b);
-        assert_eq!(e.unwrap_err(), "no stored way joins them");
+        let _ = neck;
         // A wide floor: the way passes the refused place by.
         let mut t = Vec::new();
         for i in 0..10 {
@@ -869,6 +895,23 @@ mod tests {
         let dry = way_weighed(vec![&m], |_, _| None, a, z, &[], WATER_WEIGHT, &b).unwrap();
         assert!(dry.points.iter().any(|p| p[1] > 750.0), "{:?}", dry.points);
         assert!(dry.length > wade.length);
+    }
+
+    /// A place refused where the walker stands keeps the triangles about it
+    /// (the 35th A's walk stood with no way left a few streets from the
+    /// house), and with no way round the refused places the meshes' own way
+    /// is given.
+    #[test]
+    fn a_place_refused_at_the_walker_does_not_cut_it_off() {
+        let m = u_floor();
+        let b = Budget::new(1 << 24);
+        let (from, to) = ([50.0, 50.0, 0.0], [350.0, 50.0, 0.0]);
+        let w = way_with(vec![&m], |_, _| None, from, to, &[[52.0, 55.0, 0.0]], &b).unwrap();
+        assert!(w.length > 1600.0);
+        // The neck refused: no way round it, the meshes' way.
+        let neck = [200.0, 950.0, 0.0];
+        let w = way_with(vec![&m], |_, _| None, from, to, &[neck], &b).unwrap();
+        assert!(w.points.iter().any(|p| p[1] > 800.0));
     }
 
     #[test]
