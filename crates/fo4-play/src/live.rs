@@ -546,6 +546,18 @@ impl Live {
     /// What source `source` of [`Live::space`] is, for a report: its piece,
     /// its index there, its placed reference when the piece knows it, and
     /// its label or instance.
+    /// The placed reference a source of the walking world belongs to.
+    pub fn reference_of_source(&self, source: u32) -> Option<FormKey> {
+        let (k, _) = self.set.source(source)?;
+        let base = self
+            .set
+            .pieces()
+            .find(|(pk, _, _)| *pk == k)
+            .map_or(0, |(_, _, (_, first))| first);
+        let local = source.saturating_sub(base);
+        self.refs.get(k)?.get(local as usize).cloned().flatten()
+    }
+
     pub fn describe_source(&self, source: u32) -> String {
         let Some((k, s)) = self.set.source(source) else {
             return format!("source {source} (none)");

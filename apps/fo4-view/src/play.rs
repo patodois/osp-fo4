@@ -1455,6 +1455,10 @@ mod enabled {
         /// With `--play-held-cue`: the walker's hold against a blocking
         /// shape (`fo4_play::walker::Held`; the status line's held cue).
         pub held: Option<fo4_play::walker::Held>,
+        /// The record type of the base of the reference whose collision
+        /// holds the walker in its last hold (`--play-held-cue`; the HUD's
+        /// kind word, `crate::hud::held_kind`), kept until the next hold.
+        pub held_kind: Option<[u8; 4]>,
         /// The held doors the walker's walking worlds have held so far,
         /// each with whether its box stands now
         /// (`fo4_play::walker::Walker::held_door_states`).
@@ -3397,6 +3401,18 @@ mod enabled {
             self.publish_cue(run);
             self.publish_objective_aim(run);
             let mut n = self.walker.next(run);
+            // What kind of thing holds the walker (`--play-held-cue`).
+            if self.walker.held().is_some() {
+                let b = fo4_core::Budget::new(1 << 20);
+                let kind = self
+                    .walker
+                    .held_reference()
+                    .and_then(|k| fo4_vm::bind::base_of(run.store, &k, &b).ok().flatten())
+                    .and_then(|base| run.store.signature(&base));
+                if let Ok(mut s) = self.seen.lock() {
+                    s.held_kind = kind;
+                }
+            }
             self.publish_start();
             if let Next::Slice(s) = &n {
                 self.clock = self.clock.max(s.until);

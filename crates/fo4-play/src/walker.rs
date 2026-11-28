@@ -343,6 +343,9 @@ pub struct Held {
     /// last blocked tick recorded ([`toward_contact`]); `None` when none
     /// was recorded or it faced up or down.
     pub toward: Option<[f64; 2]>,
+    /// The walking world's source of that wall contact (the last blocked
+    /// tick's), for naming what holds the walker ([`Walker::held_reference`]).
+    pub source: Option<u32>,
 }
 
 /// The unit horizontal direction from the walker toward a wall contact
@@ -402,6 +405,7 @@ pub fn next_held(
             top,
             edge,
             toward,
+            source: None,
         }),
     }
 }
@@ -1717,6 +1721,14 @@ impl Walker {
         self.held
     }
 
+    /// The placed reference whose collision holds the walker now
+    /// (`--play-held-cue`): the hold's wall contact's source in the walking
+    /// world; `None` with no hold, no contact or a source of no reference
+    /// (terrain, a box).
+    pub fn held_reference(&self) -> Option<FormKey> {
+        self.live.reference_of_source(self.held?.source?)
+    }
+
     /// The named platforms' moving parts where their collision stands
     /// (`--play-elevator`; empty before the first slice builds them), for a
     /// window to draw them there: per named reference, its model, the
@@ -2221,6 +2233,9 @@ impl Walker {
         if self.opts.held_cue {
             let toward = s.wall.and_then(|w| toward_contact(w.normal));
             self.held = next_held(self.held, to, keys, s.blocked, s.feet, top, edge, toward);
+            if let (Some(h), true, Some(w)) = (self.held.as_mut(), s.blocked, s.wall) {
+                h.source = Some(w.source);
+            }
         }
         {
             let mut log = self.log.borrow_mut();

@@ -2266,6 +2266,11 @@ fn hud_update(
                 held_kept.take(),
             );
             *held_kept = keep;
+            // The kind of thing that holds the walker, from its record type.
+            let cue = cue.map(|c| match seen.held_kind.and_then(crate::hud::held_kind) {
+                Some(k) if !c.ends_with("no ground beyond") => format!("{c} ({k})"),
+                _ => c,
+            });
             platform.or(cue)
         }
         None => platform,

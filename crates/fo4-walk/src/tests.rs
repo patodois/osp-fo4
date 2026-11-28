@@ -1516,3 +1516,39 @@ fn the_highest_steep_touch_is_how_high_the_holding_shapes_reach() {
     let t = top(&c, &w).unwrap();
     assert!(t <= h + 1e-6 && t > h - crate::world::TOUCH_STEP, "{t} {h}");
 }
+
+/// Two solids close: walking into a corner mostly toward one wall, the
+/// tick's recorded wall contact is the wall that holds the walk (its
+/// normal most against the wished direction), whichever of the two the
+/// last push came out of.
+#[test]
+fn the_recorded_wall_is_the_one_that_holds_the_walk() {
+    let b = budget();
+    for order in [false, true] {
+        let mut w = World::new();
+        floor(&mut w, &b);
+        let add = |w: &mut World, name: &str, min: V3, max: V3| {
+            w.add_hull(&cuboid(min, max), 0.0, name, &b).unwrap()
+        };
+        // A front wall across +X and a side wall along +Y, meeting in a
+        // corner; added in either order.
+        let (front, side) = if order {
+            let f = add(&mut w, "front", [100.0, -500.0, 0.0], [120.0, 500.0, 300.0]);
+            let s = add(&mut w, "side", [-500.0, 60.0, 0.0], [120.0, 80.0, 300.0]);
+            (f, s)
+        } else {
+            let s = add(&mut w, "side", [-500.0, 60.0, 0.0], [120.0, 80.0, 300.0]);
+            let f = add(&mut w, "front", [100.0, -500.0, 0.0], [120.0, 500.0, 300.0]);
+            (f, s)
+        };
+        let mut c = character([0.0, 0.0, 0.0]);
+        c.settle(&w, 600);
+        // Heading 20 degrees off +X toward +Y: into the corner, mostly at
+        // the front wall.
+        let states = run(&mut c, &w, ahead(20f64.to_radians()), 240);
+        let last = states.last().unwrap();
+        assert!(last.blocked, "{last:?}");
+        assert_eq!(last.wall.map(|g| g.source), Some(front), "order {order}");
+        assert_ne!(front, side);
+    }
+}

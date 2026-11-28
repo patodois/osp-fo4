@@ -125,6 +125,32 @@ struct Flags {
     wall: bool,
     ceiling: bool,
     last_wall: Option<Ground>,
+    /// The tick's wished horizontal direction (unit, or zero), and how
+    /// much the recorded wall contact's normal opposes it
+    /// ([`Flags::keep_wall`]).
+    intent: [f64; 2],
+    hold: f64,
+}
+
+impl Flags {
+    /// Keeps `touched` as the tick's wall contact when its horizontal
+    /// normal opposes the wished direction at least as much as the one
+    /// kept (presentation only: the contact that holds the capsule against
+    /// the walk, not the last one pushed out of, when two solids stand
+    /// close; with no wish, the last one as before).
+    fn keep_wall(&mut self, touched: Ground) {
+        let n = touched.normal;
+        let h = n[0].hypot(n[1]);
+        let opp = if h > 0.0 {
+            -(n[0] * self.intent[0] + n[1] * self.intent[1]) / h
+        } else {
+            0.0
+        };
+        if self.last_wall.is_none() || opp >= self.hold - 1e-9 {
+            self.last_wall = Some(touched);
+            self.hold = opp;
+        }
+    }
 }
 
 /// Overlap below this depth is accepted (world units).
@@ -242,7 +268,7 @@ impl Character {
                 normal: n,
             };
             if n[2] < cos {
-                flags.last_wall = Some(touched);
+                flags.keep_wall(touched);
             }
             let push = if n[2] >= cos {
                 flags.walkable = Some(touched);
@@ -464,6 +490,10 @@ impl Character {
         let start = self.feet;
         let disp = g::scale(self.velocity, dt);
         let mut flags = Flags::default();
+        let dh = disp[0].hypot(disp[1]);
+        if dh > 0.0 {
+            flags.intent = [disp[0] / dh, disp[1] / dh];
+        }
         let mut feet = self.move_and_slide(world, start, disp, &mut flags);
         let progress = |f: V3| (f[0] - start[0]).hypot(f[1] - start[1]);
         let want = disp[0].hypot(disp[1]);

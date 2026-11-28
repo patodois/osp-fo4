@@ -400,6 +400,27 @@ pub fn held_words(status: &str, side: Option<&str>) -> String {
     }
 }
 
+/// The kind word the held cue adds for what holds the walker (viewer
+/// policy, nothing about the game): from the record type of the base of
+/// the reference whose collision holds it, a short generic word; `None`
+/// for a type with no word here (no name from the data is shown).
+pub fn held_kind(sig: [u8; 4]) -> Option<&'static str> {
+    Some(match &sig {
+        b"STAT" | b"SCOL" => "a fixed piece",
+        b"MSTT" => "a movable piece",
+        b"ACTI" | b"TACT" => "an activator",
+        b"DOOR" => "a door",
+        b"FURN" => "furniture",
+        b"CONT" => "a container",
+        b"TERM" => "a terminal",
+        b"FLOR" => "a plant",
+        b"TREE" => "a tree",
+        b"NPC_" => "a person",
+        b"MISC" | b"WEAP" | b"ARMO" | b"BOOK" | b"ALCH" | b"AMMO" | b"KEYM" | b"NOTE" => "an item",
+        _ => return None,
+    })
+}
+
 /// What the held cue keeps between frames: [`held_status`]'s text, the
 /// direction toward the contact, the feet where it was last given and that
 /// second ([`held_cue`]).
@@ -679,6 +700,14 @@ mod tests {
     /// feet to the side holding the walker. The cue says which side, on
     /// both sides, with the low wording when it applies, and says it again
     /// from the heading while the person turns after letting go.
+    #[test]
+    fn the_held_cue_names_the_kind_of_thing_from_its_record_type() {
+        assert_eq!(held_kind(*b"STAT"), Some("a fixed piece"));
+        assert_eq!(held_kind(*b"MSTT"), Some("a movable piece"));
+        assert_eq!(held_kind(*b"DOOR"), Some("a door"));
+        assert_eq!(held_kind(*b"LIGH"), None);
+    }
+
     #[test]
     fn the_held_cue_says_on_which_side_the_contact_is() {
         let feet = [0.0; 3];
