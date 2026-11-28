@@ -949,6 +949,16 @@ pub fn headless(
         if soft && !tag_pass {
             c.insert(soft_depth_camera());
         }
+        // `--draw-water`: below the surface the frame is tinted.
+        let below = fo4_render::terrain::water_above_eye(&scene.water, camera.translation);
+        if below.is_some() && !tag_pass {
+            spawn_tint(
+                world,
+                Some(RenderTarget::Image(target.clone().into())),
+                50 + k as isize,
+                true,
+            );
+        }
         targets.push(target);
     }
 
@@ -1154,6 +1164,115 @@ struct FlyCamera;
 #[derive(Component)]
 struct WindowSky;
 
+/// The render layer of the water tint's camera and quad ([`spawn_tint`]).
+const TINT_LAYER: usize = 30;
+
+/// The quad that tints the whole frame while the eye is below the water
+/// ([`spawn_tint`], [`water_tint`]).
+#[derive(Component)]
+struct WaterTint;
+
+/// `--draw-water`: the loaded scene's water squares, grid and height
+/// (`GpuScene::water`), for [`water_tint`].
+#[derive(Resource, Default)]
+struct WaterSquares(Vec<([i32; 2], f64)>);
+
+/// The frame's tint below the water (a viewer's colour, the surface's own,
+/// `fo4_render::terrain::WATER_RGBA`; no rule about swimming): a camera of
+/// its own drawing after the scene's (`order`) with no clear, and one quad
+/// far larger than any frame, unlit and blended by the water's opacity, as
+/// `fo4_render::terrain::tint_below_water` blends the CPU frame. Drawn into
+/// `target` (the window's when `None`), shown when `visible`.
+fn spawn_tint(world: &mut World, target: Option<RenderTarget>, order: isize, visible: bool) {
+    let mut c = world.spawn((
+        Camera3d::default(),
+        Camera {
+            order,
+            clear_color: ClearColorConfig::None,
+            ..default()
+        },
+        Projection::Orthographic(OrthographicProjection::default_3d()),
+        Transform::IDENTITY,
+        Msaa::Off,
+        Tonemapping::None,
+        DebandDither::Disabled,
+        RenderLayers::layer(TINT_LAYER),
+    ));
+    if let Some(t) = target {
+        c.insert(t);
+    }
+    let [r, g, b, a] = fo4_render::terrain::WATER_RGBA;
+    let mesh = world.resource_mut::<Assets<Mesh>>().add(
+        Mesh::new(
+            PrimitiveTopology::TriangleList,
+            RenderAssetUsages::RENDER_WORLD,
+        )
+        .with_inserted_attribute(
+            Mesh::ATTRIBUTE_POSITION,
+            vec![
+                [-1.0e6, -1.0e6, 0.0],
+                [1.0e6, -1.0e6, 0.0],
+                [1.0e6, 1.0e6, 0.0],
+                [-1.0e6, 1.0e6, 0.0],
+            ],
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0, 0.0, 1.0]; 4])
+        .with_inserted_indices(Indices::U16(vec![0, 1, 2, 0, 2, 3])),
+    );
+    let material = world
+        .resource_mut::<Assets<StandardMaterial>>()
+        .add(StandardMaterial {
+            base_color: Color::LinearRgba(LinearRgba::new(r, g, b, a)),
+            unlit: true,
+            alpha_mode: AlphaMode::Blend,
+            cull_mode: None,
+            ..default()
+        });
+    world.spawn((
+        Mesh3d(mesh),
+        MeshMaterial3d(material),
+        Transform::from_xyz(0.0, 0.0, -10.0),
+        if visible {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        },
+        NoFrustumCulling,
+        RenderLayers::layer(TINT_LAYER),
+        WaterTint,
+    ));
+}
+
+/// The game position of a Bevy point (`coords::GAME_TO_BEVY` undone).
+fn bevy_to_game(p: Vec3) -> [f64; 3] {
+    [f64::from(p.x), -f64::from(p.z), f64::from(p.y)]
+}
+
+/// Each frame: the water tint shown while the camera stands below the
+/// water of the square it is in (`fo4_render::terrain::water_above_eye`).
+fn water_tint(
+    squares: Option<Res<WaterSquares>>,
+    cameras: Query<&Transform, With<FlyCamera>>,
+    mut tints: Query<&mut Visibility, With<WaterTint>>,
+) {
+    let below = match (squares, cameras.iter().next()) {
+        (Some(s), Some(c)) => {
+            fo4_render::terrain::water_above_eye(&s.0, bevy_to_game(c.translation)).is_some()
+        }
+        _ => false,
+    };
+    for mut v in &mut tints {
+        let want = if below {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+        if *v != want {
+            *v = want;
+        }
+    }
+}
+
 /// Keeps the sky's cube about the camera.
 fn follow_sky(
     cameras: Query<&Transform, With<FlyCamera>>,
@@ -1342,6 +1461,17 @@ fn spawn_window_scene(world: &mut World) {
     for e in old {
         world.despawn(e);
     }
+    // `--draw-water`: the frame's tint below the surface ([`water_tint`]).
+    if !scene.water.is_empty()
+        && world
+            .query_filtered::<(), With<WaterTint>>()
+            .iter(world)
+            .next()
+            .is_none()
+    {
+        spawn_tint(world, None, 50, false);
+    }
+    world.insert_resource(WaterSquares(scene.water.clone()));
     if scene.light.as_ref().is_some_and(|l| l.sky) {
         let eye = fly_pose(&world.resource::<Fly>().state).map_or(Vec3::ZERO, |p| p.0);
         let e = spawn_sky(world, eye, 0, lights, &up);
@@ -1850,7 +1980,8 @@ pub fn window(
         Update,
         (spawn_window_scene, fly_camera, show_readout).chain(),
     )
-    .add_systems(Update, follow_sky.after(fly_camera));
+    .add_systems(Update, follow_sky.after(fly_camera))
+    .add_systems(Update, water_tint.after(follow_sky));
     if let Some(animation) = clip {
         app.insert_resource(PendingClip(animation))
             .add_systems(Update, crate::clip::animate.after(spawn_window_scene));

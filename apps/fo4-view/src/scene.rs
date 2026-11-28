@@ -632,6 +632,10 @@ pub fn terrain_kept(positions: &[[f32; 3]], indices: &[u16], cut: Option<[f64; 4
 
 #[derive(Default)]
 pub struct GpuScene {
+    /// `--draw-water`: each drawn water square's grid and height; the
+    /// window tints the frame while the eye stands below the surface of
+    /// the square it is in (`fo4_render::terrain::water_above_eye`).
+    pub water: Vec<([i32; 2], f64)>,
     pub meshes: Vec<GpuMesh>,
     /// For each draw-list mesh that was converted, its index in `meshes`.
     pub draw_meshes: BTreeMap<usize, usize>,

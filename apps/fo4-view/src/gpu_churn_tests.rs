@@ -534,6 +534,7 @@ fn exact_depth_ties_resolve_by_list_order_in_every_run() {
             cast_ride: false,
             cast_keep: false,
             cast_clear: false,
+            water: Vec::new(),
         }
     };
     let camera = fo4_scene::camera::look_at(
@@ -2574,4 +2575,140 @@ fn water_blends_over_every_terrain_texture_pass_on_the_gpu() {
     // Water of opacity 0.6 keeps 0.4 of what lies under it (within the
     // frame's 8-bit steps).
     assert!((wet_step - 0.4 * dry_step).abs() < 0.02, "{wet_step}");
+}
+
+/// The 33rd session's B looked back at the bridge from under the river's
+/// surface and saw an untinted scene: the surface over the eye covers only
+/// a sliver near the horizon and the sky beyond the loaded squares is not
+/// behind it. Below the stored height the whole frame is tinted: on the GPU
+/// (one blended quad over the frame, [`spawn_tint`]) as in the CPU frame
+/// (`fo4_render::terrain::tint_below_water`), the ground, the water seen
+/// from below and the background alike; above it, no tint. Needs a GPU.
+#[test]
+#[ignore = "needs a GPU: draws offscreen through Bevy"]
+fn the_frame_below_the_water_is_tinted_on_the_gpu_as_on_the_cpu() {
+    use fo4_render::{Alpha, Draw, DrawList, Mesh, Sidedness, Texture, Vertex};
+    let side = fo4_scene::terrain::CELL_SIZE;
+    let make = || {
+        let ground = Mesh {
+            normals: None,
+            vertex_colors: None,
+            vertices: [[0.0, 0.0], [side, 0.0], [side, side], [0.0, side]]
+                .iter()
+                .map(|[x, y]| Vertex {
+                    position: [*x, *y, 0.0],
+                    uv: [0.0, 0.0],
+                })
+                .collect(),
+            triangles: vec![[0, 1, 2], [0, 2, 3]],
+        };
+        let mut list = DrawList {
+            meshes: vec![ground],
+            textures: vec![Texture {
+                mips: Vec::new(),
+                width: 1,
+                height: 1,
+                rgba: vec![0.5, 0.4, 0.3, 1.0],
+                mip: 0,
+                srgb: false,
+            }],
+            draws: vec![Draw {
+                falloff: None,
+                palette: None,
+                colour: None,
+                sidedness: Sidedness {
+                    material_two_sided: Some(1),
+                    nif_shader_flags_2: None,
+                },
+                instance: 0,
+                mesh: 0,
+                texture: 0,
+                world: fo4_scene::transform::Transform::IDENTITY,
+                alpha: Alpha {
+                    enabled: 0,
+                    source: 6,
+                    destination: 7,
+                    test_enabled: 0,
+                    test_ref: 0,
+                    nif_test_function: None,
+                    opacity: 1.0,
+                    nif_flags: None,
+                },
+                uv_offset: [0.0, 0.0],
+                uv_scale: [1.0, 1.0],
+                raw_tile_flags: None,
+                soft_depth: None,
+            }],
+            ..DrawList::default()
+        };
+        fo4_render::terrain::append_water(
+            &mut list,
+            [0, 0],
+            100.0,
+            fo4_render::terrain::WATER_RGBA,
+            9,
+            &fo4_core::Budget::new(1 << 20),
+        )
+        .unwrap();
+        list
+    };
+    let (height, water) = (100.0, fo4_render::terrain::WATER_RGBA);
+    let clear = [0.6, 0.7, 0.8, 1.0];
+    let options = fo4_render::RenderOptions {
+        clear,
+        ..fo4_render::RenderOptions::REFERENCE
+    };
+    // The ground and the background in one view, from below and from above.
+    for eye_z in [50.0, 150.0] {
+        let camera = fo4_scene::camera::look_at(
+            [2048.0, 200.0, eye_z],
+            [2048.0, 3000.0, eye_z - 60.0],
+            fo4_scene::camera::reference_frustum(SIZE),
+            SIZE,
+        )
+        .unwrap();
+        let mut cpu = fo4_render::render(
+            &make(),
+            &camera,
+            options,
+            &fo4_core::Limits::default(),
+            &fo4_core::Budget::new(256 << 20),
+        )
+        .unwrap();
+        let squares = vec![([0, 0], height)];
+        let below = fo4_render::terrain::water_above_eye(&squares, camera.translation).is_some();
+        assert_eq!(below, eye_z < height);
+        if below {
+            fo4_render::terrain::tint_below_water(&mut cpu.color, water);
+        }
+        let mut scene = crate::scene::convert(&mut make(), &options).unwrap();
+        scene.water = squares;
+        let gpu = headless(&mut scene, &camera, clear, false).unwrap();
+        let mut worst = 0u8;
+        let mut off = Vec::new();
+        for (i, c) in cpu.color.iter().enumerate() {
+            for (k, v) in c.iter().take(3).enumerate() {
+                let want = (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                let d = want.abs_diff(gpu.color[i * 4 + k]);
+                worst = worst.max(d);
+                if d > 3 && !off.contains(&i) {
+                    off.push(i);
+                }
+            }
+        }
+        // The top row is background, the bottom row ground.
+        let row = |y: u32| (y * SIZE[0] + SIZE[0] / 2) as usize;
+        println!(
+            "eye {eye_z}: worst {worst} at {} pixels; top {:?} bottom {:?}",
+            off.len(),
+            cpu.color[row(0)],
+            cpu.color[row(SIZE[1] - 1)]
+        );
+        // The far edge of the water's square may fall on another pixel
+        // (a few pixels of the frame's 57,600).
+        assert!(off.len() <= 8, "eye {eye_z}: {} pixels differ", off.len());
+        // The background is tinted from below only.
+        let top = cpu.color[row(0)];
+        assert_eq!((top[0] - clear[0]).abs() > 0.1, below, "{top:?}");
+    }
 }

@@ -156,6 +156,7 @@ fn load_scene_with<'s>(
         &options,
         loaded.light.as_ref().map(|(l, lit)| (l, lit.as_slice())),
     )?;
+    gpu.water.clone_from(&loaded.water);
     if let (Some((triangles, face_draws)), Some((l, _)), Some(g)) =
         (view_triangles, loaded.light.as_ref(), gpu.light.as_ref())
     {

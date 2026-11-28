@@ -34,6 +34,8 @@ pub struct Loaded {
     /// references by instance tag).
     #[cfg(feature = "script-event")]
     pub live: Option<crate::play::LiveLoad>,
+    /// `--draw-water`: each drawn water square's grid and height.
+    pub water: Vec<([i32; 2], f64)>,
     /// `--draw-held-doors`: each draw of a loaded door's model, its door
     /// and its world transform posed open ([`held_door_draws`]).
     pub doors: Vec<(
@@ -1390,6 +1392,9 @@ pub fn cell<'s>(
     // The terrain of the cell and, for walking, of its neighbours. Without
     // --terrain and --walk nothing is loaded and the draw list is unchanged.
     let terrain_from = build.list.draws.len();
+    // `--draw-water`: each drawn water square's grid and height (the
+    // frame's tint below the surface, `fo4_render::terrain::water_above_eye`).
+    let mut water_squares: Vec<([i32; 2], f64)> = Vec::new();
     let ground = match (&grid, walk || terrain) {
         (Some(a), true) => Some(fo4_walk::terrain::load_with(store, a, level, &budget)?),
         (None, true) => Some(fo4_walk::terrain::load_around(
@@ -1466,6 +1471,7 @@ pub fn cell<'s>(
                         b,
                     )
                 })?;
+                water_squares.push((grid, w.height));
                 drawn.push(format!(
                     "{grid:?} at {:.1}{}",
                     w.height,
@@ -1738,6 +1744,7 @@ pub fn cell<'s>(
         leaves,
         skins,
         terrain: terrain_draws,
+        water: water_squares,
     })
 }
 

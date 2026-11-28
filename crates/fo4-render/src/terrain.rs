@@ -140,6 +140,35 @@ pub fn append_terrain(
 /// read from a water record (`cell_water_height_plane_v1`).
 pub const WATER_RGBA: [f32; 4] = [0.10, 0.20, 0.22, 0.6];
 
+/// The stored water height above an eye at `eye` (game units), when the
+/// eye stands below it: of `squares` (each drawn water square's grid and
+/// height, [`append_water`]'s), the square the eye's ground position lies
+/// in. `None` when no square there or the eye is at or above it. A viewer's
+/// reading for the frame's tint ([`tint_below_water`]): nothing about
+/// swimming or the water type.
+pub fn water_above_eye(squares: &[([i32; 2], f64)], eye: [f64; 3]) -> Option<f64> {
+    let side = fo4_scene::terrain::CELL_SIZE;
+    let g = [(eye[0] / side).floor(), (eye[1] / side).floor()];
+    squares
+        .iter()
+        .find(|(q, _)| f64::from(q[0]) == g[0] && f64::from(q[1]) == g[1])
+        .map(|q| q.1)
+        .filter(|h| eye[2] < *h)
+}
+
+/// The whole frame seen from below the water's surface: each linear colour
+/// blended toward the water's colour by its opacity, as the surface itself
+/// blends what lies behind it (`rgba`: [`WATER_RGBA`]). The GPU window draws
+/// the same blend as one quad over the frame (fo4-view's `gpu::spawn_tint`).
+pub fn tint_below_water(color: &mut [[f32; 4]], rgba: [f32; 4]) {
+    let a = rgba[3];
+    for c in color.iter_mut() {
+        for i in 0..3 {
+            c[i] = c[i] * (1.0 - a) + rgba[i] * a;
+        }
+    }
+}
+
 /// One flat water surface over the grid square `grid` (4096 units a side,
 /// south-west corner at `grid` times the side) at `height`, as two
 /// triangles of one plain colour blended over what lies behind
@@ -949,6 +978,25 @@ mod tests {
     /// The 31st session's riverbed showed no water: a square whose cell
     /// stores a water height now gets one blended flat surface over the
     /// whole square at that height (`cell_water_height_plane_v1`).
+    #[test]
+    fn the_frame_is_tinted_while_the_eye_is_below_its_squares_water() {
+        let squares = [([-20, 19], 7280.0), ([-19, 19], 7000.0)];
+        // The 33rd session's B at 1234.3 s: the eye at 7203 under 7280.
+        let side = fo4_scene::terrain::CELL_SIZE;
+        let eye = [-19.03 * side, 19.9 * side, 7203.0];
+        assert_eq!(water_above_eye(&squares, eye), Some(7280.0));
+        assert_eq!(water_above_eye(&squares, [eye[0], eye[1], 7300.0]), None);
+        // The square east stores a lower height: above it, no tint.
+        assert_eq!(
+            water_above_eye(&squares, [-18.5 * side, eye[1], 7203.0]),
+            None
+        );
+        assert_eq!(water_above_eye(&squares, [0.0, 0.0, -1.0]), None);
+        let mut frame = vec![[1.0, 0.5, 0.0, 1.0], [0.0, 0.0, 0.0, 1.0]];
+        tint_below_water(&mut frame, [0.1, 0.2, 0.3, 0.5]);
+        assert_eq!(frame, [[0.55, 0.35, 0.15, 1.0], [0.05, 0.1, 0.15, 1.0]]);
+    }
+
     #[test]
     fn a_stored_water_height_draws_one_flat_blended_square() {
         let b = Budget::new(1 << 20);
