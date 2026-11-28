@@ -426,3 +426,135 @@ fn the_world_grid_agrees_with_the_search_around() {
     let room = world_grid(&store, &key(0x8a0), &b).unwrap();
     assert!(!room.searched && room.cells.is_empty());
 }
+
+/// A row of four exterior cells, grid (0, 0) to (3, 0), two temporary
+/// references each, and the world's persistent cell holding references
+/// with the persistent flag (0x400) at squares (0, 0), (2, 0), (3, 0) and
+/// (5, 0), the one at (3, 0) also initially disabled (0x800).
+fn row_fixture() -> (TestDir, fo4_core::Manifest) {
+    let side = SQUARE_SIZE as f32;
+    let flagged = |id: u32, x: f32, flags: u32| {
+        let mut r = sub(b"NAME", &0x801u32.to_le_bytes());
+        let mut tr = Vec::new();
+        for f in [x, 100.0, 0., 0., 0., 0.] {
+            tr.extend(f.to_le_bytes());
+        }
+        r.extend(sub(b"DATA", &tr));
+        record(b"REFR", id, flags, &r)
+    };
+    let mut persistent = record(b"CELL", 0x8b0, 0, &sub(b"EDID", b"Persistent\0"));
+    let kids = [
+        flagged(0x8b1, 0.5 * side, 0x400),
+        flagged(0x8b2, 2.5 * side, 0x400),
+        flagged(0x8b3, 3.5 * side, 0x400 | 0x800),
+        flagged(0x8b4, 5.5 * side, 0x400),
+    ]
+    .concat();
+    persistent.extend(group(6, 0x8b0, &group(8, 0x8b0, &kids)));
+    let cells = [
+        cell(0x810, 0, 0, 2),
+        cell(0x820, 1, 0, 2),
+        cell(0x830, 2, 0, 2),
+        cell(0x840, 3, 0, 2),
+    ]
+    .concat();
+    let mut children = persistent;
+    children.extend(group(4, 0, &group(5, 0, &cells)));
+    let world = [
+        record(b"WRLD", 0x800, 0, &sub(b"EDID", b"World\0")),
+        group(1, 0x800, &children),
+    ]
+    .concat();
+    let mut body = group(
+        0,
+        u32::from_le_bytes(*b"STAT"),
+        &record(b"STAT", 0x801, 0, &[]),
+    );
+    body.extend(group(0, u32::from_le_bytes(*b"WRLD"), &world));
+    let mut hedr = 0.95f32.to_le_bytes().to_vec();
+    hedr.extend(0u32.to_le_bytes());
+    hedr.extend(0x900u32.to_le_bytes());
+    let mut plugin = record(b"TES4", 0, 1, &sub(b"HEDR", &hedr));
+    plugin.extend(body);
+    let temp = TestDir::new("scene-grid-row");
+    let root = temp.join("Data");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(root.join("base.esm"), plugin).unwrap();
+    let mut manifest = fixture().manifest;
+    manifest.root = root;
+    (temp, manifest)
+}
+
+/// The placed references a scene holds (drawn) and leaves disabled (the
+/// run may enable them), as sorted ids.
+fn held(scene: &Scene) -> (Vec<u32>, Vec<u32>) {
+    let mut on: Vec<u32> = scene
+        .instances
+        .iter()
+        .map(|i| i.reference.key.object_id)
+        .collect();
+    let mut off: Vec<u32> = scene.disabled.iter().map(|c| c.key.object_id).collect();
+    on.sort_unstable();
+    off.sort_unstable();
+    (on, off)
+}
+
+/// Round 34 left this test undone: a follow grid walked across several
+/// squares, recentring at each square the feet enter (one loader through
+/// the whole walk, as a window keeps its records), holds at the end the
+/// references a fresh load at the end square holds, temporary and
+/// persistent, drawn and disabled. The window's drawing load and the play
+/// mode's walking world choose them by one function (`absorb_about`), so
+/// what is drawn and what can be solid come from the same set.
+#[test]
+fn a_recentred_follow_grid_holds_what_a_fresh_load_at_its_end_holds() {
+    let (_temp, manifest) = row_fixture();
+    let b = budget();
+    let store = Store::open(&manifest, &b).unwrap();
+    let vfs = fo4_vfs::Vfs::mount(&manifest, &b).unwrap();
+    let cell_at = |sq: [i32; 2]| {
+        store
+            .cells()
+            .find(|c| grid_of(&store, c, &b).ok().flatten() == Some(sq))
+            .unwrap()
+    };
+    let mut loader = Loader::new(&store, &vfs, "english", RuleLevel::Measured, &b);
+    let mut centre = None;
+    let mut last = None;
+    let mut recentres = 0;
+    let mut x = 100.0;
+    while x < 3.0 * SQUARE_SIZE + 2000.0 {
+        let sq = square_of([x, 100.0, 0.0]);
+        if centre != Some(sq) {
+            centre = Some(sq);
+            recentres += 1;
+            let mut scene = loader.cell(&cell_at(sq), &b).unwrap();
+            absorb_about(&mut loader, &mut scene, 1, true, &b).unwrap();
+            last = Some(scene);
+        }
+        x += 300.0;
+    }
+    assert_eq!(recentres, 4);
+    let walked = held(&last.unwrap());
+    // A fresh load at the end square, with records read anew.
+    let mut fresh_loader = Loader::new(&store, &vfs, "english", RuleLevel::Measured, &b);
+    let mut fresh = fresh_loader.cell(&cell_at([3, 0]), &b).unwrap();
+    let about = absorb_about(&mut fresh_loader, &mut fresh, 1, true, &b).unwrap();
+    assert_eq!(walked, held(&fresh));
+    // Squares (2, 0) and (3, 0) loaded, (1, 0) and (5, 0) not: the
+    // temporaries of the two cells and the persistent reference standing
+    // in (2, 0); the one in (3, 0) initially disabled.
+    assert_eq!(
+        walked,
+        (vec![0x831, 0x832, 0x841, 0x842, 0x8b2], vec![0x8b3])
+    );
+    let j = about.persistent.unwrap();
+    assert_eq!((j.added, j.disabled), (1, 1));
+    // Without the persistent switch, only the temporaries.
+    let mut plain = fresh_loader.cell(&cell_at([3, 0]), &b).unwrap();
+    assert!(absorb_about(&mut fresh_loader, &mut plain, 1, false, &b)
+        .unwrap()
+        .persistent
+        .is_none());
+    assert_eq!(held(&plain), (vec![0x831, 0x832, 0x841, 0x842], vec![]));
+}

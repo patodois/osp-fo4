@@ -388,6 +388,48 @@ pub fn persistent_in(
     Ok((active, disabled))
 }
 
+/// What [`absorb_about`] read and joined.
+#[derive(Debug, Clone)]
+pub struct About {
+    /// The cells within the radius ([`around`]).
+    pub around: Around,
+    /// One entry per position, the centre first ([`absorb_around`]).
+    pub loads: Vec<CellLoad>,
+    /// With `persistent`, in a searched world: the persistent references
+    /// joined ([`absorb_persistent`]).
+    pub persistent: Option<PersistentJoin>,
+}
+
+/// The one choice of placed references about a loaded cell that the
+/// window's drawing load and the play mode's walking world both make:
+/// the references of the exterior cells within `radius` grid steps of the
+/// scene's cell ([`around`], [`absorb_around`]) and, with `persistent`, the
+/// worldspace's persistent references standing in the loaded squares
+/// ([`absorb_persistent`]; `world_persistent_refs_drawn_in_square_v1` for
+/// the drawing, `play_world_persistent_refs_walk_in_square_v1` for the
+/// walking world). It reads only the cell the scene was loaded about: a
+/// follow grid's recentre is a fresh load at the new centre.
+pub fn absorb_about(
+    loader: &mut Loader<'_>,
+    scene: &mut Scene,
+    radius: u32,
+    persistent: bool,
+    b: &Budget,
+) -> Result<About> {
+    let a = around(loader.plugins, &scene.cell.key, radius, b)?;
+    let loads = absorb_around(loader, scene, &a, b)?;
+    let persistent = if persistent && a.searched {
+        Some(absorb_persistent(loader, scene, &a, b)?)
+    } else {
+        None
+    };
+    Ok(About {
+        around: a,
+        loads,
+        persistent,
+    })
+}
+
 /// What [`absorb_persistent`] joined.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct PersistentJoin {

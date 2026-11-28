@@ -632,23 +632,21 @@ pub fn build(
     }
     let mut scene = loader.cell(cell, &budget)?;
     let mut grid = None;
-    if o.around > 0 {
-        let a = fo4_scene::grid::around(store, &scene.cell.key, o.around, &budget)?;
-        fo4_scene::grid::absorb_around(&mut loader, &mut scene, &a, &budget)?;
-        grid = Some(a);
-    }
-    // The worldspace's persistent references in the loaded squares
-    // (`play_world_persistent_refs_walk_in_square_v1`).
     let mut joined = None;
-    if let (true, Some(a)) = (o.persistent, &grid) {
-        if a.searched {
-            joined = Some(fo4_scene::grid::absorb_persistent(
-                &mut loader,
-                &mut scene,
-                a,
-                &budget,
-            )?);
-        }
+    if o.around > 0 {
+        // The cells about it and, with `persistent`, the worldspace's
+        // persistent references in the loaded squares
+        // (`play_world_persistent_refs_walk_in_square_v1`): the window's
+        // drawing load makes the same choice (`absorb_about`).
+        let about = fo4_scene::grid::absorb_about(
+            &mut loader,
+            &mut scene,
+            o.around,
+            o.persistent,
+            &budget,
+        )?;
+        grid = Some(about.around);
+        joined = about.persistent;
     }
     let options = fo4_scene::collision::Options {
         level,

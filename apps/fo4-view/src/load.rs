@@ -936,19 +936,22 @@ pub fn cell<'s>(
     // steps join the scene, as in the CPU render. Without it nothing changes.
     let grid = if around > 0 {
         let started = std::time::Instant::now();
-        let a = scoped(&budget, |b| {
-            fo4_scene::grid::around(store, &scene.cell.key, around, b)
-        })?;
+        // The cells about it and, with --draw-world-persistent, the
+        // worldspace's persistent references standing in the loaded squares
+        // (`world_persistent_refs_drawn_in_square_v1`): the play mode's
+        // walking world makes the same choice (`absorb_about`).
+        let about = fo4_scene::grid::absorb_about(
+            &mut loader,
+            &mut scene,
+            around,
+            drawing.world_persistent,
+            &budget,
+        )?;
         steps.mark("neighbours");
-        let loads = fo4_scene::grid::absorb_around(&mut loader, &mut scene, &a, &budget)?;
-        // --draw-world-persistent: the worldspace's persistent references
-        // standing in the loaded squares join them
-        // (`world_persistent_refs_drawn_in_square_v1`).
-        if drawing.world_persistent && a.searched {
-            let started = std::time::Instant::now();
-            let j = fo4_scene::grid::absorb_persistent(&mut loader, &mut scene, &a, &budget)?;
+        let (a, loads) = (about.around, about.loads);
+        if let Some(j) = about.persistent {
             println!(
-                "persistent: {} of the worldspace's persistent references in the loaded squares joined the scene, {} initially disabled, {} already there, {} left out (no instance) in {:.2} s (world_persistent_refs_drawn_in_square_v1)",
+                "persistent: {} of the worldspace's persistent references in the loaded squares joined the scene, {} initially disabled, {} already there, {} left out (no instance) in {:.2} s with the cells around (world_persistent_refs_drawn_in_square_v1)",
                 j.added,
                 j.disabled,
                 j.already,
