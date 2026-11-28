@@ -1592,6 +1592,8 @@ mod enabled {
         /// point (`Walker::check_way`), left out of the next searches, and
         /// what the check of the way shown found.
         avoid: Vec<[f64; 3]>,
+        /// The waits' subjects' display names, read once each.
+        names: BTreeMap<FormKey, Option<String>>,
         /// Searches again since the last request from a new place.
         retries: usize,
         way_check: Option<fo4_play::walker::WayCheck>,
@@ -3243,6 +3245,7 @@ mod enabled {
                         way,
                         route_said,
                         avoid,
+                        names,
                         retries,
                         way_check,
                         dry,
@@ -3417,8 +3420,10 @@ mod enabled {
                             match waits_got.as_ref().filter(|g| g.0 == ask) {
                                 Some((_, Ok(wants))) => {
                                     let (m, vfs) = run.sources();
-                                    let mut texts =
-                                        fo4_play::state::Texts::new(vfs, &m.language, &b);
+                                    // Read only for a subject not named
+                                    // before: a string table is loaded
+                                    // anew for each new reader.
+                                    let mut texts: Option<fo4_play::state::Texts<'_>> = None;
                                     let mut acts: Vec<HereAct> = Vec::new();
                                     for want in wants {
                                         use fo4_play::waits::Subject as S;
@@ -3450,11 +3455,25 @@ mod enabled {
                                             S::None => aimed_reference(&at, &held_refs, *p),
                                         };
                                         let name = k.as_ref().and_then(|k| {
-                                            fo4_vm::bind::base_of(store, k, &b)
-                                                .ok()
-                                                .flatten()
-                                                .and_then(|base| texts.display_name(store, &base))
-                                                .or_else(|| texts.display_name(store, k))
+                                            names
+                                                .entry(k.clone())
+                                                .or_insert_with(|| {
+                                                    let texts = texts.get_or_insert_with(|| {
+                                                        fo4_play::state::Texts::new(
+                                                            vfs,
+                                                            &m.language,
+                                                            &b,
+                                                        )
+                                                    });
+                                                    fo4_vm::bind::base_of(store, k, &b)
+                                                        .ok()
+                                                        .flatten()
+                                                        .and_then(|base| {
+                                                            texts.display_name(store, &base)
+                                                        })
+                                                        .or_else(|| texts.display_name(store, k))
+                                                })
+                                                .clone()
                                         });
                                         let place = match (&want.subject, &k) {
                                             (S::Base(_), _) | (_, None) => None,
