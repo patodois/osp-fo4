@@ -371,7 +371,7 @@ pub const HELD_LINGER_ACROSS: f64 = 8.0;
 /// left or right, beyond that behind. Viewer policy: the 33rd session's
 /// person stood at a barricade with the forward view open while a rail at
 /// the feet, to the side, held the walker, and took a full turn to see it.
-pub const HELD_AHEAD: f64 = 50.0;
+pub const HELD_AHEAD: f64 = 30.0;
 
 /// Where the holding contact lies from the view: `toward`, the unit
 /// horizontal direction from the feet toward it
@@ -404,10 +404,14 @@ pub fn held_words(status: &str, side: Option<&str>) -> String {
 /// policy, nothing about the game): from the record type of the base of
 /// the reference whose collision holds it, a short generic word; `None`
 /// for a type with no word here (no name from the data is shown).
-pub fn held_kind(sig: [u8; 4]) -> Option<&'static str> {
+pub fn held_kind(sig: [u8; 4], fixed: Option<bool>) -> Option<&'static str> {
     Some(match &sig {
-        b"STAT" | b"SCOL" => "a fixed piece",
-        b"MSTT" => "a movable piece",
+        // Whether the piece moves is this build's, not the record type's:
+        // a movable static's collision stands fixed in the walking world
+        // as a static's does; only a part a named platform's sequence
+        // moves (or a reference the run moved) is a moving piece.
+        b"STAT" | b"SCOL" | b"MSTT" if fixed == Some(false) => "a moving piece",
+        b"STAT" | b"SCOL" | b"MSTT" => "a fixed piece",
         b"ACTI" | b"TACT" => "an activator",
         b"DOOR" => "a door",
         b"FURN" => "furniture",
@@ -484,7 +488,12 @@ impl Shown {
             Slot::Status => match (self.paused, self.loading) {
                 (true, true) => "paused - loading".into(),
                 (true, false) => "paused".into(),
-                (false, true) => "loading".into(),
+                // The way's last words stay while a load or a walking
+                // world's build is in progress, said as being updated.
+                (false, true) => match &self.objective_aim {
+                    Some(a) => format!("{a} (updating)"),
+                    None => "loading".into(),
+                },
                 (false, false) => self.platform.clone().or(self.objective_aim.clone())?,
             },
         };
@@ -702,10 +711,34 @@ mod tests {
     /// from the heading while the person turns after letting go.
     #[test]
     fn the_held_cue_names_the_kind_of_thing_from_its_record_type() {
-        assert_eq!(held_kind(*b"STAT"), Some("a fixed piece"));
-        assert_eq!(held_kind(*b"MSTT"), Some("a movable piece"));
-        assert_eq!(held_kind(*b"DOOR"), Some("a door"));
-        assert_eq!(held_kind(*b"LIGH"), None);
+        assert_eq!(held_kind(*b"STAT", Some(true)), Some("a fixed piece"));
+        assert_eq!(held_kind(*b"DOOR", Some(true)), Some("a door"));
+        assert_eq!(held_kind(*b"LIGH", Some(true)), None);
+    }
+
+    /// The 35th session's street post (a movable static) said `a movable
+    /// piece` while its collision stood fixed in the walking world: the
+    /// kind word is whether the piece moves in this build.
+    #[test]
+    fn a_piece_whose_collision_stands_fixed_is_a_fixed_piece() {
+        assert_eq!(held_kind(*b"MSTT", Some(true)), Some("a fixed piece"));
+        assert_eq!(held_kind(*b"MSTT", None), Some("a fixed piece"));
+        assert_eq!(held_kind(*b"STAT", Some(false)), Some("a moving piece"));
+        assert_eq!(held_kind(*b"MSTT", Some(false)), Some("a moving piece"));
+    }
+
+    /// The 35th session's rail end: the contact 40 degrees off the view
+    /// was said `ahead`; ahead is within 30 degrees of the view now.
+    #[test]
+    fn ahead_is_within_thirty_degrees_of_the_view() {
+        let at = |deg: f64| {
+            let r = deg.to_radians();
+            held_side(Some([r.cos(), r.sin()]), Some(0.0))
+        };
+        assert_eq!(at(25.0), Some("ahead"));
+        assert_eq!(at(-29.0), Some("ahead"));
+        assert_eq!(at(40.0), Some("at your left"));
+        assert_eq!(at(-40.0), Some("at your right"));
     }
 
     #[test]
@@ -939,11 +972,16 @@ mod tests {
             ..aid.clone()
         };
         assert_eq!(held.text(Slot::Status, 80).as_deref(), Some("blocked"));
+        // A load keeps the way's last words, said as being updated (the
+        // 35th session's town: the turn vanished behind a loading line).
         let loading = Shown {
             loading: true,
             ..aid.clone()
         };
-        assert_eq!(loading.text(Slot::Status, 80).as_deref(), Some("loading"));
+        assert_eq!(
+            loading.text(Slot::Status, 80).as_deref(),
+            Some("objective: 2400 units to the left (updating)")
+        );
         assert_eq!(Shown::default().text(Slot::Status, 80), None);
     }
 }

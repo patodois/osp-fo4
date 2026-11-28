@@ -1019,7 +1019,7 @@ mod enabled {
             let (tx, rx) = channel();
             let started = std::time::Instant::now();
             println!(
-                "play: at {at:.3} s the walker's walking world is about cell {}; the window loads it (the run waits)",
+                "play: at {at:.3} s the walker's walking world is about cell {}; the window loads it",
                 scene.cell
             );
             let ask = CellAsk {
@@ -1459,6 +1459,9 @@ mod enabled {
         /// holds the walker in its last hold (`--play-held-cue`; the HUD's
         /// kind word, `crate::hud::held_kind`), kept until the next hold.
         pub held_kind: Option<[u8; 4]>,
+        /// Whether that collision stands fixed in the walking world
+        /// (`fo4_play::walker::Walker::held_fixed`; the kind word).
+        pub held_fixed: Option<bool>,
         /// The held doors the walker's walking worlds have held so far,
         /// each with whether its box stands now
         /// (`fo4_play::walker::Walker::held_door_states`).
@@ -1589,6 +1592,9 @@ mod enabled {
         /// (started at the first need), the last request, the newest
         /// answer and its report.
         waits: bool,
+        /// The manifest file the rows' process reads
+        /// ([`waits_rows_in_a_process`]).
+        manifest: String,
         waiter: Option<fo4_play::waits::Waiter>,
         waits_asked: Option<fo4_play::waits::Ask>,
         waits_got: Option<WaitsGot>,
@@ -1599,6 +1605,62 @@ mod enabled {
         fo4_play::waits::Ask,
         Result<Vec<fo4_play::waits::Want>, String>,
     );
+
+    /// The waits' rows built by a process of their own: this viewer run
+    /// again with `--play-waits-rows MANIFEST` ([`waits_rows_main`]), its
+    /// rows read from its output. The table and the records and scripts
+    /// that build it (some 700 MiB the allocator would keep after the
+    /// build) go with that process; the window keeps the rows alone.
+    fn waits_rows_in_a_process(manifest: String) -> fo4_play::waits::RowsBuilder {
+        Box::new(move |_| {
+            let exe = std::env::current_exe().map_err(|e| format!("PlayWaitsRows: {e}"))?;
+            let started = std::time::Instant::now();
+            let out = std::process::Command::new(exe)
+                .arg(WAITS_ROWS_FLAG)
+                .arg(&manifest)
+                .stdin(std::process::Stdio::null())
+                .output()
+                .map_err(|e| format!("PlayWaitsRows: {e}"))?;
+            if !out.status.success() {
+                return Err(format!(
+                    "PlayWaitsRows: the rows' process ended {}: {}",
+                    out.status,
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ));
+            }
+            let rows = fo4_play::waits::Rows::parse(&String::from_utf8_lossy(&out.stdout))?;
+            println!(
+                "play: objective waits: {} rows from the rows' process in {:.2} s ({})",
+                rows.0.len(),
+                started.elapsed().as_secs_f64(),
+                String::from_utf8_lossy(&out.stderr).trim()
+            );
+            Ok(rows)
+        })
+    }
+
+    /// The flag that runs this viewer as the waits' rows' process.
+    pub const WAITS_ROWS_FLAG: &str = "--play-waits-rows";
+
+    /// `--play-waits-rows MANIFEST`: builds the stage-setter table of the
+    /// manifest's records and scripts and writes the waits' rows to
+    /// standard output ([`fo4_play::waits::Rows::text`]), its own resident
+    /// size and seconds to standard error.
+    pub fn waits_rows_main(manifest: &str) -> Result<(), String> {
+        let started = std::time::Instant::now();
+        let m =
+            fo4_core::Manifest::load(std::path::Path::new(manifest)).map_err(|e| e.to_string())?;
+        let rows = fo4_play::waits::build_rows(&m)?;
+        use std::io::Write as _;
+        std::io::stdout()
+            .write_all(rows.text().as_bytes())
+            .map_err(|e| e.to_string())?;
+        eprintln!(
+            "built in {:.2} s in a process of its own",
+            started.elapsed().as_secs_f64()
+        );
+        Ok(())
+    }
 
     /// How near the objective's target (game units on the ground) the
     /// walker counts as there for the waits' line (viewer policy): the
@@ -1626,32 +1688,56 @@ mod enabled {
 
     /// The waits' line (`--play-objective-waits`,
     /// `play_objective_waits_setters_v1`): `objective: here - ` and the
-    /// first acts (at most two, distinct) the next stages' setters name,
-    /// each `<verb> <name>` (a subject with no name: `the marked place`
-    /// for enter and leave, else `it`), with the distance and side when the
-    /// subject stands in this space more than [`CUE_STRAIGHT`] units away;
-    /// ` (not run in this build)` when no act named is one the play mode
-    /// gives the run; `objective: here - the records name no act for what
-    /// comes next` when there is none.
+    /// first acts (at most two, distinct) the next stages' setters name
+    /// whose subject stands within [`HERE_REACH`] of the walker, nearest
+    /// first, then those whose place in this space is not known (a subject
+    /// farther away is left out), each `<verb> <name>` with the distance
+    /// and side when the subject stands more than [`CUE_STRAIGHT`] units
+    /// away. A subject with no name is said by its kind: `the marked place`
+    /// for enter and leave, `something` to use or take, `someone` to talk
+    /// to, `something to read`, and for a fight `defeat - nothing to fight
+    /// here in this build` (never a bare `it`). ` (not run in this build)`
+    /// when no act named is one the play mode gives the run; `objective:
+    /// here - the records name no act for what comes next` when there is
+    /// none, and `objective: here - nothing it names within N units` when
+    /// none stands near.
     pub fn here_line(feet: [f64; 3], heading: Option<f64>, acts: &[HereAct]) -> String {
+        use fo4_play::waits::Act;
+        if acts.is_empty() {
+            return "objective: here - the records name no act for what comes next".into();
+        }
+        let mut order: Vec<(f64, usize)> = acts
+            .iter()
+            .enumerate()
+            .filter_map(|(i, (_, _, at))| match at {
+                Some(p) => {
+                    let d = (p[0] - feet[0]).hypot(p[1] - feet[1]);
+                    (d <= HERE_REACH).then_some((d, i))
+                }
+                None => Some((f64::INFINITY, i)),
+            })
+            .collect();
+        order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
         let mut words: Vec<String> = Vec::new();
         let mut played = false;
-        for (act, name, at) in acts {
-            let name = match (name, act) {
-                (Some(n), _) => n.clone(),
-                (None, fo4_play::waits::Act::Enter | fo4_play::waits::Act::Leave) => {
-                    "the marked place".into()
-                }
-                (None, _) => "it".into(),
+        let mut said_unplayed = true;
+        for (d, i) in order {
+            let (act, name, at) = &acts[i];
+            let mut w = match (name, act) {
+                (Some(n), _) => format!("{} {n}", act.verb()),
+                (None, Act::Enter | Act::Leave) => format!("{} the marked place", act.verb()),
+                (None, Act::Defeat) => "defeat - nothing to fight here in this build".into(),
+                (None, Act::Talk) => "talk to someone".into(),
+                (None, Act::Read) => "read something".into(),
+                (None, Act::Use | Act::Take) => format!("{} something", act.verb()),
             };
-            let mut w = format!("{} {name}", act.verb());
             if let Some(p) = at {
-                let d = (p[0] - feet[0]).hypot(p[1] - feet[1]);
-                if d > CUE_STRAIGHT {
+                if d > CUE_STRAIGHT && !(name.is_none() && *act == Act::Defeat) {
                     w += &format!(" {d:.0} units {}", cue_side(feet, heading, *p));
                 }
             }
             if !words.contains(&w) {
+                said_unplayed &= act.played() || w.ends_with("in this build");
                 words.push(w);
                 played |= act.played();
             }
@@ -1660,12 +1746,12 @@ mod enabled {
             }
         }
         if words.is_empty() {
-            return "objective: here - the records name no act for what comes next".into();
+            return format!("objective: here - nothing it names within {HERE_REACH:.0} units");
         }
         format!(
             "objective: here - {}{}",
             words.join("; "),
-            if played {
+            if played || said_unplayed {
                 ""
             } else {
                 " (not run in this build)"
@@ -1713,15 +1799,49 @@ mod enabled {
                     cue_side(feet, heading, t.at),
                     t.left
                 ),
-                Some(t) => format!(
-                    "objective: {door}{d:.0} units - next turn {:.0} units {} (way {:.0})",
-                    ground(feet, t.at),
-                    cue_side(feet, heading, t.at),
-                    t.left
-                ),
+                Some(t) => {
+                    let side = cue_side(feet, heading, t.at);
+                    // Behind the walker: said plainly, before the turn.
+                    let back = if side == "behind you" {
+                        "turn back, "
+                    } else {
+                        ""
+                    };
+                    let then = turn_after(&w.points, feet, t.at)
+                        .map(|s| format!(", then {s}"))
+                        .unwrap_or_default();
+                    format!(
+                        "objective: {door}{d:.0} units - {back}next turn {:.0} units {side}{then} (way {:.0})",
+                        ground(feet, t.at),
+                        t.left
+                    )
+                }
                 None => aim_line(feet, heading, aim),
             },
             None => aim_line(feet, heading, aim),
+        }
+    }
+
+    /// Degrees the way turns at a corner beyond which the line says
+    /// `sharp left` or `sharp right` (viewer policy), and beyond which it
+    /// says `turn back`.
+    pub const TURN_SHARP: f64 = 100.0;
+    pub const TURN_BACK: f64 = 150.0;
+
+    /// How the way turns at its corner `at` (reached from `feet`): `sharp
+    /// left` or `sharp right` past [`TURN_SHARP`], `turn back` past
+    /// [`TURN_BACK`]; `None` for a gentler turn or the way's end.
+    pub fn turn_after(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> Option<&'static str> {
+        let i = points.iter().position(|p| *p == at)?;
+        let next = points.get(i + 1)?;
+        let a = (at[1] - feet[1]).atan2(at[0] - feet[0]);
+        let b = (next[1] - at[1]).atan2(next[0] - at[0]);
+        let turn = ((b - a).to_degrees() + 180.0).rem_euclid(360.0) - 180.0;
+        match turn {
+            t if t.abs() > TURN_BACK => Some("turn back"),
+            t if t > TURN_SHARP => Some("sharp left"),
+            t if t < -TURN_SHARP => Some("sharp right"),
+            _ => None,
         }
     }
 
@@ -3055,8 +3175,13 @@ mod enabled {
                 Ok(s) => (s.feet, s.space.clone(), s.heading, s.building),
                 Err(_) => return,
             };
+            // While the walker builds its walking world the line said last
+            // stays (the status line adds `(updating)`).
+            if building {
+                return;
+            }
             let line = match (key, feet, space) {
-                (Some((q, o)), Some(feet), Some(space)) if !building => {
+                (Some((q, o)), Some(feet), Some(space)) => {
                     let store = run.store;
                     let b = fo4_core::Budget::new(store.limits.max_memory);
                     let ObjectiveAim {
@@ -3072,6 +3197,7 @@ mod enabled {
                         way,
                         route_said,
                         waits,
+                        manifest,
                         waiter,
                         waits_asked,
                         waits_got,
@@ -3189,7 +3315,10 @@ mod enabled {
                                 stages,
                             };
                             if waiter.is_none() {
-                                match fo4_play::waits::Waiter::spawn(run.sources().0.clone()) {
+                                match fo4_play::waits::Waiter::spawn_with(
+                                    run.sources().0.clone(),
+                                    waits_rows_in_a_process(manifest.clone()),
+                                ) {
                                     Ok(x) => *waiter = Some(x),
                                     Err(e) => println!("play: objective waits: {e}"),
                                 }
@@ -3425,8 +3554,10 @@ mod enabled {
                     .held_reference()
                     .and_then(|k| fo4_vm::bind::base_of(run.store, &k, &b).ok().flatten())
                     .and_then(|base| run.store.signature(&base));
+                let fixed = self.walker.held_fixed();
                 if let Ok(mut s) = self.seen.lock() {
                     s.held_kind = kind;
+                    s.held_fixed = fixed;
                 }
             }
             self.publish_start();
@@ -3629,6 +3760,7 @@ mod enabled {
             aim: switches.objective_aim.then(|| ObjectiveAim {
                 route: switches.objective_route,
                 waits: switches.objective_waits,
+                manifest: manifest.to_string(),
                 ..ObjectiveAim::default()
             }),
             opens: switches
@@ -4419,6 +4551,37 @@ mod enabled {
             );
         }
 
+        /// The 35th session's first `here` named places thousands of units
+        /// away, and the house's fight said `defeat it`: only what stands
+        /// within reach, nearest first, two at most, and a subject with no
+        /// name said by its kind.
+        #[test]
+        fn at_the_target_only_what_is_near_is_named_and_never_a_bare_it() {
+            use fo4_play::waits::Act;
+            let far_then_near: Vec<HereAct> = vec![
+                (Act::Enter, None, Some([0.0, 3215.0, 0.0])),
+                (Act::Talk, Some("Officer".into()), Some([400.0, 0.0, 0.0])),
+                (Act::Use, None, Some([0.0, -100.0, 0.0])),
+                (Act::Enter, None, Some([200.0, 0.0, 0.0])),
+            ];
+            assert_eq!(
+                here_line([0.0; 3], Some(0.0), &far_then_near),
+                "objective: here - use something 100 units to the right; enter the marked place 200 units ahead"
+            );
+            let fight: Vec<HereAct> = vec![(Act::Defeat, None, None)];
+            let line = here_line([0.0; 3], Some(0.0), &fight);
+            assert_eq!(
+                line,
+                "objective: here - defeat - nothing to fight here in this build"
+            );
+            assert!(!line.contains(" it"));
+            let only_far: Vec<HereAct> = vec![(Act::Enter, None, Some([0.0, 3215.0, 0.0]))];
+            assert_eq!(
+                here_line([0.0; 3], Some(0.0), &only_far),
+                "objective: here - nothing it names within 512 units"
+            );
+        }
+
         #[test]
         fn the_objective_route_names_the_next_turn_beside_the_distance() {
             use fo4_play::objective::Aim;
@@ -4465,6 +4628,48 @@ mod enabled {
             assert_eq!(
                 route_line([0.0; 3], Some(0.0), &Aim::Target(to), None),
                 aim_line([0.0; 3], Some(0.0), &Aim::Target(to))
+            );
+        }
+
+        /// The 35th session's vault turn flipped behind the walker and the
+        /// channel's junction doubled back: said plainly.
+        #[test]
+        fn a_turn_behind_or_sharp_is_said_plainly() {
+            use fo4_play::objective::Aim;
+            use fo4_play::route::Way;
+            let way = |points: Vec<[f64; 3]>| Way {
+                length: 0.0,
+                points,
+                cells: 1,
+                meshes: 1,
+                triangles: 1,
+                expanded: 1,
+                snapped: [0.0; 2],
+            };
+            // Heading +X; the next corner 300 units ahead, where the way
+            // doubles back to the left (a junction's far branch).
+            let to = [0.0, 300.0, 0.0];
+            let w = Ok(way(vec![
+                [0.0, 0.0, 0.0],
+                [300.0, 0.0, 0.0],
+                [100.0, 150.0, 0.0],
+                to,
+            ]));
+            assert_eq!(
+                route_line([0.0; 3], Some(0.0), &Aim::Target(to), Some(&w)),
+                "objective: 300 units - next turn 300 units ahead, then sharp left (way 730)"
+            );
+            // The corner behind the walker: turn back first.
+            assert_eq!(
+                route_line([0.0; 3], Some(180.0), &Aim::Target(to), Some(&w)),
+                "objective: 300 units - turn back, next turn 300 units behind you, then sharp left (way 730)"
+            );
+            let straight = [[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [200.0, 10.0, 0.0]];
+            assert_eq!(turn_after(&straight, [0.0; 3], [100.0, 0.0, 0.0]), None);
+            let back = [[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [0.0, 5.0, 0.0]];
+            assert_eq!(
+                turn_after(&back, [0.0; 3], [100.0, 0.0, 0.0]),
+                Some("turn back")
             );
         }
 

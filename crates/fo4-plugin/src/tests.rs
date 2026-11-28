@@ -1914,6 +1914,28 @@ fn typed_winners_cell_membership_and_raw_ranges() {
         .find(|o| o.signature == *b"REFR" && !std::ptr::eq(*o, winner))
         .unwrap();
     assert_eq!(store.placement_cell_of(loser), None);
+    // A list of records read one after another gives what `raw` gives
+    // for each, a key with no winner skipped.
+    let missing = FormKey {
+        plugin: "base.esm".into(),
+        object_id: 0x999,
+    };
+    let keys = vec![key.clone(), missing, refkey.clone()];
+    let mut read = Vec::new();
+    store
+        .raw_each(&keys, &work, |k, r, plugin, _| {
+            read.push((k.clone(), r.signature, r.form_id, plugin));
+            Ok(())
+        })
+        .unwrap();
+    let one = |k: &FormKey| {
+        let r = store.raw(k, &work).unwrap().unwrap();
+        (r.signature, r.form_id)
+    };
+    assert_eq!(read.len(), 2);
+    assert_eq!((read[0].1, read[0].2), one(&key));
+    assert_eq!((read[1].1, read[1].2), one(refkey));
+    assert_eq!(read[1].3, 1);
 }
 
 #[test]

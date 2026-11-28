@@ -399,6 +399,13 @@ fn window_aids(s: &cli::Scene, debug: cli::WindowDebug) -> AnyResult<gpu::Aids> 
 
 fn run() -> AnyResult<()> {
     let given: Vec<String> = std::env::args().skip(1).collect();
+    // The waits' rows' process (`play::waits_rows_main`): no window.
+    #[cfg(feature = "script-event")]
+    if let [flag, manifest] = given.as_slice() {
+        if flag == play::WAITS_ROWS_FLAG {
+            return play::waits_rows_main(manifest).map_err(Into::into);
+        }
+    }
     // `--args FILE`: the arguments a file holds, in its place.
     let args = cli::expand_args(&given, &|f| {
         std::fs::read_to_string(f).map_err(|e| format!("--args {f}: {e}"))

@@ -463,6 +463,14 @@ const UPLOAD_BATCH_BYTES: usize = 64 << 20;
 /// Uploads the meshes; textures follow in batches ([`upload_textures`]).
 /// Stored blocks need a device that samples BC formats.
 fn upload_meshes(world: &mut World, scene: &GpuScene) -> Result<Uploaded, String> {
+    let mut up = begin_upload(world, scene)?;
+    while !upload_mesh_batch(world, scene, &mut up, usize::MAX) {}
+    Ok(up)
+}
+
+/// An upload of `scene` begun, nothing added yet; refused when its stored
+/// blocks need a device that samples BC formats and this one does not.
+fn begin_upload(world: &World, scene: &GpuScene) -> Result<Uploaded, String> {
     let blocks = scene
         .textures
         .iter()
@@ -473,24 +481,47 @@ fn upload_meshes(world: &mut World, scene: &GpuScene) -> Result<Uploaded, String
                 .into(),
         );
     }
-    let mut meshes = world.resource_mut::<Assets<Mesh>>();
-    let meshes = scene
-        .meshes
-        .iter()
-        .map(|m| {
-            meshes.add(bevy_mesh(GpuMesh {
-                positions: m.positions.clone(),
-                uvs: m.uvs.clone(),
-                colors: m.colors.clone(),
-                normals: m.normals.clone(),
-                indices: m.indices.clone(),
-            }))
-        })
-        .collect();
     Ok(Uploaded {
-        meshes,
+        meshes: Vec::new(),
         images: Vec::new(),
     })
+}
+
+/// The bytes of a mesh's vertex and index data.
+fn mesh_bytes(m: &GpuMesh) -> usize {
+    m.positions.len() * 12
+        + m.uvs.len() * 8
+        + m.colors.as_ref().map_or(0, |c| c.len() * 16)
+        + m.normals.as_ref().map_or(0, |n| n.len() * 12)
+        + m.indices.len() * 2
+}
+
+/// Adds the next batch of meshes, at most `budget` bytes of vertex and
+/// index data (one mesh at least), so that a cell's upload is spread over
+/// frames; true once every mesh has been added.
+fn upload_mesh_batch(
+    world: &mut World,
+    scene: &GpuScene,
+    up: &mut Uploaded,
+    budget: usize,
+) -> bool {
+    let mut meshes = world.resource_mut::<Assets<Mesh>>();
+    let mut bytes = 0usize;
+    while let Some(m) = scene.meshes.get(up.meshes.len()) {
+        let n = mesh_bytes(m);
+        if bytes > 0 && bytes.saturating_add(n) > budget {
+            return false;
+        }
+        bytes = bytes.saturating_add(n);
+        up.meshes.push(meshes.add(bevy_mesh(GpuMesh {
+            positions: m.positions.clone(),
+            uvs: m.uvs.clone(),
+            colors: m.colors.clone(),
+            normals: m.normals.clone(),
+            indices: m.indices.clone(),
+        })));
+    }
+    true
 }
 
 /// Whether the device samples block-compressed textures.
@@ -1355,7 +1386,7 @@ fn spawn_cast(world: &mut World) {
     };
     let mut up = match up {
         Some(up) => up,
-        None => match upload_meshes(world, &scene) {
+        None => match begin_upload(world, &scene) {
             Ok(up) => up,
             Err(e) => {
                 eprintln!("play: the cast's upload: {e}");
@@ -1363,7 +1394,9 @@ fn spawn_cast(world: &mut World) {
             }
         },
     };
-    if !upload_textures(world, &mut scene, &mut up) {
+    if !upload_mesh_batch(world, &scene, &mut up, UPLOAD_BATCH_BYTES)
+        || !upload_textures(world, &mut scene, &mut up)
+    {
         world.insert_resource(PendingCast(scene, Some(up), asked));
         return;
     }
@@ -1432,7 +1465,7 @@ fn spawn_window_scene(world: &mut World) {
     };
     let mut up = match up {
         Some(up) => up,
-        None => match upload_meshes(world, &scene) {
+        None => match begin_upload(world, &scene) {
             Ok(up) => up,
             Err(e) => {
                 eprintln!("{e}");
@@ -1440,7 +1473,11 @@ fn spawn_window_scene(world: &mut World) {
             }
         },
     };
-    if !upload_textures(world, &mut scene, &mut up) {
+    // A batch of meshes, then of textures, per frame: the frames go on
+    // while a cell uploads.
+    if !upload_mesh_batch(world, &scene, &mut up, UPLOAD_BATCH_BYTES)
+        || !upload_textures(world, &mut scene, &mut up)
+    {
         world.insert_resource(PendingScene(scene, clear, Some(up)));
         return;
     }
@@ -2257,19 +2294,28 @@ fn hud_update(
     // The held cue when no platform speaks (`--play-held-cue`, viewer aid).
     let platform = match seen.feet {
         Some(feet) => {
+            // The side is said from where the person looks (the view),
+            // else the walker's heading.
+            let view = person.as_ref().map(|x| x.person.heading).or(seen.heading);
             let (cue, keep) = crate::hud::held_cue(
                 seen.held.map(|h| (h.since, h.top, h.edge)),
                 seen.held.and_then(|h| h.toward),
-                seen.heading,
+                view,
                 feet,
                 seen.t,
                 held_kept.take(),
             );
             *held_kept = keep;
-            // The kind of thing that holds the walker, from its record type.
-            let cue = cue.map(|c| match seen.held_kind.and_then(crate::hud::held_kind) {
-                Some(k) if !c.ends_with("no ground beyond") => format!("{c} ({k})"),
-                _ => c,
+            // The kind of thing that holds the walker, from its record type
+            // and whether its collision moves in this build.
+            let cue = cue.map(|c| {
+                match seen
+                    .held_kind
+                    .and_then(|k| crate::hud::held_kind(k, seen.held_fixed))
+                {
+                    Some(k) if !c.ends_with("no ground beyond") => format!("{c} ({k})"),
+                    _ => c,
+                }
             });
             platform.or(cue)
         }
@@ -2292,12 +2338,9 @@ fn hud_update(
             (o, c) => o.or(c).map(str::to_string),
         },
         paused: person.as_ref().is_some_and(|x| x.person.paused),
-        loading: p.loading()
-            || drawn.uploading.is_some()
-            || drawn.held.is_some()
-            || pending.is_some()
-            || seen.building
-            || stood,
+        // A load in the space drawn goes on while the walker walks: the
+        // line says loading only while the play clock stands for it.
+        loading: !matches!(drawn.stood_for, "" | "-") || seen.building || stood,
         ending: person.as_ref().is_some_and(|x| x.person.ended),
         platform,
         objective_aim: seen.objective_aim.clone(),
@@ -2311,6 +2354,10 @@ fn hud_update(
         ("a scene to spawn", pending.is_some()),
         ("the walker building its walking world", seen.building),
         ("the play clock standing", stood),
+        (
+            "the window holding the play clock",
+            !matches!(drawn.stood_for, "" | "-"),
+        ),
         ("the input ended", shown.ending),
         ("paused", shown.paused),
         (
@@ -2437,6 +2484,30 @@ struct PlayDrawn {
     /// on, so until then the camera stands at the old eye.
     leaving: Vec<Entity>,
     leaving_for: Option<(fo4_plugin::FormKey, std::time::Instant)>,
+    /// The walker's space when the window last drew the walker's own cell
+    /// (nothing loading, uploading or held, the walker building nothing):
+    /// a load of a cell in that space does not stand the play clock
+    /// ([`drawing_holds`]).
+    drawn_space: Option<fo4_plugin::FormKey>,
+    /// Why the window stood the play clock this frame, for the frame log
+    /// (measurement only): `-` when it did not.
+    stood_for: &'static str,
+}
+
+/// Whether the window stands the play clock this frame for its drawing
+/// (viewer policy; the run's outcome does not depend on it): a cell of
+/// another space is held back for its cast, or the walker's space is not
+/// the space the window last drew the walker's cell in (a door into
+/// another space, the start). A load, upload or spawn of a cell in the
+/// space drawn goes on while the walker walks, the cells drawn before it
+/// standing in the picture meanwhile.
+#[cfg(feature = "script-event")]
+fn drawing_holds(
+    walker_space: Option<&fo4_plugin::FormKey>,
+    drawn_space: Option<&fo4_plugin::FormKey>,
+    held: bool,
+) -> bool {
+    held || walker_space.is_none() || walker_space != drawn_space
 }
 
 /// Wall seconds the cell before a load of another space stays drawn
@@ -4139,6 +4210,7 @@ fn play_scripted(
         }
     }
     let mut ready = pending.is_none() && !p.loading() && drawn.held.is_none();
+    let quiet_before = ready && drawn.uploading.is_none();
     if let Some((frames, l)) = drawn.uploading.as_mut() {
         ready = false;
         if *frames > 0 {
@@ -4193,6 +4265,16 @@ fn play_scripted(
             ready = false;
         }
     }
+    // The window draws the walker's own cell: the walker's space is the
+    // space drawn.
+    if ready && quiet_before && !seen.building && seen.space.is_some() {
+        drawn.drawn_space = seen.space.clone();
+    }
+    let holds = drawing_holds(
+        seen.space.as_ref(),
+        drawn.drawn_space.as_ref(),
+        drawn.held.is_some(),
+    ) && !ready;
     // The window's clock starts once the walker stands somewhere (and
     // stops while the person pauses).
     let dt = time.delta_secs_f64().min(PLAY_FRAME_MAX);
@@ -4200,7 +4282,16 @@ fn play_scripted(
     // --play-from: the run goes there unpaced; the clock is held until
     // the window stands ready there.
     let held_from = p.play_from_holds(seen.t, ready && seen.feet.is_some());
-    let go = ready && seen.feet.is_some() && !paused && !held_from;
+    let go = !holds && seen.feet.is_some() && !paused && !held_from;
+    drawn.stood_for = if go || paused || seen.feet.is_none() {
+        "-"
+    } else if held_from {
+        "from"
+    } else if drawn.held.is_some() {
+        "held"
+    } else {
+        "space"
+    };
     let given = if go { dt } else { 0.0 };
     let mut play_clock = seen.t;
     let changed = match person.as_deref_mut() {
@@ -4793,7 +4884,7 @@ impl FrameLog {
         use std::io::Write;
         let _ = writeln!(
             out,
-            "frame\tunix_s\tinterval_ms\tupdate_ms\tcells\tuploading\tentities\tphase\tx\ty\tz"
+            "frame\tunix_s\tinterval_ms\tupdate_ms\tcells\tuploading\tentities\tphase\tx\ty\tz\tplay_clock\tstood_for"
         );
         Self {
             out,
@@ -4827,6 +4918,16 @@ fn frame_end(world: &mut World) {
     let unix = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0.0, |d| d.as_secs_f64());
+    // The scripted play's clock and why the window stood it this frame
+    // (`-` when it did not, or no scripted play).
+    #[cfg(feature = "script-event")]
+    let (clock, stood) = world
+        .get_resource::<Playing>()
+        .map_or(("-".to_string(), "-"), |p| {
+            (format!("{:.3}", p.2.clock.0), p.2.stood_for)
+        });
+    #[cfg(not(feature = "script-event"))]
+    let (clock, stood) = ("-".to_string(), "-");
     let mut log = world.resource_mut::<FrameLog>();
     let now = std::time::Instant::now();
     let ms = |a: Option<std::time::Instant>, b: Option<std::time::Instant>| match (a, b) {
@@ -4834,7 +4935,7 @@ fn frame_end(world: &mut World) {
         _ => "-".into(),
     };
     let line = format!(
-        "{}\t{unix:.3}\t{}\t{}\t{cells}\t{uploading}\t{entities}\t{phase}\t{:.1}\t{:.1}\t{:.1}",
+        "{}\t{unix:.3}\t{}\t{}\t{cells}\t{uploading}\t{entities}\t{phase}\t{:.1}\t{:.1}\t{:.1}\t{clock}\t{stood}",
         log.frame,
         ms(log.previous, log.begin),
         ms(log.begin, Some(now)),
@@ -5112,6 +5213,59 @@ mod tests {
         assert!(!leaving_done(None, &k(2), 0.1));
         assert!(leaving_done(Some(&k(2)), &k(2), 0.0));
         assert!(leaving_done(Some(&k(1)), &k(2), LEAVING_MAX));
+    }
+
+    /// A cell loading in the space drawn does not stand the play clock (the
+    /// 35th session's A: the picture stood at each grid square's load in
+    /// town); a walker in a space the window has not drawn yet, a cell of
+    /// another space held for its cast, and the start do.
+    #[cfg(feature = "script-event")]
+    #[test]
+    fn a_load_in_the_space_drawn_lets_the_play_clock_run() {
+        let k = |id: u32| fo4_plugin::FormKey {
+            plugin: "a.esm".into(),
+            object_id: id,
+        };
+        assert!(!drawing_holds(Some(&k(1)), Some(&k(1)), false));
+        assert!(drawing_holds(Some(&k(2)), Some(&k(1)), false));
+        assert!(drawing_holds(Some(&k(1)), Some(&k(1)), true));
+        assert!(drawing_holds(Some(&k(1)), None, false));
+        assert!(drawing_holds(None, None, false));
+    }
+
+    /// A scene's meshes are added a batch a frame, one mesh at least, the
+    /// batch within the budget.
+    #[test]
+    fn meshes_are_added_a_batch_a_frame() {
+        let mesh = |n: usize| GpuMesh {
+            positions: vec![[0.0; 3]; n],
+            uvs: vec![[0.0; 2]; n],
+            colors: None,
+            normals: None,
+            indices: vec![0; n],
+        };
+        // 22 bytes a vertex with its index.
+        assert_eq!(mesh_bytes(&mesh(10)), 220);
+        let scene = GpuScene {
+            meshes: vec![mesh(10), mesh(10), mesh(100), mesh(1)],
+            ..GpuScene::default()
+        };
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(bevy::asset::AssetPlugin::default())
+            .init_asset::<Mesh>();
+        let mut up = Uploaded {
+            meshes: Vec::new(),
+            images: Vec::new(),
+        };
+        let world = app.world_mut();
+        assert!(!upload_mesh_batch(world, &scene, &mut up, 500));
+        assert_eq!(up.meshes.len(), 2);
+        // One mesh above the budget still goes, alone.
+        assert!(!upload_mesh_batch(world, &scene, &mut up, 500));
+        assert_eq!(up.meshes.len(), 3);
+        assert!(upload_mesh_batch(world, &scene, &mut up, 500));
+        assert_eq!(up.meshes.len(), 4);
     }
 
     /// The status line's causes are named in the log as they change (the
