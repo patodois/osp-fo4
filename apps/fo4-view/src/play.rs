@@ -1696,12 +1696,17 @@ mod enabled {
             }
         }
 
-        /// One slice's costs at the run's second `now`; at the second the
-        /// line is printed once.
+        /// One slice's costs, the slice ending at the run's second `now`;
+        /// at the second the line is printed once (that slice counted).
         pub fn add(&mut self, now: f64, phases: &[(&'static str, f64)], walker: f64) {
             let started = *self.started.get_or_insert_with(std::time::Instant::now);
             if self.said {
                 return;
+            }
+            self.slices += 1;
+            self.walker += walker;
+            for (k, v) in phases {
+                *self.phases.entry(k).or_default() += v;
             }
             if now >= self.until {
                 self.said = true;
@@ -1710,12 +1715,6 @@ mod enabled {
                     self.until,
                     self.line(started.elapsed().as_secs_f64())
                 );
-                return;
-            }
-            self.slices += 1;
-            self.walker += walker;
-            for (k, v) in phases {
-                *self.phases.entry(k).or_default() += v;
             }
         }
 
@@ -4570,8 +4569,10 @@ mod enabled {
             }
             let walked = std::time::Instant::now();
             let mut n = self.walker.next(run);
-            if let Some(k) = self.seek.as_mut() {
-                k.add(run.now(), &phases, walked.elapsed().as_secs_f64());
+            if let (Some(k), Next::Slice(s)) = (self.seek.as_mut(), &n) {
+                // Said at the slice that reaches the second (the clock may
+                // then stand there for the person's first key).
+                k.add(s.until, &phases, walked.elapsed().as_secs_f64());
             }
             // What kind of thing holds the walker (`--play-held-cue`).
             if self.walker.held().is_some() {
@@ -5482,6 +5483,23 @@ mod enabled {
                 .iter()
                 .all(|e| !matches!(e.command, fo4_play::input::Command::End)));
             assert_eq!(after_look(&events[1..2]), None);
+        }
+
+        /// The seek's line is said at the slice that reaches the second
+        /// (the clock may stand there after it), that slice counted.
+        #[test]
+        fn the_seeks_costs_are_said_at_the_slice_reaching_the_second() {
+            let mut k = SeekCost::new(10.0);
+            k.add(5.0, &[("aim", 0.5)], 1.0);
+            assert!(!k.said);
+            k.add(10.0, &[("aim", 0.25)], 1.0);
+            assert!(k.said);
+            assert_eq!(k.slices, 2);
+            let l = k.line(10.0);
+            assert!(l.contains("2 slices, the walker 2.0 s"), "{l}");
+            assert!(l.contains("aim 0.8"), "{l}");
+            k.add(11.0, &[("aim", 5.0)], 9.0);
+            assert_eq!(k.slices, 2);
         }
 
         /// The 39th later starts: the seek drawn as `preparing: S of T s`,
