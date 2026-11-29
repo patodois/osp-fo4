@@ -1583,3 +1583,34 @@ fn the_recorded_wall_is_the_one_that_holds_the_walk() {
         assert_ne!(front, side);
     }
 }
+
+/// A walk probe that begins in the air (a leg after one that ended over a
+/// drop, the 37th A's hillside below the lift yard) falls before it walks:
+/// with a budget of the flat's ticks and eight more it was refused as too
+/// far although the character, landed, walks on to the corner.
+#[test]
+fn a_walk_probe_begun_in_the_air_is_not_refused_as_too_far() {
+    use crate::controller::ProbeStop;
+    let b = budget();
+    let mut w = World::new();
+    floor(&mut w, &b);
+    let c = character([0.0, 0.0, 120.0]);
+    let p = c.clone().walk_toward(&w, [200.0, 0.0, 0.0]);
+    assert!(p.reached, "{p:?}");
+    assert_ne!(p.stop, Some(ProbeStop::TooFar));
+    // A leg that is walked whole but much longer than any slack: still
+    // refused when it cannot get there (a wall across it).
+    let mut walled = World::new();
+    floor(&mut walled, &b);
+    walled
+        .add_hull(
+            &cuboid([100.0, -500.0, 0.0], [120.0, 500.0, 300.0]),
+            0.0,
+            "wall",
+            &b,
+        )
+        .unwrap();
+    let mut c = character([0.0, 0.0, 0.0]);
+    c.settle(&walled, 600);
+    assert!(!c.clone().walk_toward(&walled, [400.0, 0.0, 0.0]).reached);
+}

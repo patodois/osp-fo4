@@ -160,6 +160,12 @@ const PENETRATION_TOLERANCE: f64 = 1e-6;
 pub const WALK_PROBE_TICK: f64 = 0.1;
 /// Most ticks one [`Character::walks_to`] runs.
 pub const WALK_PROBE_MAX_TICKS: u64 = 400;
+/// A probe walk's ticks for one leg: this many times the ticks the leg
+/// takes on the flat, and [`WALK_PROBE_SLACK_TICKS`] more, before it is
+/// refused as [`ProbeStop::TooFar`] (a probe's budget, not a rule: since
+/// the thirty-ninth round, eight ticks over the flat walk before).
+pub const WALK_PROBE_LEG_TIMES: f64 = 2.0;
+pub const WALK_PROBE_SLACK_TICKS: u64 = 32;
 
 /// Why a probe walk ([`Character::walk_toward`]) stopped short.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -170,7 +176,9 @@ pub enum ProbeStop {
     Slid,
     /// Dropped more than the character's height below the lower end.
     Dropped,
-    /// Not there within [`WALK_PROBE_MAX_TICKS`] probe ticks.
+    /// Not there within the leg's probe ticks ([`WALK_PROBE_LEG_TIMES`]
+    /// the flat walk's and [`WALK_PROBE_SLACK_TICKS`] more, at most
+    /// [`WALK_PROBE_MAX_TICKS`] of [`WALK_PROBE_TICK`]).
     TooFar,
 }
 
@@ -656,7 +664,11 @@ impl Character {
             return out;
         }
         let floor = from[2].min(to[2]) - c.params.height;
-        let ticks = (len / per_tick).ceil() as u64 + 8;
+        // Twice the flat walk's ticks and WALK_PROBE_SLACK_TICKS more: a
+        // copy that begins in the air falls before it walks, one that
+        // steps or slides loses ticks; eight ticks over the flat walk
+        // refused legs the character walks (the 37th A's hillside).
+        let ticks = (WALK_PROBE_LEG_TIMES * len / per_tick).ceil() as u64 + WALK_PROBE_SLACK_TICKS;
         // As far as WALK_PROBE_MAX_TICKS ticks of WALK_PROBE_TICK go.
         let most = (WALK_PROBE_MAX_TICKS as f64 * WALK_PROBE_TICK / tick).ceil() as u64;
         for _ in 0..ticks.min(most) {
