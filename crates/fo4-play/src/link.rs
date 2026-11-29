@@ -66,16 +66,6 @@ pub struct Link {
     /// The objective of the last status sent: quest and objective index
     /// ([`Link::objective_key`]).
     objective_key: Option<(FormKey, i32)>,
-    /// While set ([`Link::set_quiet`]) the timeline is not read again.
-    quiet: bool,
-}
-
-/// Whether the status reads the run's timeline again: the quest or scene
-/// log grew since the last read (`logs` against `seen`), unless the
-/// window is quiet ([`Link::set_quiet`]); a growth met while quiet is read
-/// at the first status after.
-pub fn reads_timeline(quiet: bool, logs: (usize, usize), seen: (usize, usize)) -> bool {
-    !quiet && logs != seen
 }
 
 impl Link {
@@ -91,16 +81,7 @@ impl Link {
             objectives: BTreeMap::new(),
             last_texts: Vec::new(),
             objective_key: None,
-            quiet: false,
         }
-    }
-
-    /// A window that shows none of the timeline's texts for a while (a
-    /// later start's seek behind its curtain) sets this: the run's
-    /// timeline, a quarter of a second or more each time the logs grow, is
-    /// not read until it is cleared (the run's outputs do not depend on it).
-    pub fn set_quiet(&mut self, quiet: bool) {
-        self.quiet = quiet;
     }
 
     /// The subtitle texts (the lines whose text the data settles) of the
@@ -121,7 +102,7 @@ impl Link {
     fn status(&mut self, run: &View<'_, '_>) -> Status {
         let w = &run.vm.world;
         let logs = (w.quests.log.len(), w.scenes.log.len());
-        if reads_timeline(self.quiet, logs, self.seen) {
+        if logs != self.seen {
             self.seen = logs;
             self.timeline = run.timeline();
         }
@@ -292,19 +273,6 @@ pub fn title_at(s: &Status, clock: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// A later start's seek behind the curtain: the timeline is not read
-    /// while the window is quiet, and a growth of the logs met then is
-    /// read at the first status after (the 40th F's seek: about 280 wall
-    /// seconds to 3206 s of the run).
-    #[test]
-    fn a_quiet_window_reads_the_timeline_only_after() {
-        assert!(reads_timeline(false, (3, 1), (2, 1)));
-        assert!(!reads_timeline(false, (3, 1), (3, 1)));
-        assert!(!reads_timeline(true, (3, 1), (2, 1)));
-        // Quiet, the seen counts stay, so the growth is read after.
-        assert!(reads_timeline(false, (9, 4), (2, 1)));
-    }
 
     fn key(n: u32) -> FormKey {
         FormKey {
