@@ -553,15 +553,22 @@ impl Refused {
 
 /// Whether a place the check refused, held by the placed reference `by`
 /// (none: the ground or the land's end), is kept for the session
-/// ([`Refused`]): not when that reference's base is a door, which the run
-/// may open.
+/// ([`Refused`]): not when that reference is an actor or its base a door,
+/// which move or open (the 39th B's record read again: an actor at the
+/// checkpoint gate refused the way about a hundred times).
 pub fn refused_kept(store: &Store, by: Option<&FormKey>) -> bool {
     let Some(k) = by else {
         return true;
     };
     let b = Budget::new(1 << 20);
     let base = fo4_vm::bind::base_of(store, k, &b).ok().flatten();
-    base.and_then(|x| store.signature(&x)) != Some(*b"DOOR")
+    kept_kind(store.signature(k), base.and_then(|x| store.signature(&x)))
+}
+
+/// [`refused_kept`] by record types: the reference's and its base's.
+pub fn kept_kind(reference: Option<[u8; 4]>, base: Option<[u8; 4]>) -> bool {
+    !matches!(reference, Some(r) if &r == b"ACHR")
+        && !matches!(base, Some(x) if &x == b"DOOR" || &x == b"NPC_")
 }
 
 /// How far off the shown way (game units on the ground) the feet may be,
@@ -1025,6 +1032,16 @@ mod tests {
             [0.0, 100.0, 0.0],
         ];
         assert_eq!(next_turn(&door, feet).unwrap().at, [500.0, 0.0, 0.0]);
+    }
+
+    /// Doors open and actors move: a place one of them held is not kept.
+    #[test]
+    fn a_place_held_by_a_door_or_an_actor_is_not_kept() {
+        assert!(kept_kind(Some(*b"REFR"), Some(*b"STAT")));
+        assert!(kept_kind(None, None));
+        assert!(!kept_kind(Some(*b"REFR"), Some(*b"DOOR")));
+        assert!(!kept_kind(Some(*b"ACHR"), Some(*b"NPC_")));
+        assert!(!kept_kind(Some(*b"ACHR"), None));
     }
 
     /// The 39th B's back yard: a place refused is kept for the session in
