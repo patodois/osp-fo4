@@ -370,6 +370,10 @@ pub struct WayCheck {
         Option<fo4_walk::controller::ProbeStop>,
         Option<FormKey>,
     )>,
+    /// The normal (from the shape toward the walker) of the wall contact
+    /// that held the copy where it was refused, when one was recorded: the
+    /// side the solid stands on, for a window's words.
+    pub wall: Option<[f64; 3]>,
 }
 
 /// The unit horizontal direction from the walker toward a wall contact
@@ -1809,6 +1813,7 @@ impl Walker {
             checked: 0.0,
             whole: false,
             refused: None,
+            wall: None,
         };
         for to in &points[first..] {
             if !self.loaded_at(*to) || out.checked >= most {
@@ -1823,6 +1828,7 @@ impl Walker {
             if !p.reached {
                 let by = p.wall.and_then(|g| self.live.reference_of_source(g.source));
                 out.refused = Some((p.feet, p.stop, by));
+                out.wall = p.wall.map(|g| g.normal);
                 return Some(out);
             }
         }
@@ -4131,6 +4137,8 @@ mod tests {
         assert!(at[0] > 900.0 && at[0] < 1000.0, "{c:?}");
         assert_eq!(why, Some(fo4_walk::controller::ProbeStop::Blocked));
         assert_eq!(by, Some(key(7)));
+        // The post's face toward the walker holds it: its normal points back.
+        assert!(c.wall.is_some_and(|n| n[0] < -0.5), "{c:?}");
         assert!(!c.whole);
         let _ = post;
         // Round it: walked whole.

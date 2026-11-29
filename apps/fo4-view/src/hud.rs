@@ -51,6 +51,11 @@ impl Slot {
 /// The lines a subtitle may take at most.
 pub const SUBTITLE_LINES: usize = 3;
 
+/// The lines the status line may take at most (viewer policy): a long
+/// objective aid's way and its check go on a second line instead of
+/// being cut at the window's width (the 36th sessions).
+pub const STATUS_LINES: usize = 2;
+
 /// `text` broken at spaces into lines of `columns` characters at most
 /// (a word longer than a line cut), `most` lines at most, the last marked
 /// by three dots when text is left over.
@@ -471,7 +476,8 @@ impl Shown {
 
     /// The lines of a slot (`None`: the slot is hidden): one line, cut to
     /// `columns` characters, but the subtitle, wrapped to
-    /// [`SUBTITLE_LINES`] lines.
+    /// [`SUBTITLE_LINES`] lines, and the status line, wrapped to
+    /// [`STATUS_LINES`].
     pub fn lines(&self, slot: Slot, columns: usize) -> Option<Vec<String>> {
         let t = match slot {
             Slot::Crosshair => return Some(vec![String::new()]),
@@ -497,6 +503,10 @@ impl Shown {
                 (false, false) => self.platform.clone().or(self.objective_aim.clone())?,
             },
         };
+        if slot == Slot::Status {
+            let l = wrap(&ascii(&t), columns, STATUS_LINES);
+            return (!l.is_empty() && !l.iter().all(|x| x.trim().is_empty())).then_some(l);
+        }
         let t = fit(&ascii(&t), columns);
         (!t.trim().is_empty()).then(|| vec![t])
     }
@@ -534,7 +544,9 @@ pub fn place_sized(slot: Slot, size: [f32; 2], k: f32, raster: [u32; 2]) -> [f32
         // A row below the objective's (whose box takes the row from one
         // line below the top edge), so a long objective never lies under
         // it: centred [`STATUS_ROW`] lines below the top edge.
-        Slot::Status => [0.0, size[1] / 2.0 - STATUS_ROW * line],
+        // Its top edge stays where a one-line status line's is; a second
+        // line grows downward.
+        Slot::Status => [0.0, size[1] / 2.0 - (STATUS_ROW - 0.5) * line - rh / 2.0],
         Slot::Objective => [
             -size[0] / 2.0 + line + rw / 2.0,
             size[1] / 2.0 - line - rh / 2.0,
@@ -570,6 +582,37 @@ mod tests {
         assert!((2..7).all(white));
         assert!(!white(7));
         assert!(text("").is_none());
+    }
+
+    /// The 36th sessions: a long objective aid was cut at the window's
+    /// width, its way and check lost: it goes on a second line, the top
+    /// edge where one line's is.
+    #[test]
+    fn a_long_status_line_goes_on_a_second_line() {
+        let aim = "objective: 25160 units - next turn 381 units to the left (way 26070, held 300 units ahead, pass it on the right)";
+        let s = Shown {
+            objective_aim: Some(aim.into()),
+            ..Shown::default()
+        };
+        let l = s.lines(Slot::Status, 70).unwrap();
+        assert_eq!(l.len(), 2);
+        assert!(l[0].starts_with("objective: 25160 units"));
+        assert!(l[1].ends_with("pass it on the right)"));
+        let line = (HEIGHT + 2 * MARGIN) as f32 * 2.0;
+        let one = place_sized(
+            Slot::Status,
+            [1280.0, 720.0],
+            2.0,
+            [100, (HEIGHT + 2 * MARGIN) as u32],
+        );
+        let two = place_sized(
+            Slot::Status,
+            [1280.0, 720.0],
+            2.0,
+            [100, (2 * (HEIGHT + 2 * MARGIN)) as u32],
+        );
+        assert!((one[1] - (360.0 - STATUS_ROW * line)).abs() < 1e-3);
+        assert!((two[1] - (one[1] - line / 2.0)).abs() < 1e-3);
     }
 
     #[test]

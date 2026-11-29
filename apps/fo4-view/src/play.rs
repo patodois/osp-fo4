@@ -1693,79 +1693,123 @@ mod enabled {
     }
 
     /// One act of the waits' line: the act, the subject's display name
-    /// when the records give one, and its place when it stands in the
-    /// walker's space.
-    pub type HereAct = (fo4_play::waits::Act, Option<String>, Option<[f64; 3]>);
+    /// when the records give one, its place when it stands in the walker's
+    /// space, and for a subject with no name its kind from the records at
+    /// run time with its state when the play mode knows it (`door, open`;
+    /// [`subject_kind`]).
+    pub type HereAct = (
+        fo4_play::waits::Act,
+        Option<String>,
+        Option<[f64; 3]>,
+        Option<String>,
+    );
+
+    /// A kind word for a waits subject the records give no name (viewer
+    /// policy, read at run time, no name shown): a reference that stores a
+    /// primitive (`XPRM`, a trigger volume) is `marked area`, else its
+    /// base's record type: `door`, `activator`, `container`, `furniture`,
+    /// `terminal`; `None` for any other.
+    pub fn subject_kind(
+        store: &fo4_plugin::typed::Store,
+        k: &FormKey,
+        b: &fo4_core::Budget,
+    ) -> Option<&'static str> {
+        if let Ok(Some((r, _))) = store.raw_with_plugin(k, b) {
+            if r.signature != *b"NPC_" && matches!(fo4_vm::track::primitive_of(&r), Ok(Some(_))) {
+                return Some("marked area");
+            }
+        }
+        let base = fo4_vm::bind::base_of(store, k, b).ok().flatten()?;
+        Some(match &store.signature(&base)? {
+            b"DOOR" => "door",
+            b"ACTI" | b"TACT" => "activator",
+            b"CONT" => "container",
+            b"FURN" => "furniture",
+            b"TERM" => "terminal",
+            _ => return None,
+        })
+    }
+
+    /// What an act is about in general words, for a line that names no
+    /// subject near (`entering a place`, `talking to someone`).
+    pub fn act_in_general(act: fo4_play::waits::Act) -> &'static str {
+        use fo4_play::waits::Act;
+        match act {
+            Act::Use => "using something",
+            Act::Enter => "entering a place",
+            Act::Leave => "leaving a place",
+            Act::Talk => "talking to someone",
+            Act::Read => "reading something",
+            Act::Take => "taking something",
+            Act::Defeat => "a fight",
+        }
+    }
 
     /// The waits' line (`--play-objective-waits`,
-    /// `play_objective_waits_setters_v1`): `objective: here - ` and the
-    /// first acts (at most two, distinct) the next stages' setters name
-    /// whose subject stands within [`HERE_REACH`] of the walker, nearest
-    /// first, then those whose place in this space is not known (a subject
-    /// farther away is left out), each `<verb> <name>` with the distance
-    /// and side when the subject stands more than [`CUE_STRAIGHT`] units
-    /// away. A subject with no name is said by its kind: `the marked place`
-    /// for enter and leave, `something` to use or take, `someone` to talk
-    /// to, `something to read`, and for a fight `defeat - nothing to fight
-    /// here in this build` (never a bare `it`). ` (not run in this build)`
-    /// when no act named is one the play mode gives the run; `objective:
-    /// here - the records name no act for what comes next` when there is
-    /// none, and `objective: here - nothing it names within N units` when
-    /// none stands near.
+    /// `play_objective_waits_setters_v1`): `objective: here - ` and one
+    /// act, the first the next stages' setters name (in the order the
+    /// stages wait for them) whose subject stands within [`HERE_REACH`] of
+    /// the walker or has no known place in this space (a subject farther
+    /// away is passed over), `<verb> <name>` with the distance and side
+    /// when the subject stands more than [`CUE_STRAIGHT`] units away. A
+    /// subject with no name is said by its kind read at run time with its
+    /// state (`enter the marked area`, `use the door (shut)`), else
+    /// `the marked place` for enter and leave, `something` to use or take,
+    /// `someone` to talk to, `something to read`, and for a fight `defeat -
+    /// nothing to fight here in this build` (never a bare `it`). ` (not
+    /// run in this build)` when the act is not one the play mode gives the
+    /// run; `objective: here - the records name no act for what comes next`
+    /// when there is none, and when none stands near what the next stages
+    /// wait for in general words and that it is not here (`objective: here
+    /// - next: entering a place, not here (none within 512 units)`).
     pub fn here_line(feet: [f64; 3], heading: Option<f64>, acts: &[HereAct]) -> String {
         use fo4_play::waits::Act;
         if acts.is_empty() {
             return "objective: here - the records name no act for what comes next".into();
         }
-        let mut order: Vec<(f64, usize)> = acts
-            .iter()
-            .enumerate()
-            .filter_map(|(i, (_, _, at))| match at {
-                Some(p) => {
-                    let d = (p[0] - feet[0]).hypot(p[1] - feet[1]);
-                    (d <= HERE_REACH).then_some((d, i))
-                }
-                None => Some((f64::INFINITY, i)),
-            })
-            .collect();
-        order.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
-        let mut words: Vec<String> = Vec::new();
-        let mut played = false;
-        let mut said_unplayed = true;
-        for (d, i) in order {
-            let (act, name, at) = &acts[i];
-            let mut w = match (name, act) {
-                (Some(n), _) => format!("{} {n}", act.verb()),
-                (None, Act::Enter | Act::Leave) => format!("{} the marked place", act.verb()),
-                (None, Act::Defeat) => "defeat - nothing to fight here in this build".into(),
-                (None, Act::Talk) => "talk to someone".into(),
-                (None, Act::Read) => "read something".into(),
-                (None, Act::Use | Act::Take) => format!("{} something", act.verb()),
-            };
-            if let Some(p) = at {
-                if d > CUE_STRAIGHT && !(name.is_none() && *act == Act::Defeat) {
-                    w += &format!(" {d:.0} units {}", cue_side(feet, heading, *p));
+        let near = |at: &Option<[f64; 3]>| match at {
+            Some(p) => {
+                let d = (p[0] - feet[0]).hypot(p[1] - feet[1]);
+                (d <= HERE_REACH).then_some(d)
+            }
+            None => Some(f64::INFINITY),
+        };
+        let Some((d, (act, name, at, kind))) = acts.iter().find_map(|a| near(&a.2).map(|d| (d, a)))
+        else {
+            let mut general: Vec<&str> = Vec::new();
+            for (act, ..) in acts {
+                let g = act_in_general(*act);
+                if !general.contains(&g) {
+                    general.push(g);
                 }
             }
-            if !words.contains(&w) {
-                said_unplayed &= act.played() || w.ends_with("in this build");
-                words.push(w);
-                played |= act.played();
-            }
-            if words.len() == 2 {
-                break;
+            general.truncate(2);
+            return format!(
+                "objective: here - next: {}, not here (none within {HERE_REACH:.0} units)",
+                general.join(" or ")
+            );
+        };
+        let mut w = match (name, kind, act) {
+            (Some(n), _, _) => format!("{} {n}", act.verb()),
+            (None, _, Act::Defeat) => "defeat - nothing to fight here in this build".into(),
+            (None, Some(k), _) => format!("{} the {k}", act.verb()),
+            (None, None, Act::Enter | Act::Leave) => format!("{} the marked place", act.verb()),
+            (None, None, Act::Talk) => "talk to someone".into(),
+            (None, None, Act::Read) => "read something".into(),
+            (None, None, Act::Use | Act::Take) => format!("{} something", act.verb()),
+        };
+        if let Some(p) = at {
+            if d > CUE_STRAIGHT && !(name.is_none() && *act == Act::Defeat) {
+                w += &format!(" {d:.0} units {}", cue_side(feet, heading, *p));
             }
         }
-        if words.is_empty() {
-            return format!("objective: here - nothing it names within {HERE_REACH:.0} units");
-        }
+        let unplayed = !act.played() && !w.ends_with("in this build");
         format!(
-            "objective: here - {}{}",
-            words.join("; "),
-            if played || said_unplayed {
-                ""
-            } else {
+            "objective: here - {w}{}",
+            if unplayed {
                 " (not run in this build)"
+            } else {
+                ""
             }
         )
     }
@@ -1797,13 +1841,64 @@ mod enabled {
             return line;
         };
         let words = match (&c.refused, c.whole) {
-            (Some(_), _) => format!("held {:.0} units ahead", c.checked),
+            (Some((at, _, _)), _) => match way.and_then(|w| w.as_ref().ok()) {
+                Some(w) => match pass_side(&w.points, *at, c.wall) {
+                    Some(side) => format!("held {:.0} units ahead, pass it {side}", c.checked),
+                    None => format!("held {:.0} units ahead", c.checked),
+                },
+                None => format!("held {:.0} units ahead", c.checked),
+            },
             (None, true) => "checked".to_string(),
             (None, false) => format!("checked {:.0} units ahead", c.checked),
         };
         match line.strip_suffix(')') {
             Some(head) if head.contains("(way ") => format!("{head}, {words})"),
             _ => line,
+        }
+    }
+
+    /// The side to pass the solid that held the way's check at `at`
+    /// (`on the left`, `on the right`): the solid stands against the
+    /// normal `wall` of the contact that held it, so it is passed on the
+    /// other side of the way's direction there; `None` without a contact
+    /// or when the solid lies along the way.
+    pub fn pass_side(
+        points: &[[f64; 3]],
+        at: [f64; 3],
+        wall: Option<[f64; 3]>,
+    ) -> Option<&'static str> {
+        let n = wall?;
+        let h = n[0].hypot(n[1]);
+        if h < 0.05 || points.len() < 2 {
+            return None;
+        }
+        let solid = [-n[0] / h, -n[1] / h];
+        // The way's leg nearest the place it was held.
+        let mut best = (f64::INFINITY, [0.0, 0.0]);
+        for w in points.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let len2 = d[0] * d[0] + d[1] * d[1];
+            if len2 <= 1e-9 {
+                continue;
+            }
+            let u = (((at[0] - a[0]) * d[0] + (at[1] - a[1]) * d[1]) / len2).clamp(0.0, 1.0);
+            let q = [a[0] + d[0] * u, a[1] + d[1] * u];
+            let dist = (at[0] - q[0]).hypot(at[1] - q[1]);
+            if dist < best.0 {
+                best = (dist, d);
+            }
+        }
+        let d = best.1;
+        let len = d[0].hypot(d[1]);
+        if !best.0.is_finite() || len <= 1e-9 {
+            return None;
+        }
+        let cross = (d[0] * solid[1] - d[1] * solid[0]) / len;
+        match cross {
+            c if c > 0.2 => Some("on the right"),
+            c if c < -0.2 => Some("on the left"),
+            _ => None,
         }
     }
 
@@ -3491,7 +3586,29 @@ mod enabled {
                                                 })
                                                 .map(|(_, p)| p),
                                         };
-                                        acts.push((want.act, name, place));
+                                        // No name: the kind from the records,
+                                        // a door with whether its box stands.
+                                        let kind = match (&name, &k) {
+                                            (None, Some(k)) => {
+                                                subject_kind(store, k, &b).map(|kind| {
+                                                    let state = (kind == "door")
+                                                        .then(|| {
+                                                            self.walker
+                                                                .held_door_states()
+                                                                .get(&fo4_scene::timeline::norm(k))
+                                                                .copied()
+                                                        })
+                                                        .flatten();
+                                                    match state {
+                                                        Some(true) => format!("{kind} (shut)"),
+                                                        Some(false) => format!("{kind} (open)"),
+                                                        None => kind.to_string(),
+                                                    }
+                                                })
+                                            }
+                                            _ => None,
+                                        };
+                                        acts.push((want.act, name, place, kind));
                                     }
                                     Some(here_line(feet, heading, &acts))
                                 }
@@ -4675,20 +4792,30 @@ mod enabled {
         fn at_the_target_the_line_names_what_comes_next() {
             use fo4_play::waits::Act;
             // Heading +X: a trigger 300 units to the left, then a thing to
-            // use with no place in this space.
+            // use with no place in this space: one act, the first.
             let acts: Vec<HereAct> = vec![
-                (Act::Enter, None, Some([0.0, 300.0, 0.0])),
-                (Act::Use, Some("Terminal".into()), None),
-                (Act::Talk, Some("Mr. Someone".into()), None),
+                (Act::Enter, None, Some([0.0, 300.0, 0.0]), None),
+                (Act::Use, Some("Terminal".into()), None, None),
+                (Act::Talk, Some("Mr. Someone".into()), None, None),
             ];
             assert_eq!(
                 here_line([0.0; 3], Some(0.0), &acts),
-                "objective: here - enter the marked place 300 units to the left; use Terminal"
+                "objective: here - enter the marked place 300 units to the left"
             );
             // Only acts the play mode does not give the run: said so.
             let fights: Vec<HereAct> = vec![
-                (Act::Defeat, Some("Creature".into()), Some([5.0, 0.0, 0.0])),
-                (Act::Defeat, Some("Creature".into()), Some([5.0, 0.0, 0.0])),
+                (
+                    Act::Defeat,
+                    Some("Creature".into()),
+                    Some([5.0, 0.0, 0.0]),
+                    None,
+                ),
+                (
+                    Act::Defeat,
+                    Some("Creature".into()),
+                    Some([5.0, 0.0, 0.0]),
+                    None,
+                ),
             ];
             assert_eq!(
                 here_line([0.0; 3], Some(0.0), &fights),
@@ -4702,32 +4829,72 @@ mod enabled {
 
         /// The 35th session's first `here` named places thousands of units
         /// away, and the house's fight said `defeat it`: only what stands
-        /// within reach, nearest first, two at most, and a subject with no
-        /// name said by its kind.
+        /// within reach, and a subject with no name said by its kind. The
+        /// 36th's home marker listed two acts: one now, the first the
+        /// stages wait for.
         #[test]
         fn at_the_target_only_what_is_near_is_named_and_never_a_bare_it() {
             use fo4_play::waits::Act;
             let far_then_near: Vec<HereAct> = vec![
-                (Act::Enter, None, Some([0.0, 3215.0, 0.0])),
-                (Act::Talk, Some("Officer".into()), Some([400.0, 0.0, 0.0])),
-                (Act::Use, None, Some([0.0, -100.0, 0.0])),
-                (Act::Enter, None, Some([200.0, 0.0, 0.0])),
+                (Act::Enter, None, Some([0.0, 3215.0, 0.0]), None),
+                (
+                    Act::Talk,
+                    Some("Officer".into()),
+                    Some([400.0, 0.0, 0.0]),
+                    None,
+                ),
+                (Act::Use, None, Some([0.0, -100.0, 0.0]), None),
             ];
             assert_eq!(
                 here_line([0.0; 3], Some(0.0), &far_then_near),
-                "objective: here - use something 100 units to the right; enter the marked place 200 units ahead"
+                "objective: here - talk to Officer 400 units ahead"
             );
-            let fight: Vec<HereAct> = vec![(Act::Defeat, None, None)];
+            let fight: Vec<HereAct> = vec![(Act::Defeat, None, None, None)];
             let line = here_line([0.0; 3], Some(0.0), &fight);
             assert_eq!(
                 line,
                 "objective: here - defeat - nothing to fight here in this build"
             );
             assert!(!line.contains(" it"));
-            let only_far: Vec<HereAct> = vec![(Act::Enter, None, Some([0.0, 3215.0, 0.0]))];
+        }
+
+        /// The 36th's `nothing it names within 512 units` left the act
+        /// unclear, and `enter the marked place` did not say which place:
+        /// what the stages wait for in general words when none of it is
+        /// near, and the subject's kind and state when known.
+        #[test]
+        fn the_waits_line_says_what_it_waits_for_and_the_kind_of_place() {
+            use fo4_play::waits::Act;
+            let only_far: Vec<HereAct> = vec![
+                (Act::Enter, None, Some([0.0, 3215.0, 0.0]), None),
+                (Act::Talk, None, Some([0.0, -4000.0, 0.0]), None),
+                (Act::Enter, None, Some([900.0, 0.0, 0.0]), None),
+            ];
+            let line = here_line([0.0; 3], Some(0.0), &only_far);
             assert_eq!(
-                here_line([0.0; 3], Some(0.0), &only_far),
-                "objective: here - nothing it names within 512 units"
+                line,
+                "objective: here - next: entering a place or talking to someone, not here (none within 512 units)"
+            );
+            assert!(!line.contains("nothing it names"));
+            let door: Vec<HereAct> = vec![(
+                Act::Enter,
+                None,
+                Some([300.0, 0.0, 0.0]),
+                Some("door (shut)".into()),
+            )];
+            assert_eq!(
+                here_line([0.0; 3], Some(0.0), &door),
+                "objective: here - enter the door (shut) 300 units ahead"
+            );
+            let area: Vec<HereAct> = vec![(
+                Act::Enter,
+                None,
+                Some([10.0, 0.0, 0.0]),
+                Some("marked area".into()),
+            )];
+            assert_eq!(
+                here_line([0.0; 3], Some(0.0), &area),
+                "objective: here - enter the marked area"
             );
         }
 
@@ -4805,6 +4972,7 @@ mod enabled {
                 checked: 650.0,
                 whole: false,
                 refused: None,
+                wall: None,
             };
             assert_eq!(
                 line(part.clone()),
@@ -4821,6 +4989,21 @@ mod enabled {
                 ..part
             })
             .ends_with("(way 1800, held 300 units ahead)"));
+            // The 36th's `held` said not what to do: the side to pass. The
+            // way goes +Y there; a solid at -X (its contact's normal +X)
+            // stands at the way's left, passed on the right.
+            let held = |n: [f64; 3]| {
+                line(WayCheck {
+                    refused: Some(([0.0, 300.0, 0.0], None, None)),
+                    checked: 300.0,
+                    wall: Some(n),
+                    ..part.clone()
+                })
+            };
+            assert!(held([1.0, 0.0, 0.0])
+                .ends_with("(way 1800, held 300 units ahead, pass it on the right)"));
+            assert!(held([-1.0, 0.2, 0.0]).ends_with("held 300 units ahead, pass it on the left)"));
+            assert!(held([0.0, -1.0, 0.0]).ends_with("(way 1800, held 300 units ahead)"));
             // No way: no check said.
             let none: Result<Way, String> = Err("no stored way joins them".into());
             assert_eq!(
