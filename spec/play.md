@@ -2669,8 +2669,8 @@ across neighbour words and kind-0 edge links (`fo4_nav::NavGraph`, `nav_path_sea
 put on the nearest triangle (400 and 200 units, 800 and 400 for the point); each corner is moved 64 units off the edge it turns round (at most half that edge): the funnel's corners lie on the meshes' border, where a solid can reach past it. The line keeps the straight distance and
 names the way's first corner not yet reached and the way left: `objective: 26070 units - next turn 840 units to the
 right (way 31200)`; at the last leg `objective: 390 units ahead (way 390)`; with no way found `(no stored way:
-straight line)`. The search runs on a thread of its own with its own records (`fo4_play::route::Router`, the
-build-ahead pattern), asked again after 256 units of walking or when the aimed point moves; the frame and the run
+straight line)`. The search runs on a thread of its own over the run's records (`fo4_play::route::Router`, the
+build-ahead pattern; one store for every thread since the thirty-sixth-session step), asked again after 256 units of walking or when the aimed point moves; the frame and the run
 never wait for it. The window log says each change of answer (`play: objective route at ...`).
 
 **At the target.** At the house street the person stood within 29 units of the search objective's target and the
@@ -2745,6 +2745,59 @@ are down (`play_static_leaf_two_pose_v1`), while its own collision stood as stor
 `play_static_leaf_collision_follows_drawing_v1` (`--play-static-leaf-collision`, in the preset) the walking world
 lists such statics with their placed bounds (`world::Built::leaves`) and the live world takes a leaf's collision out
 while the boxes meeting it are all down, back when one stands (`Live::with_leaves`): one state for both.
+
+### The window's memory, the run's stands, room at the corners and the line's words (the thirty-sixth-session step)
+
+**One store for every thread.** The run, the walker's build-ahead thread, the way's search and the window's play data
+thread each opened their own records and archive index (about 0.86 GB each with the index, 0.41 GB the search's
+store alone). They now take one per manifest from `fo4_plugin::shared` (an `Arc`, read-only; the registry keeps only a
+weak handle, so the store and the index are dropped with their last holder and opened again at the next ask). The
+counts of `fo4_core::Budget` are atomic and `ReadAt` sources `Send + Sync`, so that a store and an index cross threads
+without `unsafe`. The first walking world's build and the run share the opened data in `play_run` and the window.
+Viewer and play policy: the run and its outputs are unchanged.
+
+**What is no longer near.** `fo4_scene::Assets::age_kept` starts a round of use of the files and the parsed models
+the assets keep and lets go of those the latest rounds did not read, whatever room their caps still have. Each cell
+load of the play window is one round, and what the two latest loads read stays (`load::KEPT_LOADS`;
+`FO4_VIEW_KEPT_LOADS` for measurement); the walker's kept graph on the build-ahead thread keeps the models of its six
+latest builds (`world::KEPT_GRAPH_BUILDS`). A file or model let go is read again from its archive; what a read gives
+is unchanged. The window log says what left at each load and what the kept asset graph holds. With the age the caps are lower:
+640 MiB of kept files (`load::KEPT_FILES_MAX`, 1 GiB before) and 192 MiB of kept models (`load::KEPT_MODELS_MAX`, 256
+MiB before).
+
+**The run's own stands.** A slice of the run's thread that takes more than 0.25 s of wall time is said on the error
+stream with where its time went (`play: slow slice at ...`: the walker's phases, waits for arriving commands left
+out; the run's scripts and scenes; the window's own status work; measurement only). In the window the status work
+read the run's timeline every few seconds while it grew (`fo4_vm::timeline::Recorder::finish`), each time reading
+every topic's lines, the string tables, each line's text, each worldspace's cells and each record's editor id again:
+the recorder now keeps those reads (they depend only on the records), the same timeline. The objective aid's check
+of a new way walked its whole 6000 units in one slice (0.42 s at the prewar street): it walks 1500 units a slice now
+(`Walker::check_way_start`, `check_way_more`, `play::ROUTE_CHECK_STEP`), the line saying `checked N units ahead` as it
+goes; walked to the same length it is the same check.
+
+**Room at the corners.** Before a way is checked and shown, `Walker::settle_way` moves each corner a walker standing
+there would have a steep solid within two radii of (a walker's width) off along the solids' push, in steps of 8 up
+to 96 units, to the first clear place, and cuts the stretch after which a way comes back within 96 units of a place
+it passed (`walker::cut_loops`). The search weighs a triangle with an open edge 1.25 times (`route::BORDER_WEIGHT`), so
+of two ways of about one length the one away from the meshes' border is taken. The check lets the walker's copy
+slide one radius off a leg (`walker::CHECK_SLIDE_RADII`, four before): a turn passed only by sliding along a wall is
+not shown. `route_walk` says how many units of the shown ways run with a solid within one radius of the walker
+(`Walker::crowded_units`), and with `FO4_ROUTE_WALK_UNSETTLED=1` walks the ways as before for a comparison. Viewer
+aid, no rule; the run is unchanged.
+
+**The line's words.** A held way says the side to pass the solid that held its check (`held 300 units ahead, pass it
+on the right`: the solid stands against the normal of the contact that held the copy, `WayCheck::wall`, passed on the
+other side of the way's direction there). The status line wraps to a second line (`hud::STATUS_LINES`) instead of
+being cut at the window's width, its top edge where one line's is. The waits' line gives one act, the first the next
+stages wait for among those near or with no place in this space; a subject with no name is said by its kind read
+from the records at run time (`play::subject_kind`: a reference that stores a primitive is a `marked area`, else its
+base's record type: `door`, `activator`, `container`, `furniture`, `terminal`), a door with whether its box stands
+(`shut`, `open`); when none of it is near, what the stages wait for in general words and that it is not here
+(`objective: here - next: entering a place, not here (none within 512 units)`).
+
+**The hold's side.** The held cue's side is judged against the view's heading when the hold began
+(`hud::hold_view`), kept while that hold lasts, not against the view of each frame: a person who turned to look at
+the rail that holds them, or strafed on along it, no longer sees it move to `ahead` or `behind`.
 
 ## What the play mode does not do yet
 

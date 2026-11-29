@@ -3,7 +3,7 @@
 This page is the hand-over point. Everything on `main` builds and passes its tests; anyone (a person or an
 agent) can continue from here. Read `AGENTS.md` first: it holds the rules of evidence and the clean-room rules.
 
-State on 2026-11-26 (vault, cast, light, home, character graph, fight, live window, museum, live world, run library, seen, past-the-museum, faces, third-fight, poses, town-chain, layers, wire, rotate, exit, window, looks, moving, drawn, hands, person, way-out, gate, deck, early, board, gate-box, gate-frame, door-shut, draw-gate, corridor-fall, ninth-session, fourteenth-session, fifteenth-session, sixteenth-session, seventeenth-session and thirty-fifth-session steps). Nothing below has been checked against the running game: every behaviour is a pending
+State on 2026-11-29 (vault, cast, light, home, character graph, fight, live window, museum, live world, run library, seen, past-the-museum, faces, third-fight, poses, town-chain, layers, wire, rotate, exit, window, looks, moving, drawn, hands, person, way-out, gate, deck, early, board, gate-box, gate-frame, door-shut, draw-gate, corridor-fall, ninth-session, fourteenth-session, fifteenth-session, sixteenth-session, seventeenth-session, thirty-fifth-session and thirty-sixth-session steps). Nothing below has been checked against the running game: every behaviour is a pending
 rule in `spec/hypotheses.tsv`, off by default.
 
 ## Script VM and quests (`crates/fo4-vm`)
@@ -477,6 +477,21 @@ carrying the walker or set moving after its activation. `fo4_core::Budget::refus
 own refusals (collision build, persistent join: a reference's data limit is that reference's failure). Next: why the
 vault table is not seen; the containers' fields (drawing and collision together); a memo of parsed collision models
 for the dream's hold; the player's pod drawn open.
+
+Thirty-eighth-round fixes (the thirty-sixth sessions; `spec/play.md`, the thirty-sixth-session step): the run, the
+walker's build-ahead thread, the way's search and the window's play data thread share one store and archive index
+(`fo4_plugin::shared`; `Budget` counts atomic, sources `Send + Sync`); the kept files and models of squares left
+behind leave by age (`Assets::age_kept`, `load::KEPT_LOADS`, `world::KEPT_GRAPH_BUILDS`); the timeline the window
+reads on the run's thread keeps its record reads (`Recorder::finish`); a slow slice of the run's thread says where its
+time went (error stream); the shown way keeps its corners a walker's width clear of solids, weighs the meshes' border,
+cuts loops and is checked with a slide of one radius (`Walker::settle_way`); a held way says the side to pass; the
+status line wraps to two lines; the waits' line names one act, the subject's kind and a door's state, or what it
+waits for in general words; a hold's side is said from the view it began with. Next: the run's crossings at changes
+of space (the walker's world swap, 1.5 to 5 s, while the window holds for the other space anyway), the timeline's
+read on the run's thread if it still stands the clock, the load's transient peak (two scenes drawn while one loads),
+and round 34's leftovers (the channel's way out on foot, the parked car, the cone and the camera, the control-stairs
+snag, the cafeteria jamb, sofa and crib slide, the containers, the pod drawn open, the nursery's reach, the opposite
+pod).
 
 Thirty-seventh-round fixes (the thirty-fifth sessions; `spec/play.md`, the thirty-fifth-session step): a load,
 upload or spawn of a cell in the space the window draws no longer stands the play clock (`gpu::drawing_holds`; viewer
