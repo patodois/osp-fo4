@@ -953,8 +953,13 @@ mod enabled {
             if !f.there {
                 f.there = true;
                 println!(
-                    "play: --play-from {:.3}: the window stands ready there; the clock waits for the person's first key",
-                    f.at
+                    "play: --play-from {:.3}: the window stands ready there{}",
+                    f.at,
+                    if s.keys {
+                        "; the clock waits for the person's first key"
+                    } else {
+                        ""
+                    }
                 );
             }
             let since = *f.ready_since.get_or_insert_with(std::time::Instant::now);

@@ -283,33 +283,53 @@ pub fn platform_part(
     }
 }
 
-/// How far above the walker's feet (game units) the stored top of the part
-/// carrying it may lie for the eye to be put above it ([`eye_over_parts`]).
+/// How far above the walker's feet (game units) the top of a part may lie
+/// for the eye to be put over it ([`eye_over_parts`]): a part carrying the
+/// walker up to [`EYE_OVER_PART_MOST`], any part whose box holds the feet
+/// on the ground up to [`EYE_OVER_LAGGING`] (a floor drawn where the
+/// run's last slice left it while the walker went on down; a roof stands
+/// higher).
 #[cfg(feature = "script-event")]
 pub const EYE_OVER_PART_MOST: f64 = 512.0;
+#[cfg(feature = "script-event")]
+pub const EYE_OVER_LAGGING: f64 = 200.0;
 
-/// The eye's height while the drawn shapes of the space the walker stands
-/// in have not yet followed their platforms' parts (viewer policy since the
-/// forty-first round: at the lower end of the first lift ride the new
-/// cell's disk was drawn at its stored place above the eye for a frame, its
-/// underside seen): `eye_z`, raised to `eye_h` above the stored top of a
-/// part (in the walker's space) that carries the walker and whose stored
-/// box holds the feet on the ground, when that top lies at most
-/// [`EYE_OVER_PART_MOST`] above the feet.
+/// The eye's height over the platforms' parts as they are drawn (viewer
+/// policy since the forty-first round: at the lower end of the first lift
+/// ride, just after the change of space, the disk was drawn where the
+/// run's last published slice put it, above the walker going on down, and
+/// for a frame the eye looked at its underside): `eye_z`, raised to
+/// `eye_h` above the top of a part as drawn whose box holds the feet on the
+/// ground, when that top lies above the feet by at most
+/// [`EYE_OVER_PART_MOST`] for a part carrying the walker or
+/// [`EYE_OVER_LAGGING`] for another. `unfollowed`: the drawn shapes have
+/// not yet followed their parts, so they stand at their stored boxes.
 #[cfg(feature = "script-event")]
 pub fn eye_over_parts<'a>(
     eye_z: f64,
     eye_h: f64,
     feet: [f64; 3],
+    unfollowed: bool,
     parts: impl IntoIterator<Item = &'a fo4_play::elevator::PartMotion>,
 ) -> f64 {
     let mut z = eye_z;
     for part in parts {
-        let Some((lo, hi)) = part.stored.filter(|_| part.carries) else {
+        let drawn = if unfollowed {
+            part.stored
+        } else {
+            part.box_now()
+        };
+        let Some((lo, hi)) = drawn else {
             continue;
         };
         let inside = (lo[0]..=hi[0]).contains(&feet[0]) && (lo[1]..=hi[1]).contains(&feet[1]);
-        if inside && hi[2] - feet[2] <= EYE_OVER_PART_MOST {
+        let most = if part.carries {
+            EYE_OVER_PART_MOST
+        } else {
+            EYE_OVER_LAGGING
+        };
+        let above = hi[2] - feet[2];
+        if inside && above > 0.0 && above <= most {
             z = z.max(hi[2] + eye_h);
         }
     }
@@ -1919,30 +1939,57 @@ mod tests {
     #[cfg(feature = "script-event")]
     fn the_eye_stays_over_a_carrying_part_drawn_at_its_stored_place() {
         use fo4_play::elevator::{Members, PartMotion};
-        let part = |carries: bool| PartMotion {
+        let part = |carries: bool, top: f64| PartMotion {
             members: Members::Deepest(0),
             motion: fo4_walk::Motion::IDENTITY,
-            stored: Some(([-100.0, -100.0, 1490.0], [100.0, 100.0, 1508.0])),
+            stored: Some(([-100.0, -100.0, top - 18.0], [100.0, 100.0, top])),
             carries,
         };
         let feet = [0.0, 0.0, 1284.0];
-        // The 39th B's lower end: feet at 1284, the eye at 1411 under the
-        // disk drawn at its stored top 1508: put over it.
-        let z = eye_over_parts(1411.0, 127.0, feet, &[part(true)]);
-        assert_eq!(z, 1508.0 + 127.0);
-        // Not a part that does not carry the walker, nor one beside it.
-        assert_eq!(eye_over_parts(1411.0, 127.0, feet, &[part(false)]), 1411.0);
+        // The 39th B's lower end: feet at 1284, the eye at 1404 under the
+        // disk drawn at 1449: put over it.
+        let z = eye_over_parts(1404.0, 120.0, feet, false, &[part(true, 1449.0)]);
+        assert_eq!(z, 1449.0 + 120.0);
+        // A part not said to carry the walker but drawn just over the
+        // feet: the same; one 300 units up (a roof): not.
         assert_eq!(
-            eye_over_parts(1411.0, 127.0, [500.0, 0.0, 1284.0], &[part(true)]),
-            1411.0
+            eye_over_parts(1404.0, 120.0, feet, false, &[part(false, 1449.0)]),
+            1569.0
         );
-        // Not a top far above (another floor of the shaft).
         assert_eq!(
-            eye_over_parts(1411.0, 127.0, [0.0, 0.0, 500.0], &[part(true)]),
-            1411.0
+            eye_over_parts(1404.0, 120.0, feet, false, &[part(false, 1584.0)]),
+            1404.0
         );
-        // Never lowered.
-        assert_eq!(eye_over_parts(1700.0, 127.0, feet, &[part(true)]), 1700.0);
+        // Unfollowed: its stored box.
+        assert_eq!(
+            eye_over_parts(1404.0, 120.0, feet, true, &[part(true, 1508.0)]),
+            1628.0
+        );
+        // Not one beside the feet, nor a top far above, nor one below.
+        assert_eq!(
+            eye_over_parts(
+                1404.0,
+                120.0,
+                [500.0, 0.0, 1284.0],
+                false,
+                &[part(true, 1449.0)]
+            ),
+            1404.0
+        );
+        assert_eq!(
+            eye_over_parts(
+                1404.0,
+                120.0,
+                [0.0, 0.0, 500.0],
+                false,
+                &[part(true, 1449.0)]
+            ),
+            620.0_f64.max(1404.0)
+        );
+        assert_eq!(
+            eye_over_parts(1404.0, 120.0, feet, false, &[part(true, 1280.0)]),
+            1404.0
+        );
     }
 
     #[test]

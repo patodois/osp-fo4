@@ -4441,27 +4441,26 @@ fn play_scripted(
         // takes the look a frame or so later).
         let look = person.as_ref().map(|x| (x.person.heading, x.person.pitch));
         let eye_h = fo4_walk::Params::PROVISIONAL.eye_height;
-        // Until the new scene's platform shapes follow their parts they
-        // stand at their stored places: the eye kept over the carrying
-        // part's stored top (the lower end of the first lift ride).
-        let eye_z = if drawn.followed_space.is_some() && drawn.followed_space == seen.space {
-            feet[2] + eye_h
-        } else {
-            let here = |k: &fo4_plugin::FormKey| {
-                seen.space.as_ref().is_some_and(|s| {
-                    s.object_id == k.object_id && s.plugin.eq_ignore_ascii_case(&k.plugin)
-                })
-            };
-            crate::scene::eye_over_parts(
-                feet[2] + eye_h,
-                eye_h,
-                feet,
-                seen.platforms
-                    .iter()
-                    .filter(|pl| here(&pl.space))
-                    .flat_map(|pl| pl.parts.iter()),
-            )
+        // The eye over the platforms' parts as drawn: until the new
+        // scene's shapes follow their parts they stand at their stored
+        // places, and a part drawn where the run's last slice put it may
+        // lag the walker going down (the lower end of the first lift ride).
+        let here = |k: &fo4_plugin::FormKey| {
+            seen.space.as_ref().is_some_and(|s| {
+                s.object_id == k.object_id && s.plugin.eq_ignore_ascii_case(&k.plugin)
+            })
         };
+        let unfollowed = drawn.followed_space.is_none() || drawn.followed_space != seen.space;
+        let eye_z = crate::scene::eye_over_parts(
+            feet[2] + eye_h,
+            eye_h,
+            feet,
+            unfollowed,
+            seen.platforms
+                .iter()
+                .filter(|pl| here(&pl.space))
+                .flat_map(|pl| pl.parts.iter()),
+        );
         let state = FlyState {
             eye: [feet[0], feet[1], eye_z],
             yaw: match look {
