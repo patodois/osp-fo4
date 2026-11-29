@@ -183,6 +183,9 @@ struct ModelMemo {
     stamp: u64,
     hits: u64,
     parsed: u64,
+    /// The present round of [`Assets::age_kept`]; each entry keeps the
+    /// round of its last use.
+    round: u64,
 }
 struct ModelEntry {
     bytes: std::sync::Arc<Vec<u8>>,
@@ -190,6 +193,7 @@ struct ModelEntry {
     charge: u64,
     size: u64,
     stamp: u64,
+    round: u64,
 }
 
 /// What [`Assets::keep_models`] holds: models, their counted size (file
@@ -214,8 +218,10 @@ impl ModelMemo {
     )> {
         self.stamp += 1;
         let stamp = self.stamp;
+        let round = self.round;
         let e = self.map.get_mut(&id)?;
         e.stamp = stamp;
+        e.round = round;
         let out = (e.bytes.clone(), e.body.clone(), e.charge);
         self.order.push_back((id, stamp));
         if self.order.len() > 2 * self.map.len() + 64 {
@@ -254,9 +260,30 @@ impl ModelMemo {
                 charge,
                 size,
                 stamp,
+                round: self.round,
             },
         );
         self.order.push_back((id, stamp));
+    }
+    /// A new round; the models last used before the `keep` latest rounds
+    /// leave. Returns how many left and their size.
+    fn age(&mut self, keep: u64) -> (usize, u64) {
+        self.round += 1;
+        let cut = self.round.saturating_sub(keep);
+        let (mut n, mut size) = (0, 0);
+        self.map.retain(|_, e| {
+            let stays = e.round >= cut;
+            if !stays {
+                n += 1;
+                size += e.size;
+            }
+            stays
+        });
+        self.used -= size;
+        let map = &self.map;
+        self.order
+            .retain(|(i, s)| map.get(i).is_some_and(|e| e.stamp == *s));
+        (n, size)
     }
     fn evict_one(&mut self) -> bool {
         while let Some((old, s)) = self.order.pop_front() {
@@ -279,6 +306,10 @@ struct FileCache {
     used: u64,
     /// The bytes by asset and the stamp of their last use.
     map: HashMap<usize, (std::sync::Arc<Vec<u8>>, u64)>,
+    /// The round of [`Assets::age_kept`] each kept file was last used in,
+    /// and the present round.
+    rounds: HashMap<usize, u64>,
+    round: u64,
     /// (asset, stamp) by use, oldest first; an entry whose stamp is no
     /// longer its asset's is stale and skipped.
     order: std::collections::VecDeque<(usize, u64)>,
@@ -319,8 +350,31 @@ impl FileCache {
         self.used += n;
         self.stamp += 1;
         self.map.insert(id, (bytes, self.stamp));
+        self.rounds.insert(id, self.round);
         self.order.push_back((id, self.stamp));
         true
+    }
+    /// A new round; the files last used before the `keep` latest rounds
+    /// leave. Returns how many left and their bytes.
+    fn age(&mut self, keep: u64) -> (usize, u64) {
+        self.round += 1;
+        let cut = self.round.saturating_sub(keep);
+        let rounds = &mut self.rounds;
+        let (mut n, mut bytes) = (0, 0);
+        self.map.retain(|id, (b, _)| {
+            let stays = rounds.get(id).is_some_and(|r| *r >= cut);
+            if !stays {
+                n += 1;
+                bytes += b.len() as u64;
+                rounds.remove(id);
+            }
+            stays
+        });
+        self.used -= bytes;
+        let map = &self.map;
+        self.order
+            .retain(|(i, s)| map.get(i).is_some_and(|(_, t)| t == s));
+        (n, bytes)
     }
     /// The kept bytes of `id`, its place refreshed (most recently used).
     fn get(&mut self, id: usize) -> Option<std::sync::Arc<Vec<u8>>> {
@@ -329,6 +383,7 @@ impl FileCache {
         let (bytes, s) = self.map.get_mut(&id)?;
         *s = stamp;
         let bytes = bytes.clone();
+        self.rounds.insert(id, self.round);
         self.order.push_back((id, stamp));
         // Stale entries are dropped once they outnumber the live ones.
         if self.order.len() > 2 * self.map.len() + 64 {
@@ -344,6 +399,7 @@ impl FileCache {
             if self.map.get(&old).is_some_and(|(_, t)| *t == s) {
                 if let Some((b, _)) = self.map.remove(&old) {
                     self.used -= b.len() as u64;
+                    self.rounds.remove(&old);
                 }
                 return true;
             }
@@ -391,6 +447,19 @@ impl<'a> Assets<'a> {
         if m.map.is_empty() {
             m.order.clear();
         }
+    }
+    /// Starts a new round of use of the kept files and models (a caller's
+    /// policy: one round per cell load of the play window) and lets go of
+    /// those last used before the `keep` latest rounds, whatever room their
+    /// caps still have: what the loads of the squares left behind read and
+    /// the nearer loads did not read again. What a read gives is unchanged
+    /// (a file or model let go is read again from its archive). Returns
+    /// the files and the models that left, each a count and bytes.
+    pub fn age_kept(&mut self, keep: u64) -> [(usize, u64); 2] {
+        [
+            self.files.get_mut().age(keep),
+            self.models.get_mut().age(keep),
+        ]
     }
     /// What [`Assets::keep_models`] holds now.
     pub fn kept_models(&self) -> KeptModels {
@@ -1753,6 +1822,62 @@ mod tests {
         assert!(m.map.contains_key(&1) && !m.map.contains_key(&3));
         assert!(m.used <= m.cap);
         assert!(m.get(3).is_none());
+    }
+
+    /// `Assets::age_kept`: a file or model not used in the latest rounds
+    /// leaves though its cap has room; one used in any of them stays.
+    #[test]
+    fn kept_files_and_models_not_used_in_the_latest_rounds_leave() {
+        let bytes = |n: usize| std::sync::Arc::new(vec![0u8; n]);
+        let mut f = FileCache {
+            cap: 1000,
+            ..FileCache::default()
+        };
+        f.insert(1, bytes(10));
+        f.insert(2, bytes(20));
+        // Round 1: file 1 read again, file 3 new.
+        assert_eq!(f.age(2), (0, 0));
+        assert!(f.get(1).is_some());
+        f.insert(3, bytes(30));
+        // Round 2: nothing used; files 1, 2 and 3 were used within two rounds.
+        assert_eq!(f.age(2), (0, 0));
+        // Round 3: file 2 (last used in round 0) leaves, 1 and 3 stay.
+        assert_eq!(f.age(2), (1, 20));
+        assert!(!f.map.contains_key(&2) && f.map.contains_key(&1) && f.map.contains_key(&3));
+        assert_eq!(f.used, 40);
+        // Round 4: both leave; nothing stale is left behind.
+        assert_eq!(f.age(2), (2, 40));
+        assert_eq!(
+            (f.map.len(), f.used, f.order.len(), f.rounds.len()),
+            (0, 0, 0, 0)
+        );
+
+        let body = || {
+            std::sync::Arc::new(fo4_nif::NifBody {
+                version: 0x14020007,
+                user_version: 12,
+                bs_version: 130,
+                exports: Vec::new(),
+                block_types: Vec::new(),
+                strings: Vec::new(),
+                max_string_length: 0,
+                groups: Vec::new(),
+                roots: Vec::new(),
+                blocks: Vec::new(),
+            })
+        };
+        let mut m = ModelMemo {
+            cap: 1000,
+            ..ModelMemo::default()
+        };
+        m.insert(1, bytes(10), body(), 5);
+        m.insert(2, bytes(10), body(), 5);
+        m.age(1);
+        assert!(m.get(2).is_some());
+        // Round 2 keeps only what round 1 used.
+        assert_eq!(m.age(1), (1, 15));
+        assert!(m.map.contains_key(&2) && !m.map.contains_key(&1));
+        assert_eq!(m.used, 15);
     }
     /// code-4a F01: a read refused for want of room is not kept as the
     /// file's blocker: the load that met it sees the node blocked, a later

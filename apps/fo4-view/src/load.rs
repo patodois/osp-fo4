@@ -695,6 +695,23 @@ pub fn kept_models_max() -> u64 {
         .map_or(KEPT_MODELS_MAX, |m| m << 20)
 }
 
+/// The cell loads a kept file or model stays for unused (viewer policy):
+/// the files and models the latest `KEPT_LOADS` cell loads of the play
+/// window did not read leave at the next load's start, whatever room the
+/// caps still have ([`fo4_scene::Assets::age_kept`]). A load reads the
+/// squares about the walker, so what leaves is what the squares left
+/// behind read; a file read again later is extracted again. Two since the
+/// thirty-eighth round.
+pub const KEPT_LOADS: u64 = 2;
+
+/// [`KEPT_LOADS`], or `FO4_VIEW_KEPT_LOADS` when set (measurement only).
+pub fn kept_loads() -> u64 {
+    std::env::var("FO4_VIEW_KEPT_LOADS")
+        .ok()
+        .and_then(|x| x.parse::<u64>().ok())
+        .map_or(KEPT_LOADS, |n| n.max(1))
+}
+
 /// Each loaded grid square of `--around`: its offset, its grid and the
 /// cell that claims it (`-` when none), the centre first.
 pub fn squares_line(a: &fo4_scene::grid::Around) -> String {
@@ -912,6 +929,20 @@ pub fn cell<'s>(
     let mut kept = kept;
     if let Some(slot) = kept.as_deref_mut() {
         take_kept(slot, &mut loader, &budget);
+        // One round of the kept files and models a cell load: what the
+        // loads before did not read again leaves (`KEPT_LOADS`).
+        let [files, models] = loader.assets.age_kept(kept_loads());
+        if files.0 + models.0 > 0 {
+            let mib = |n: u64| n as f64 / f64::from(1u32 << 20);
+            println!(
+                "kept for the loads: {} files ({:.1} MiB) and {} models ({:.1} MiB) left, unused in the {} latest loads",
+                files.0,
+                mib(files.1),
+                models.0,
+                mib(models.1),
+                kept_loads()
+            );
+        }
     }
     // The parses the load makes (`play: load parses`, measurement only).
     #[cfg(feature = "script-event")]
@@ -1726,6 +1757,11 @@ pub fn cell<'s>(
             kept_models_max() >> 20,
             k.hits,
             k.parsed
+        );
+        println!(
+            "asset graph kept for the next load: {:.1} MiB of credits (taken under {} MiB)",
+            loader.assets.memory_used() as f64 / f64::from(1u32 << 20),
+            KEPT_ASSETS_MAX >> 20
         );
         slot.assets = Some(std::mem::replace(
             &mut loader.assets,

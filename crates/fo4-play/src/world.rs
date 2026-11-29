@@ -692,6 +692,11 @@ pub const KEPT_GRAPH_MAX: u64 = 512 << 20;
 /// build; a play-mode policy.
 pub const KEPT_GRAPH_MODELS_MAX: u64 = 128 << 20;
 
+/// The builds a kept model stays for unused (`fo4_scene::Assets::age_kept`;
+/// a play-mode policy): a crossing asks up to three squares ahead, so six
+/// builds are about two crossings.
+pub const KEPT_GRAPH_BUILDS: u64 = 6;
+
 impl<'s> KeptGraph<'s> {
     /// The memory the kept graph holds now (0 when none is kept).
     pub fn memory_used(&self) -> u64 {
@@ -718,6 +723,9 @@ impl<'s> KeptGraph<'s> {
         }
         self.counts[usize::from(!given)] += 1;
         loader.assets.keep_models(KEPT_GRAPH_MODELS_MAX);
+        // The models the latest builds did not read leave (squares left
+        // behind), whatever room the cap still has.
+        loader.assets.age_kept(KEPT_GRAPH_BUILDS);
     }
 }
 
