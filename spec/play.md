@@ -2694,6 +2694,58 @@ from the data). The asked-again ending `- walk in there again` is said only by t
 volumes whose entering asked about a stage the run has set since; an activation (the crib, the vault's controls)
 never asks again in that sense, so the cue cannot appear there.
 
+### The picture through loads, the window's memory, a walkable way and the gate's leaf (the thirty-fifth-session step)
+
+**Loads in the space drawn.** The play clock stood while the window loaded, uploaded and spawned the drawing of each
+new grid square (`the window loads it (the run waits)`), and the walker's own walking world was rebuilt in place for
+5 to 10 s in town. Now (viewer policy; the run's outcome does not depend on it) a load, upload or spawn of a cell in
+the space the window draws leaves the play clock running: the cells drawn before stay in the picture while the
+walker walks on, and the new ones replace them when spawned (`gpu::drawing_holds`: the clock stands for the drawing
+only while the walker's space is not the space the window last drew the walker's cell in, at the start and after a
+door into another space, or while a cell of another space waits for its cast). A scene's meshes upload a batch a
+frame within the textures' 64 MiB budget (`gpu::upload_mesh_batch`). The frame log (`--frame-log`) gains the play
+clock and why the window stood it. The walker's walking worlds are built from an asset graph kept from one build to
+the next (`fo4_play::world::KeptGraph`, `build_kept`; at most 512 MiB): a square's build in town falls from 4.5-6.5 s to
+1.2-1.7 s, the same world (a digest of every part compared, `world_build_time`). With `--play-build-ahead` every
+square's world is built on the ahead thread (`Ahead::build_waiting` for one not asked), and the thread is asked for
+the squares beyond both near edges and the corner (`walker::ahead_squares`); the load doors' cells are found by
+comparison (`Store::placement_cell_of`) instead of building a key per placement. Replays are unchanged.
+
+**The window's memory.** The waits' rows (`fo4_play::waits::Rows`: a constant quest and stage with a stage or a
+person's act, all the waits' line reads of the stage-setter table) are built by the viewer run again as a process of
+its own (`fo4-view --play-waits-rows MANIFEST`, `play::waits_rows_main`): the table and the records and scripts that
+build it (about 1.1 GB at its peak) go with that process, the window keeps some 17,500 rows. The VMAD scan the table
+reads checks each plugin stable around the whole scan (`Store::raw_each`), not around each record.
+
+**A way a person can walk.** Before the line shows a way, a copy of the walker walks its legs in the walking world
+loaded (`Walker::check_way`, over `fo4_walk::controller::Character::walk_toward`), as far as the walking world is
+loaded and at most 6000 units, brushing along a wall up to four radii off a leg (`walker::CHECK_SLIDE_RADII`); a
+place it is held at (a post, a frontage, a bank too steep) is left out of the next search with the triangles within 96
+units of it (`route::Ask::avoid`; the triangles within 64 units of the walker always kept, and the meshes' own way
+given when none goes round), a request searched again at most four times and a goal's 16 latest places kept; the
+brackets say `checked`, `checked N units ahead` or `held N units ahead`. The `route_walk` example (measurement only)
+walks the walker by that alone from a second of a record to a point. Of what the triangles store and the search ignored, the
+flag bytes were counted against the cells' water heights (`nav_flag_probe`): byte 16's bit 2 goes with water (8,860
+of 8,884 such triangles of the postwar town in cells with a water height, 5,783 more than 64 units below it; 178 of
+200,168 triangles with byte 16 at 0), read as water under `play_objective_route_water_flag_v1`
+(`--play-objective-route-dry`, in the preset) and weighed 8 times. Kinds 1 and 2 of the edge links, which mostly join
+triangles of one mesh 64 units or more apart in height, are not followed (drops and jumps are never offered); the
+other flag values (byte 16's 0x01, 0x02, 0x10, byte 17's bit 6, byte 18) are counted and not read. A turn behind the
+walker is said `turn back, next turn ...`, a corner past 100 degrees `then sharp left` or `right`, past 150 `then
+turn back`; while the walker builds its walking world the way's last words stay with `(updating)`.
+
+**The holding piece and the target.** The held cue's side is said from where the person looks (the view's
+heading), `ahead` within 30 degrees of it; a movable static whose collision stands fixed in the walking world is `a
+fixed piece` (`Walker::held_fixed`), a piece on a moving part `a moving piece`. At the target the waits' line names
+only what stands within 512 units, nearest first, two at most, then what has no place in this space; a subject with
+no name is said by its kind (`defeat - nothing to fight here in this build`, `use something`, `talk to someone`).
+
+**The checkpoint gate.** The window draws a leaf static letting the way once the collision marker boxes meeting it
+are down (`play_static_leaf_two_pose_v1`), while its own collision stood as stored. Under
+`play_static_leaf_collision_follows_drawing_v1` (`--play-static-leaf-collision`, in the preset) the walking world
+lists such statics with their placed bounds (`world::Built::leaves`) and the live world takes a leaf's collision out
+while the boxes meeting it are all down, back when one stands (`Live::with_leaves`): one state for both.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;

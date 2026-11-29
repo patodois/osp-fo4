@@ -3,7 +3,7 @@
 This page is the hand-over point. Everything on `main` builds and passes its tests; anyone (a person or an
 agent) can continue from here. Read `AGENTS.md` first: it holds the rules of evidence and the clean-room rules.
 
-State on 2026-11-26 (vault, cast, light, home, character graph, fight, live window, museum, live world, run library, seen, past-the-museum, faces, third-fight, poses, town-chain, layers, wire, rotate, exit, window, looks, moving, drawn, hands, person, way-out, gate, deck, early, board, gate-box, gate-frame, door-shut, draw-gate, corridor-fall, ninth-session, fourteenth-session, fifteenth-session, sixteenth-session and seventeenth-session steps). Nothing below has been checked against the running game: every behaviour is a pending
+State on 2026-11-26 (vault, cast, light, home, character graph, fight, live window, museum, live world, run library, seen, past-the-museum, faces, third-fight, poses, town-chain, layers, wire, rotate, exit, window, looks, moving, drawn, hands, person, way-out, gate, deck, early, board, gate-box, gate-frame, door-shut, draw-gate, corridor-fall, ninth-session, fourteenth-session, fifteenth-session, sixteenth-session, seventeenth-session and thirty-fifth-session steps). Nothing below has been checked against the running game: every behaviour is a pending
 rule in `spec/hypotheses.tsv`, off by default.
 
 ## Script VM and quests (`crates/fo4-vm`)
@@ -477,6 +477,26 @@ carrying the walker or set moving after its activation. `fo4_core::Budget::refus
 own refusals (collision build, persistent join: a reference's data limit is that reference's failure). Next: why the
 vault table is not seen; the containers' fields (drawing and collision together); a memo of parsed collision models
 for the dream's hold; the player's pod drawn open.
+
+Thirty-seventh-round fixes (the thirty-fifth sessions; `spec/play.md`, the thirty-fifth-session step): a load,
+upload or spawn of a cell in the space the window draws no longer stands the play clock (`gpu::drawing_holds`; viewer
+policy, the run unchanged), the cells drawn before stay in the picture meanwhile, a scene's meshes upload a batch a
+frame; the walker's walking worlds start from the asset graph the build before read (`fo4_play::world::KeptGraph`; a
+town square from 4.5-6.5 s to 1.2-1.7 s, the same world) and are all built on the ahead thread, the squares beyond
+both near edges and the corner asked ahead; the load doors' cells are found without a key per placement. The waits'
+rows are built by the viewer run again as a process of its own (`--play-waits-rows`), the window keeping the rows
+(`fo4_play::waits::Rows`). The objective aid's way is checked against the walking world before it is shown
+(`Walker::check_way`), searched round the places it refuses (`route::Ask::avoid`) and, under
+`play_objective_route_water_flag_v1` (`--play-objective-route-dry`, in the preset), over dry ground (byte 16's bit 2
+of a stored triangle read as water, `nav_flag_probe`); turns behind or sharp are said plainly, the last words stay
+with `(updating)` while the walker builds. The held cue's side is said from the view, `ahead` within 30 degrees; the
+kind word comes from whether the piece moves; at the target only what stands within 512 units is named, never a bare
+`it`. The checkpoint gate's leaf static has its own collision out while the marker boxes meeting it are down
+(`play_static_leaf_collision_follows_drawing_v1`, `--play-static-leaf-collision`, in the preset). Next: share one
+set of records between the ahead thread and the route's thread (each keeps its own, about 0.8 and 0.4 GB); the
+dream's cell ahead of the sit; the drawing's caches against the session's length; the leftovers of round 34 (the
+channel's way out on foot, the parked car, the cone and the camera, the control-stairs snag, the containers, the
+cafeteria jamb, sofa and crib slide, the pod drawn open, the nursery's reach, the opposite pod).
 
 Thirty-sixth-round fixes (the thirty-fourth sessions; `spec/play.md`, the thirty-fourth-session step): under the
 objective aid the line names the next turn of the way over the navigation meshes the records store, with the
