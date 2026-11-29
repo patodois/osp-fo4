@@ -84,6 +84,37 @@ pub struct Recorder {
     sequences_seen: usize,
     dead_seen: BTreeSet<ObjId>,
     sitting_seen: BTreeMap<ObjId, ObjId>,
+    /// What [`Recorder::finish`] reads from the records alone, kept from
+    /// one call to the next (a play window reads the timeline every few
+    /// seconds of a long run): the same timeline, read once.
+    memo: std::cell::RefCell<Memo>,
+}
+
+/// What [`Recorder::finish`] reads from the records alone (the store, the
+/// archives' string tables): the topics' lines, the string tables, each
+/// line's text, each worldspace's cells by grid square and each record's
+/// editor id. None of it depends on the run.
+#[derive(Default)]
+struct Memo {
+    topics: Option<crate::voice::Topics>,
+    strings: Option<fo4_plugin::StringCache>,
+    texts: BTreeMap<FormKey, Result<String, String>>,
+    worlds: BTreeMap<FormKey, BTreeMap<[i32; 2], Option<FormKey>>>,
+    labels: BTreeMap<FormKey, Option<String>>,
+    /// Calls that found it filled.
+    pub reused: u64,
+}
+
+impl std::fmt::Debug for Memo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Memo")
+            .field("topics", &self.topics.is_some())
+            .field("texts", &self.texts.len())
+            .field("worlds", &self.worlds.len())
+            .field("labels", &self.labels.len())
+            .field("reused", &self.reused)
+            .finish()
+    }
 }
 
 /// The event text of a death (`--timeline-deaths`).
@@ -368,12 +399,17 @@ impl Recorder {
         b: &Budget,
     ) -> Timeline {
         let w = &vm.world;
+        let mut memo = self.memo.borrow_mut();
+        let memo = &mut *memo;
+        if memo.topics.is_some() || !memo.worlds.is_empty() || !memo.labels.is_empty() {
+            memo.reused += 1;
+        }
         let mut t = Timeline {
             notes: NOTES.iter().map(|s| s.to_string()).collect(),
             ..Timeline::default()
         };
         // The caller's track, with the cell of each point.
-        let mut grids: BTreeMap<FormKey, BTreeMap<[i32; 2], Option<FormKey>>> = BTreeMap::new();
+        let grids = &mut memo.worlds;
         if let Some(track) = &w.place.track {
             for p in &track.points {
                 let space = tl::norm(&p.space);
@@ -462,22 +498,29 @@ impl Recorder {
         }
         t.events.extend(self.events.iter().cloned());
         // Lines, with their text where the data settles it.
-        let topics = strings.map(|_| crate::voice::Topics::read(store));
-        let mut cache = strings.map(|_| fo4_plugin::StringCache::new(b));
+        if strings.is_some() && memo.topics.is_none() {
+            memo.topics = Some(crate::voice::Topics::read(store));
+        }
+        let topics = strings.and(memo.topics.as_ref());
+        let texts = &mut memo.texts;
+        let cache_slot = &mut memo.strings;
         for s in &self.lines {
             let mut line = s.line.clone();
-            if let (Some((vfs, language)), Some(topics), Some(cache), Some(topic), scene::LINE) = (
-                strings,
-                topics.as_ref(),
-                cache.as_mut(),
-                line.topic.clone(),
-                s.kind,
-            ) {
+            if let (Some((vfs, language)), Some(topics), Some(topic), scene::LINE) =
+                (strings, topics, line.topic.clone(), s.kind)
+            {
                 match topics.of(&topic) {
-                    [one] => match line_text(store, vfs, language, cache, one, b) {
-                        Ok(text) => line.text = Some(text),
-                        Err(why) => line.how.push_str(&format!("; text: {why}")),
-                    },
+                    [one] => {
+                        let text = texts.entry(one.clone()).or_insert_with(|| {
+                            let cache =
+                                cache_slot.get_or_insert_with(|| fo4_plugin::StringCache::new(b));
+                            line_text(store, vfs, language, cache, one, b)
+                        });
+                        match text {
+                            Ok(text) => line.text = Some(text.clone()),
+                            Err(why) => line.how.push_str(&format!("; text: {why}")),
+                        }
+                    }
                     [] => line.how.push_str("; text: the topic holds no line"),
                     many => line.how.push_str(&format!(
                         "; text: the topic holds {} lines; which plays is not recorded",
@@ -521,16 +564,28 @@ impl Recorder {
             }
         }
         for k in keys {
-            let edid = store
-                .raw_with_plugin(&k, &b.child())
-                .ok()
-                .flatten()
-                .and_then(|(r, _)| bind::editor_id(&r));
+            let edid = memo
+                .labels
+                .entry(k.clone())
+                .or_insert_with(|| {
+                    store
+                        .raw_with_plugin(&k, &b.child())
+                        .ok()
+                        .flatten()
+                        .and_then(|(r, _)| bind::editor_id(&r))
+                })
+                .clone();
             if let Some(l) = edid {
                 t.labels.insert(k, l);
             }
         }
         t
+    }
+
+    /// How many calls of [`Recorder::finish`] found its memo of the
+    /// records' reads filled (measurement only).
+    pub fn finish_reused(&self) -> u64 {
+        self.memo.borrow().reused
     }
 }
 

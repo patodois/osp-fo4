@@ -508,3 +508,37 @@ fn the_timeline_writes_the_sequences_the_graphs_start_only_with_its_switch() {
         ]
     );
 }
+
+/// The play window reads the timeline every few seconds of a long run:
+/// what `finish` reads from the records alone (editor ids, cells, topics,
+/// texts) is read once and kept, and the timeline is the same.
+#[test]
+fn a_second_finish_reads_the_records_once_and_gives_the_same_timeline() {
+    let s = store();
+    let b = Budget::new(1 << 24);
+    let mut l = lib();
+    let mut host = QuestHost::new(&s, 1 << 24);
+    let mut vm = Vm::new(&mut l, &mut host);
+    let m =
+        crate::data::record_object(&mut vm.world, &s, &key(MARKER), "objectreference", &b).unwrap();
+    vm.world.anims.started.push((2.5, m, "Descend".into()));
+    vm.world.place.native_at.insert(
+        m,
+        (
+            3.0,
+            fo4_plugin::FormKey {
+                plugin: "test.esm".into(),
+                object_id: 0x10,
+            },
+            [1.0, 2.0, 3.0],
+        ),
+    );
+    let mut rec = crate::timeline::Recorder::new();
+    rec.sequences = true;
+    rec.observe(&vm);
+    let first = format!("{:?}", rec.finish(&vm, &s, None, &b));
+    assert_eq!(rec.finish_reused(), 0);
+    let second = format!("{:?}", rec.finish(&vm, &s, None, &b));
+    assert_eq!(rec.finish_reused(), 1);
+    assert_eq!(first, second);
+}
