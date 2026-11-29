@@ -3,7 +3,7 @@
 This page is the hand-over point. Everything on `main` builds and passes its tests; anyone (a person or an
 agent) can continue from here. Read `AGENTS.md` first: it holds the rules of evidence and the clean-room rules.
 
-State on 2026-11-29 (vault, cast, light, home, character graph, fight, live window, museum, live world, run library, seen, past-the-museum, faces, third-fight, poses, town-chain, layers, wire, rotate, exit, window, looks, moving, drawn, hands, person, way-out, gate, deck, early, board, gate-box, gate-frame, door-shut, draw-gate, corridor-fall, ninth-session, fourteenth-session, fifteenth-session, sixteenth-session, seventeenth-session, thirty-fifth-session and thirty-sixth-session steps). Nothing below has been checked against the running game: every behaviour is a pending
+State on 2026-11-29 (vault, cast, light, home, character graph, fight, live window, museum, live world, run library, seen, past-the-museum, faces, third-fight, poses, town-chain, layers, wire, rotate, exit, window, looks, moving, drawn, hands, person, way-out, gate, deck, early, board, gate-box, gate-frame, door-shut, draw-gate, corridor-fall, ninth-session, fourteenth-session, fifteenth-session, sixteenth-session, seventeenth-session, thirty-fifth-session, thirty-sixth-session and thirty-seventh-session steps). Nothing below has been checked against the running game: every behaviour is a pending
 rule in `spec/hypotheses.tsv`, off by default.
 
 ## Script VM and quests (`crates/fo4-vm`)
@@ -477,6 +477,23 @@ carrying the walker or set moving after its activation. `fo4_core::Budget::refus
 own refusals (collision build, persistent join: a reference's data limit is that reference's failure). Next: why the
 vault table is not seen; the containers' fields (drawing and collision together); a memo of parsed collision models
 for the dream's hold; the player's pod drawn open.
+
+Thirty-ninth-round fixes (the thirty-seventh sessions; `spec/play.md`, the thirty-seventh-session step): the way's
+check refused legs the walker walks for its own tick budget (`controller::WALK_PROBE_LEG_TIMES`,
+`WALK_PROBE_SLACK_TICKS`), and of every refused way the last searched was shown: north of the lift yard that led
+back past the booth. The way is asked again after a ride and where the walker is held (`play::route_renew`), the
+best of the refused ways is shown (`walker::best_refused`), a newer way that turns back does not replace a leg that
+walks (`Walker::keeps_leg`); a held place is said within 600 units, counted down, with a side only where a walk
+round it finds room (`Walker::room_beside`); `route_walk` has a person who follows the line with a person's errors
+(`FO4_ROUTE_WALK_PERSON`), `mesh_join_probe` checks the stored meshes along a track (the fence gap's slope is not
+joined). The stand-in for an actor the build cannot draw is a slim grey post (`--timeline-quiet-markers`); the waits'
+line names the nearest place it waits for; a play load's textures take the GPU images of those drawn with the same content, and its mesh data moves into its upload. Next: the closet door of the
+house hall (an animated door the drawing refuses, `nif_controller_rest_manager_idle_v1`, not held, so not drawn),
+the actor at the home marker (its base and race name no skin and it declares no outfit: drawn as the stand-in), the window's load peaks that remain (5.11 GB on the 37th A's record, the data thread's own work at two loads
+within two seconds), the run's
+crossings at changes of space, and round 34's leftovers (the channel's way out on foot, the parked car, the cone and
+the camera, the control-stairs snag, the cafeteria jamb, sofa and crib slide, the containers, the pod drawn open, the
+nursery's reach, the opposite pod).
 
 Thirty-eighth-round fixes (the thirty-sixth sessions; `spec/play.md`, the thirty-sixth-session step): the run, the
 walker's build-ahead thread, the way's search and the window's play data thread share one store and archive index

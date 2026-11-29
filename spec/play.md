@@ -2799,6 +2799,67 @@ base's record type: `door`, `activator`, `container`, `furniture`, `terminal`), 
 (`hud::hold_view`), kept while that hold lasts, not against the view of each frame: a person who turned to look at
 the rail that holds them, or strafed on along it, no longer sees it move to `ahead` or `behind`.
 
+### A way out of the yard, the held place said near, a quiet stand-in and the place named (the thirty-seventh-session step)
+
+**The way after a ride.** The way was asked again only when the feet had walked 256 units on the ground from where
+it was asked: the 37th A's walker rode the lift up from the foot of its shaft, where no stored mesh lies, and the
+line kept `no stored way: straight line` at the top until the person had walked off. The distance is now measured in
+three dimensions, after an answer of no way 64 units ask again (`play::route_renew`,
+`play::ROUTE_RENEW_AFTER_NONE`), and a walker held 1.5 s 16 units or more from where the way was asked asks it again
+from there (`play::ROUTE_RENEW_HELD`), so that the check starts where the person stands.
+
+**The probe's ticks.** The way's check walks a copy of the walker along each leg (`Character::walk_toward_within`)
+and refused a leg as too far when the copy was not there after the flat walk's ticks and eight more. A copy that
+begins a leg in the air falls before it walks (the walker has no air control), one that steps or slides loses ticks:
+on the hillside north of the lift yard the check refused legs the walker walks, the searches round the refused
+places led back past the booth, and the fifth search's way, refused 4,318 units on, was shown. A leg now has twice
+the flat walk's ticks and 32 more (`controller::WALK_PROBE_LEG_TIMES`, `WALK_PROBE_SLACK_TICKS`); a wall across a
+leg still refuses it.
+
+**Which way is shown.** When every search's way is refused, the one whose way left past its held place is shortest
+is shown (`walker::best_refused`), not the last searched. A newer answer whose next turn lies more than 90 degrees
+from the shown way's next turn, seen from the feet, is not taken while a copy of the walker walks the leg to the
+shown next turn (`Walker::keeps_leg`): a person half way along a leg is not sent back while it is open.
+
+**The gap in the fence.** The person left the yard by a gap in its fence and down the slope east of it. The stored
+meshes hold the walk through the gap but not the slope below it: the walker dropped about 290 units over 230 on the
+ground between an open edge of the upper mesh and an open edge of the lower one, where no stored triangle lies
+(`mesh_join_probe` along the track), and the meshes' own way between the two ends is 9,221 units. The search keeps
+to the stored meshes (`play_objective_route_navmesh_v1`); nothing joins them there.
+
+**The held place said near.** `held N units ahead` is said only within 600 units along the way
+(`play::HOLD_SAID_WITHIN`), counted from the feet as they move (`route::along`), and with a side only where a copy
+of the walker, set down a radius back from the held place, walks round it: a step of 48, 96 or 160 units to one side,
+then on along the leg past it (`Walker::room_beside`, `walker::Room`; the side the contact's normal suggests tried
+first); where neither side passes, `turn back`.
+
+**The person's walk.** `route_walk` with `FO4_ROUTE_WALK_PERSON=1` follows the line as a person does: half a second
+after reading it, it faces the next turn the line names within 20 degrees, walks the distance it gives to within 60
+units (or until held a second, or until the line names another turn), stops and reads again; held twice in a row it
+steps aside 80 units to the side a walk round the place finds room on, else back; the way is asked again as the
+window asks it. It writes each hold met. `FO4_ROUTE_WALK_ROUND38=1` makes round 38's choices of the way shown.
+
+**The stand-in.** An actor the build cannot draw stood as a magenta box 40 units wide with a yellow roof
+(`fo4_render::timeline::MarkerStyle::LOUD`): the home marker's actor, whose base and race name no skin, filled the
+view as a plain magenta face to a person 52 units away. With `--timeline-quiet-markers` (in the preset) it is a
+slim slate-grey post 12 units wide with a pale cap (`MarkerStyle::QUIET`). Presentation; the actor is still not drawn.
+
+**A load's peak.** Replayed in the window, the 37th A's record rose to a footprint peak of 5.51 GB (the session's own
+5,494 MB) at town loads, each about 1 GB above the footprint before it. A play load's scene is mostly its textures
+(287 to 426 MiB of stored blocks against 11 to 28 MiB of meshes, `play: load bytes`), uploaded while the drawn cell's
+stay drawn, and two neighbouring cells share most of them. The play data thread now keys each texture of a load by
+its content (`stream::texture_key`, as the streaming grid does) and the window's upload takes the GPU image of a
+texture uploaded with the same key that is still alive (`gpu::DrawnImages`) instead of uploading it again (over the
+same replay 7,708 of 9,667 textures, 9.4 GiB of uploads, were taken); a mesh nothing reads again after the spawn
+(a skinned platform's and the kept terrain's are, and every mesh where a clip plays) moves into its upload instead
+of being copied. The peak fell to 5.11 GB; what remains at a load is the data thread's own work (the heap rises 0.3
+to 0.6 GB while it reads and builds a cell, beside the kept files, models and asset graph), highest where two loads
+follow within two seconds. Viewer policy; what is drawn is unchanged.
+
+**The place named.** When none of what the next stages wait for stands near, the waits' line names the nearest
+subject with a place in this space by its name or kind with its distance and side (`objective: here - next: enter
+the marked area, 1450 units to the left`), and only without one says what it waits for in general words.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;
