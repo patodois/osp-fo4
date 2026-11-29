@@ -698,6 +698,11 @@ pub struct GpuScene {
     /// placed in it are stood on ([`stand_on_platform_part`]).
     #[cfg_attr(not(feature = "script-event"), allow(dead_code))]
     pub cast_space: Option<fo4_plugin::FormKey>,
+    /// The play window's loads: each texture's content key
+    /// (`crate::stream::texture_key`), so that its upload takes the GPU
+    /// image of a texture already drawn with the same content (empty
+    /// otherwise: every texture uploaded).
+    pub texture_keys: Vec<crate::stream::AssetKey>,
 }
 
 /// One actor of a play cast: the instance tag its draws carry, its

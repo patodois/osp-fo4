@@ -184,6 +184,9 @@ fn load_scene_with<'s>(
             })
             .sum();
         let textures: usize = gpu.textures.iter().map(|t| t.bytes.len()).sum();
+        // Each texture's content key: its upload takes a drawn image of
+        // the same content (`gpu`'s shared images).
+        gpu.texture_keys = gpu.textures.iter().map(stream::texture_key).collect();
         println!(
             "play: load bytes: the draw list's meshes {:.1} MiB; the window's meshes {:.1} MiB and textures {:.1} MiB",
             mib(list),

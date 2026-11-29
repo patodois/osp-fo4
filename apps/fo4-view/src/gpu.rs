@@ -441,7 +441,18 @@ struct Uploaded {
     /// ride); the others' data is moved into their upload. `None` keeps
     /// every mesh's (the scene's meshes read again whole).
     kept: Option<std::collections::BTreeSet<usize>>,
+    /// Textures that took the GPU image of one already drawn
+    /// ([`DrawnImages`]), and their bytes.
+    shared: (usize, usize),
 }
+
+/// The GPU images of the textures uploaded with a content key
+/// (`GpuScene::texture_keys`), by key: a later upload of the same content
+/// takes the image while it is still alive instead of uploading it again.
+/// The 37th A's town loads held the new cell's textures beside the drawn
+/// cell's, most of them the same (viewer policy, the thirty-ninth round).
+#[derive(Resource, Default)]
+struct DrawnImages(std::collections::HashMap<crate::stream::AssetKey, AssetId<Image>>);
 
 /// The wgpu format of a texture's texels: RGBA16F for decoded texels, the
 /// matching block format (unorm: stored values, as the CPU reads them) for
@@ -490,6 +501,7 @@ fn begin_upload(world: &World, scene: &GpuScene) -> Result<Uploaded, String> {
         meshes: Vec::new(),
         images: Vec::new(),
         kept: None,
+        shared: (0, 0),
     })
 }
 
@@ -600,16 +612,38 @@ fn bevy_image(t: &mut GpuTexture) -> Image {
 /// Adds the next batch of textures, their bytes moved into the images;
 /// true once every texture has been added.
 fn upload_textures(world: &mut World, scene: &mut GpuScene, up: &mut Uploaded) -> bool {
+    let mut drawn = world.remove_resource::<DrawnImages>().unwrap_or_default();
     let mut images = world.resource_mut::<Assets<Image>>();
+    if up.images.is_empty() {
+        drawn.0.retain(|_, id| images.contains(*id));
+    }
     let mut bytes = 0;
+    let mut done = true;
     while let Some(t) = scene.textures.get_mut(up.images.len()) {
+        let key = scene.texture_keys.get(up.images.len()).copied();
+        if let Some(h) = key
+            .and_then(|k| drawn.0.get(&k).copied())
+            .and_then(|id| images.get_strong_handle(id))
+        {
+            up.shared.0 += 1;
+            up.shared.1 += t.bytes.len();
+            t.bytes = Vec::new();
+            up.images.push(h);
+            continue;
+        }
         if bytes > 0 && bytes + t.bytes.len() > UPLOAD_BATCH_BYTES {
-            return false;
+            done = false;
+            break;
         }
         bytes += t.bytes.len();
-        up.images.push(images.add(bevy_image(t)));
+        let h = images.add(bevy_image(t));
+        if let Some(k) = key {
+            drawn.0.insert(k, h.id());
+        }
+        up.images.push(h);
     }
-    true
+    world.insert_resource(drawn);
+    done
 }
 
 fn spawn(
@@ -1509,6 +1543,14 @@ fn spawn_window_scene(world: &mut World) {
     {
         world.insert_resource(PendingScene(scene, clear, Some(up)));
         return;
+    }
+    if up.shared.0 > 0 {
+        println!(
+            "play: {} of {} textures ({:.1} MiB) took the GPU image of one drawn with the same content",
+            up.shared.0,
+            up.images.len(),
+            up.shared.1 as f64 / f64::from(1u32 << 20)
+        );
     }
     // The scene's light (the light switches of the scripted play mode; a
     // buffer without light otherwise, as before) and its sky, which
@@ -5293,6 +5335,7 @@ mod tests {
             meshes: Vec::new(),
             images: Vec::new(),
             kept: None,
+            shared: (0, 0),
         };
         let mut scene = scene;
         let world = app.world_mut();
@@ -5305,6 +5348,62 @@ mod tests {
         assert_eq!(up.meshes.len(), 4);
         // Kept whole by default.
         assert!(scene.meshes.iter().all(|m| !m.positions.is_empty()));
+    }
+
+    /// The 37th A's town loads held the new cell's textures beside the
+    /// drawn cell's, most of them the same: a texture whose content key
+    /// matches one uploaded and still alive takes its image; one with no
+    /// key, or a new content, is uploaded.
+    #[test]
+    fn a_texture_drawn_already_is_not_uploaded_again() {
+        let texture = |byte: u8| GpuTexture {
+            width: 4,
+            height: 4,
+            levels: 1,
+            format: TexelFormat::Blocks(fo4_render::BlockFormat::Bc1),
+            opaque: false,
+            bytes: vec![byte; 8],
+        };
+        let scene = |bytes: &[u8], keyed: bool| {
+            let textures: Vec<GpuTexture> = bytes.iter().map(|b| texture(*b)).collect();
+            let texture_keys = if keyed {
+                textures.iter().map(crate::stream::texture_key).collect()
+            } else {
+                Vec::new()
+            };
+            GpuScene {
+                textures,
+                texture_keys,
+                ..GpuScene::default()
+            }
+        };
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(bevy::asset::AssetPlugin::default())
+            .init_asset::<Image>();
+        let world = app.world_mut();
+        let empty = || Uploaded {
+            meshes: Vec::new(),
+            images: Vec::new(),
+            kept: None,
+            shared: (0, 0),
+        };
+        let mut a = scene(&[1, 2], true);
+        let mut ua = empty();
+        assert!(upload_textures(world, &mut a, &mut ua));
+        let mut b = scene(&[2, 3], true);
+        let mut ub = empty();
+        assert!(upload_textures(world, &mut b, &mut ub));
+        assert_eq!(ub.images[0].id(), ua.images[1].id());
+        assert_ne!(ub.images[1].id(), ua.images[0].id());
+        assert_eq!(ub.shared, (1, 8));
+        assert_eq!(world.resource::<Assets<Image>>().len(), 3);
+        // Without keys every texture is uploaded.
+        let mut c = scene(&[2], false);
+        let mut uc = empty();
+        assert!(upload_textures(world, &mut c, &mut uc));
+        assert_eq!(uc.shared, (0, 0));
+        assert_eq!(world.resource::<Assets<Image>>().len(), 4);
     }
 
     /// The 37th A's town loads: a scene's mesh data was held twice while it
@@ -5331,6 +5430,7 @@ mod tests {
             meshes: Vec::new(),
             images: Vec::new(),
             kept: Some([1].into_iter().collect()),
+            shared: (0, 0),
         };
         assert!(upload_mesh_batch(
             app.world_mut(),
