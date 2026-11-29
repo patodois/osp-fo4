@@ -2915,7 +2915,11 @@ person went in and back. Now a place the way's check refuses is kept for the ses
 (`fo4_play::route::Refused`, at most 48 a space, the oldest first out) and every later request leaves it out
 (`play::with_session`), unless the reference that held the check is an actor or a door, which move or open
 (`route::refused_kept`); a slide at the feet is still said, not searched round, and not kept. When no way is left
-round the kept places the search falls back to the meshes' own way, as before. Viewer policy.
+round every place, the search goes round the newer half of them, then the newer quarter and so on, and only then
+takes the meshes' own way (`route::way_weighed`; the first headless walk with kept places, round them all or none,
+was shown the same refused way five times a request past the yard). The holds at about one place add up over the
+person's steps back (`route::HeldTally`), so a person who pushes a second at a time against a hold has the way asked
+again from there as after one long hold. Viewer policy.
 
 **No `turn back` at a hold.** A hold with no side found by the walk round it is said alone, `held N units ahead`,
 never `turn back` while the way is checked up to it (the 39th B's open checkpoint gate, `held 282 units ahead, turn
