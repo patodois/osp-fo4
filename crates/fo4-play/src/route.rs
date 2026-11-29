@@ -695,7 +695,9 @@ impl HoldSaid {
 /// pushes against a hold for a second, steps back and pushes again is
 /// held at one place for long, though no single hold lasts; the window's
 /// way is asked again from there as for a long hold). A hold more than
-/// [`HeldTally::SAME`] units from the last one starts a new tally.
+/// [`HeldTally::SAME`] units from where the tally began starts a new one
+/// (128 since the walk that alternated between two holds 80 units apart
+/// and was never asked again).
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct HeldTally {
     at: Option<[f64; 3]>,
@@ -704,7 +706,7 @@ pub struct HeldTally {
 }
 
 impl HeldTally {
-    pub const SAME: f64 = 48.0;
+    pub const SAME: f64 = 128.0;
 
     /// The tally at second `t`, with the hold's place now (`None`: not
     /// held).
@@ -1123,6 +1125,8 @@ mod tests {
         assert!((h.update(Some(p), 13.3) - 1.8).abs() < 1e-9);
         h.clear();
         assert!((h.update(Some(p), 13.5) - 0.2).abs() < 1e-9);
+        // Holds 80 units apart (a person between two of them) add up.
+        assert!((h.update(Some([180.0, 0.0, 0.0]), 13.9) - 0.6).abs() < 1e-9);
         assert_eq!(h.update(Some([400.0, 0.0, 0.0]), 14.0), 0.0);
     }
 
