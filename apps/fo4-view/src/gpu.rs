@@ -436,6 +436,11 @@ impl CameraProjection for ViewerProjection {
 struct Uploaded {
     meshes: Vec<Handle<Mesh>>,
     images: Vec<Handle<Image>>,
+    /// The meshes whose data stays in the scene after their upload (read
+    /// again after the spawn: skinned platforms, the terrain cut over a
+    /// ride); the others' data is moved into their upload. `None` keeps
+    /// every mesh's (the scene's meshes read again whole).
+    kept: Option<std::collections::BTreeSet<usize>>,
 }
 
 /// The wgpu format of a texture's texels: RGBA16F for decoded texels, the
@@ -462,7 +467,7 @@ const UPLOAD_BATCH_BYTES: usize = 64 << 20;
 
 /// Uploads the meshes; textures follow in batches ([`upload_textures`]).
 /// Stored blocks need a device that samples BC formats.
-fn upload_meshes(world: &mut World, scene: &GpuScene) -> Result<Uploaded, String> {
+fn upload_meshes(world: &mut World, scene: &mut GpuScene) -> Result<Uploaded, String> {
     let mut up = begin_upload(world, scene)?;
     while !upload_mesh_batch(world, scene, &mut up, usize::MAX) {}
     Ok(up)
@@ -484,7 +489,23 @@ fn begin_upload(world: &World, scene: &GpuScene) -> Result<Uploaded, String> {
     Ok(Uploaded {
         meshes: Vec::new(),
         images: Vec::new(),
+        kept: None,
     })
+}
+
+/// The meshes of `scene` read again after its spawn: its skinned
+/// platforms' and its kept terrain instances' (the window's play scene);
+/// every other mesh's data can move into its upload. The 37th A's town
+/// loads held a scene's mesh data twice while it uploaded (viewer policy,
+/// the thirty-ninth round).
+fn meshes_read_after_spawn(scene: &GpuScene) -> std::collections::BTreeSet<usize> {
+    let mut kept: std::collections::BTreeSet<usize> = scene.skins.iter().map(|k| k.mesh).collect();
+    for k in &scene.terrain {
+        if let Some(i) = scene.instances.get(*k) {
+            kept.insert(i.mesh);
+        }
+    }
+    kept
 }
 
 /// The bytes of a mesh's vertex and index data.
@@ -501,25 +522,24 @@ fn mesh_bytes(m: &GpuMesh) -> usize {
 /// frames; true once every mesh has been added.
 fn upload_mesh_batch(
     world: &mut World,
-    scene: &GpuScene,
+    scene: &mut GpuScene,
     up: &mut Uploaded,
     budget: usize,
 ) -> bool {
     let mut meshes = world.resource_mut::<Assets<Mesh>>();
     let mut bytes = 0usize;
-    while let Some(m) = scene.meshes.get(up.meshes.len()) {
+    while let Some(m) = scene.meshes.get_mut(up.meshes.len()) {
         let n = mesh_bytes(m);
         if bytes > 0 && bytes.saturating_add(n) > budget {
             return false;
         }
         bytes = bytes.saturating_add(n);
-        up.meshes.push(meshes.add(bevy_mesh(GpuMesh {
-            positions: m.positions.clone(),
-            uvs: m.uvs.clone(),
-            colors: m.colors.clone(),
-            normals: m.normals.clone(),
-            indices: m.indices.clone(),
-        })));
+        let i = up.meshes.len();
+        let data = match &up.kept {
+            Some(kept) if !kept.contains(&i) => std::mem::take(m),
+            _ => m.clone(),
+        };
+        up.meshes.push(meshes.add(bevy_mesh(data)));
     }
     true
 }
@@ -1387,14 +1407,18 @@ fn spawn_cast(world: &mut World) {
     let mut up = match up {
         Some(up) => up,
         None => match begin_upload(world, &scene) {
-            Ok(up) => up,
+            // The cast's mesh data is not read after its spawn.
+            Ok(up) => Uploaded {
+                kept: Some(std::collections::BTreeSet::new()),
+                ..up
+            },
             Err(e) => {
                 eprintln!("play: the cast's upload: {e}");
                 return;
             }
         },
     };
-    if !upload_mesh_batch(world, &scene, &mut up, UPLOAD_BATCH_BYTES)
+    if !upload_mesh_batch(world, &mut scene, &mut up, UPLOAD_BATCH_BYTES)
         || !upload_textures(world, &mut scene, &mut up)
     {
         world.insert_resource(PendingCast(scene, Some(up), asked));
@@ -1466,7 +1490,12 @@ fn spawn_window_scene(world: &mut World) {
     let mut up = match up {
         Some(up) => up,
         None => match begin_upload(world, &scene) {
-            Ok(up) => up,
+            // A clip read after the spawn reads the meshes whole.
+            Ok(up) if world.contains_resource::<PendingClip>() => up,
+            Ok(up) => Uploaded {
+                kept: Some(meshes_read_after_spawn(&scene)),
+                ..up
+            },
             Err(e) => {
                 eprintln!("{e}");
                 std::process::exit(2);
@@ -1475,7 +1504,7 @@ fn spawn_window_scene(world: &mut World) {
     };
     // A batch of meshes, then of textures, per frame: the frames go on
     // while a cell uploads.
-    if !upload_mesh_batch(world, &scene, &mut up, UPLOAD_BATCH_BYTES)
+    if !upload_mesh_batch(world, &mut scene, &mut up, UPLOAD_BATCH_BYTES)
         || !upload_textures(world, &mut scene, &mut up)
     {
         world.insert_resource(PendingScene(scene, clear, Some(up)));
@@ -5263,15 +5292,59 @@ mod tests {
         let mut up = Uploaded {
             meshes: Vec::new(),
             images: Vec::new(),
+            kept: None,
         };
+        let mut scene = scene;
         let world = app.world_mut();
-        assert!(!upload_mesh_batch(world, &scene, &mut up, 500));
+        assert!(!upload_mesh_batch(world, &mut scene, &mut up, 500));
         assert_eq!(up.meshes.len(), 2);
         // One mesh above the budget still goes, alone.
-        assert!(!upload_mesh_batch(world, &scene, &mut up, 500));
+        assert!(!upload_mesh_batch(world, &mut scene, &mut up, 500));
         assert_eq!(up.meshes.len(), 3);
-        assert!(upload_mesh_batch(world, &scene, &mut up, 500));
+        assert!(upload_mesh_batch(world, &mut scene, &mut up, 500));
         assert_eq!(up.meshes.len(), 4);
+        // Kept whole by default.
+        assert!(scene.meshes.iter().all(|m| !m.positions.is_empty()));
+    }
+
+    /// The 37th A's town loads: a scene's mesh data was held twice while it
+    /// uploaded. A mesh not read after the spawn moves into its upload; one
+    /// a skinned platform or the kept terrain reads again stays.
+    #[test]
+    fn a_meshs_data_moves_into_its_upload_unless_read_after_the_spawn() {
+        let mesh = |n: usize| GpuMesh {
+            positions: vec![[0.0; 3]; n],
+            uvs: vec![[0.0; 2]; n],
+            colors: None,
+            normals: None,
+            indices: vec![0; n],
+        };
+        let mut scene = GpuScene {
+            meshes: vec![mesh(10), mesh(20), mesh(30)],
+            ..GpuScene::default()
+        };
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_plugins(bevy::asset::AssetPlugin::default())
+            .init_asset::<Mesh>();
+        let mut up = Uploaded {
+            meshes: Vec::new(),
+            images: Vec::new(),
+            kept: Some([1].into_iter().collect()),
+        };
+        assert!(upload_mesh_batch(
+            app.world_mut(),
+            &mut scene,
+            &mut up,
+            usize::MAX
+        ));
+        assert_eq!(up.meshes.len(), 3);
+        assert!(scene.meshes[0].positions.is_empty() && scene.meshes[2].indices.is_empty());
+        assert_eq!(scene.meshes[1].positions.len(), 20);
+        let meshes = app.world().resource::<Assets<Mesh>>();
+        let n = |h: &Handle<Mesh>| meshes.get(h).map(|m| m.count_vertices());
+        assert_eq!(n(&up.meshes[0]), Some(10));
+        assert_eq!(n(&up.meshes[2]), Some(30));
     }
 
     /// The status line's causes are named in the log as they change (the

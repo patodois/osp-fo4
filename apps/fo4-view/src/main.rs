@@ -156,6 +156,41 @@ fn load_scene_with<'s>(
         &options,
         loaded.light.as_ref().map(|(l, lit)| (l, lit.as_slice())),
     )?;
+    // The play data thread's loads (measurement only): what the scene's
+    // data weighs on its way to the window.
+    if sources.is_some() {
+        let mib = |n: usize| n as f64 / f64::from(1u32 << 20);
+        let list: usize = loaded
+            .build
+            .list
+            .meshes
+            .iter()
+            .map(|m| {
+                m.vertices.len() * std::mem::size_of::<fo4_render::Vertex>()
+                    + m.triangles.len() * 6
+                    + m.normals.as_ref().map_or(0, |n| n.len() * 24)
+                    + m.vertex_colors.as_ref().map_or(0, |c| c.len() * 16)
+            })
+            .sum();
+        let meshes: usize = gpu
+            .meshes
+            .iter()
+            .map(|m| {
+                m.positions.len() * 12
+                    + m.uvs.len() * 8
+                    + m.colors.as_ref().map_or(0, |c| c.len() * 16)
+                    + m.normals.as_ref().map_or(0, |n| n.len() * 12)
+                    + m.indices.len() * 2
+            })
+            .sum();
+        let textures: usize = gpu.textures.iter().map(|t| t.bytes.len()).sum();
+        println!(
+            "play: load bytes: the draw list's meshes {:.1} MiB; the window's meshes {:.1} MiB and textures {:.1} MiB",
+            mib(list),
+            mib(meshes),
+            mib(textures)
+        );
+    }
     gpu.water.clone_from(&loaded.water);
     if let (Some((triangles, face_draws)), Some((l, _)), Some(g)) =
         (view_triangles, loaded.light.as_ref(), gpu.light.as_ref())
