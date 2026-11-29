@@ -478,6 +478,21 @@ own refusals (collision build, persistent join: a reference's data limit is that
 vault table is not seen; the containers' fields (drawing and collision together); a memo of parsed collision models
 for the dream's hold; the player's pod drawn open.
 
+Forty-second-round fixes (the fortieth sessions; `spec/play.md`, the fortieth-session step): after both later
+starts of the 40th sessions the objective line, the E prompt and the cast never came back. The window's own reading of
+the run waited while the run's second stood short of the start's, and that second moves only at the run's events: with
+nothing due where the person stood or walked it stayed at its last event (3205.904 of 3206 s). The wait is now judged
+by the input handed to the run (`play::seek_waits`). A hold that is a shut door the person opens is said `a door N
+units ahead, open it` (`play::hold_is_door`; the 40th B took `held` at the shut front door for blocked and went to the
+kitchen's back, a static model with no door record). The quiet stand-in's limbs are apart and darker in profile
+(`fo4_render::timeline::FigurePart`). Next: the pocket past the back yard (still open: every way asked there runs
+through a place blocked at the feet that the search keeps, the start's triangles within `route::START_KEPT`), the
+later start's seek time (measured alone: about 280 to 350 wall s to 3206 s, the walker about 65 to 70 s of it and
+the run's scripts, scenes and link the rest, near the headless replay's 197 s for the whole session; the link's
+timeline reads were not the cost: a quiet link was tried and taken back),
+the lower end of the first lift ride, a person to play the fork's return and the yard with the line back, and round
+41's leftovers.
+
 Forty-first-round fixes (the thirty-ninth sessions; `spec/play.md`, the thirty-ninth-session step): read along the
 39th B's own path, every request by the fenced back yard was refused at the same places and searched round only its
 own, so the line led back into the yard; the session now keeps the refused places of a space and leaves them out of

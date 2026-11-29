@@ -2957,6 +2957,29 @@ own boxes (legs apart, trunk, arms, shoulders, neck, a pale head; 124 units tall
 scale and turned by its stored rotation (`fo4_render::timeline::figure_boxes`, `append_markers_placed`).
 Presentation: no model or texture of the game's.
 
+### The aid back after a later start, a shut door said as a door, a stand-in that reads from the side (the fortieth-session step)
+
+**The aid after a later start.** The window's own reading of the run (the cast's timeline, the crosshair's aim and
+E prompt, the objective aid) waits while a later start goes to its second. Until the forty-second round the wait was
+judged by the run's own second, which moves only at the run's events: where the person stood or walked with nothing
+due, it stayed at its last event just short of the start (3205.904 of 3206 s at the fork), so after the hand-over the
+objective line, the E prompt and the cast never came back (the 40th F and L sessions). The wait is now judged by the
+input's clock, the end of the last slice handed to the run (`play::seek_waits`, `play::cue_clock`), and ends up to
+half a second short of the second (`play::SEEK_SHORT`: the walker's last slice before the second may end short of it
+and then waits for the person's first key); the second the aid starts is said once in the window's log. Viewer
+policy; the run's outputs are the same.
+
+**A hold at a shut door.** A hold of the shown way's check whose holder is a door record that the held doors'
+reading holds shut is said `a door N units ahead, open it`, without a side (`play::hold_is_door`,
+`play::route_line_door`): read along the 40th B's path, the line said `held 420 units ahead` at the shut front door,
+the way out, and the person went to the back of the kitchen, where a static model with no door record stands. Viewer
+policy; a door that cannot be opened now is not told apart (no lock is read).
+
+**The stand-in from the side.** The quiet stand-in's shins stand apart front to back, its arms swing one forward
+and one back clear of the trunk, and arms and legs are drawn darker than the trunk (a third texel;
+`fo4_render::timeline::FigurePart`, `FIGURE_LIMB_SHADE`), so a side view reads as a person, not a slab.
+Presentation: our own boxes, nothing measured.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;
