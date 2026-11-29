@@ -18,9 +18,7 @@
 use fo4_core::{Budget, Manifest};
 use fo4_play::input::{Command, Event, Script};
 use fo4_play::options::Play;
-use fo4_play::{route, walker::Walker, Driver, Next, View};
-use fo4_plugin::typed::Store;
-use fo4_vfs::Vfs;
+use fo4_play::{route, walker, walker::Walker, Driver, Next, View};
 use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -41,6 +39,10 @@ struct Follow {
     turn: Option<[f64; 3]>,
     lines: Rc<RefCell<String>>,
     arrived: bool,
+    /// Each way shown (not refused): its units near a solid and its units
+    /// sampled (`Walker::crowded_units`).
+    shown: Rc<RefCell<Vec<(f64, f64)>>>,
+    unsettled: bool,
 }
 
 fn ground(a: [f64; 3], b: [f64; 3]) -> f64 {
@@ -95,8 +97,20 @@ impl Follow {
                 wet: route::WATER_WEIGHT,
             };
             match self.cache.way(run.store, &ask, &b) {
-                Ok(w) => {
-                    let check = self.walker.check_way(&w.points, 6000.0);
+                Ok(mut w) => {
+                    // `FO4_ROUTE_WALK_UNSETTLED=1`: the way as round 37
+                    // showed it (no corner moved, no loop cut, a slide of
+                    // four radii), for a comparison.
+                    let (settled, check) = if self.unsettled {
+                        (
+                            walker::Settled::default(),
+                            self.walker.check_way_with(&w.points, 6000.0, 4.0),
+                        )
+                    } else {
+                        let s = self.walker.settle_way(&mut w.points);
+                        (s, self.walker.check_way(&w.points, 6000.0))
+                    };
+                    let (near, all) = self.walker.crowded_units(&w.points, 6000.0);
                     let said = match &check {
                         Some(c) => match &c.refused {
                             Some((at, why, by)) => format!(
@@ -114,13 +128,19 @@ impl Follow {
                     };
                     let _ = writeln!(
                         out,
-                        "{t:.3}\tfeet {:.0},{:.0},{:.0}\tway {:.0} units, {} corners\t{said}",
+                        "{t:.3}\tfeet {:.0},{:.0},{:.0}\tway {:.0} units, {} corners\t{said}\tsettled {} moved, {} crowded, {} loops\tnear a solid {near:.0} of {all:.0} units",
                         feet[0],
                         feet[1],
                         feet[2],
                         w.length,
-                        w.points.len().saturating_sub(2)
+                        w.points.len().saturating_sub(2),
+                        settled.moved,
+                        settled.crowded,
+                        settled.loops
                     );
+                    if check.as_ref().is_some_and(|c| c.refused.is_none()) {
+                        self.shown.borrow_mut().push((near, all));
+                    }
                     if let Some((at, _, _)) = check.as_ref().and_then(|c| c.refused.clone()) {
                         if retries < 4 {
                             retries += 1;
@@ -192,14 +212,13 @@ fn run() -> Result<(), E> {
         command: Command::End,
     });
     let m = Manifest::load(Path::new(manifest))?;
-    let store = Store::open(&m, &Budget::new(m.limits.max_override_memory))?;
-    let vfs = Vfs::mount(&m, &Budget::new(m.limits.max_vfs_memory))?;
-    let built = play.build_world(&m, &store, &vfs, &track)?;
-    drop((store, vfs));
+    let opened = fo4_plugin::shared::open(&m)?;
+    let built = play.build_world(&m, &opened.store, &opened.vfs, &track)?;
     let mut report = String::new();
     let w = play.walker(built, script, &mut report)?;
     let log = w.log.clone();
     let lines = Rc::new(RefCell::new(String::new()));
+    let shown = Rc::new(RefCell::new(Vec::new()));
     let follow = Follow {
         walker: w,
         cache: route::Cache::default(),
@@ -210,6 +229,8 @@ fn run() -> Result<(), E> {
         turn: None,
         lines: lines.clone(),
         arrived: false,
+        shown: shown.clone(),
+        unsettled: std::env::var("FO4_ROUTE_WALK_UNSETTLED").is_ok_and(|v| v == "1"),
     };
     let (_, counts) = fo4_play::new_game_with(args, Some(Box::new(follow)), play.run_options())?;
     for (k, v) in &counts {
@@ -229,10 +250,22 @@ fn run() -> Result<(), E> {
             ground(last.pos, to)
         );
     }
+    {
+        let shown = shown.borrow();
+        let near: f64 = shown.iter().map(|x| x.0).sum();
+        let all: f64 = shown.iter().map(|x| x.1).sum();
+        let _ = writeln!(
+            lines.borrow_mut(),
+            "ways shown (checked, not refused): {}; of their checked stretches {near:.0} of {all:.0} units ({:.1}%) run with a solid within one radius of the walker",
+            shown.len(),
+            if all > 0.0 { 100.0 * near / all } else { 0.0 }
+        );
+    }
     std::fs::write(
         Path::new(out).join("play-track.txt"),
         fo4_play::report::track_text(&points),
     )?;
+    drop(opened);
     std::fs::write(Path::new(out).join("play.txt"), report)?;
     std::fs::write(
         Path::new(out).join("route-walk.txt"),

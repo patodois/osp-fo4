@@ -355,8 +355,64 @@ pub struct Held {
 
 /// How many of the walker's radii a check of the way ([`Walker::check_way`])
 /// lets its copy slide off a leg (along a wall it brushes) before the leg
-/// counts as refused (a viewer's policy).
-pub const CHECK_SLIDE_RADII: f64 = 4.0;
+/// counts as refused (a viewer's policy). One since the thirty-eighth
+/// round (four before): a turn the check passed only by sliding along a
+/// wall for several radii is one a person following the line cannot take.
+pub const CHECK_SLIDE_RADII: f64 = 1.0;
+
+/// How far a shown corner is kept from solids where the walking world
+/// allows (a viewer's policy, [`Walker::settle_way`]): a walker's width
+/// (two radii) between the walker standing there and any steep solid.
+pub const CORNER_CLEAR_RADII: f64 = 2.0;
+
+/// How far a crowded corner may be moved off the solids it meets (units
+/// on the ground), in steps of [`CORNER_STEP`].
+pub const CORNER_MOVE_MOST: f64 = 96.0;
+pub const CORNER_STEP: f64 = 8.0;
+
+/// A way that comes back within this many units (on the ground) of a
+/// point it passed, after more than [`LOOP_LONGER`] times that far along
+/// it, returns to a place it passed: the part between is cut
+/// ([`Walker::settle_way`]; a viewer's policy).
+pub const LOOP_NEAR: f64 = 96.0;
+pub const LOOP_LONGER: f64 = 4.0;
+
+/// What [`Walker::settle_way`] changed: corners moved clear, corners left
+/// crowded (no clear place within reach), loops cut.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Settled {
+    pub moved: usize,
+    pub crowded: usize,
+    pub loops: usize,
+}
+
+/// Cuts out of `points` each stretch after which the way comes back within
+/// [`LOOP_NEAR`] of a point it passed, more than [`LOOP_LONGER`] times that
+/// distance further along it (the ends kept). Returns how many were cut.
+pub fn cut_loops(points: &mut Vec<[f64; 3]>) -> usize {
+    let ground = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]);
+    let mut cut = 0;
+    let mut i = 0;
+    while i + 2 < points.len() {
+        let mut along = 0.0;
+        let mut back = None;
+        for j in i + 1..points.len() {
+            along += ground(points[j - 1], points[j]);
+            let d = ground(points[i], points[j]);
+            if j > i + 1 && d <= LOOP_NEAR && along > LOOP_LONGER * d.max(LOOP_NEAR) {
+                back = Some(j);
+            }
+        }
+        match back {
+            Some(j) => {
+                points.drain(i + 1..j);
+                cut += 1;
+            }
+            None => i += 1,
+        }
+    }
+    cut
+}
 
 /// What [`Walker::check_way`] found: the units its copy walked along the
 /// way, whether it reached the way's end, and where it was refused (its
@@ -1796,6 +1852,17 @@ impl Walker {
     /// units. Reading only: the walker is not moved. `None` with no
     /// character yet or a way of less than two points.
     pub fn check_way(&self, points: &[[f64; 3]], most: f64) -> Option<WayCheck> {
+        self.check_way_with(points, most, CHECK_SLIDE_RADII)
+    }
+
+    /// [`Walker::check_way`] letting the copy slide `slide_radii` radii off
+    /// a leg (a measurement's comparison with another policy).
+    pub fn check_way_with(
+        &self,
+        points: &[[f64; 3]],
+        most: f64,
+        slide_radii: f64,
+    ) -> Option<WayCheck> {
         let c0 = self.character.as_ref()?;
         if points.len() < 2 {
             return None;
@@ -1822,7 +1889,7 @@ impl Walker {
             let from = c.feet;
             // Brushing along a wall is walking: only a stop, a drop or a
             // slide of several radii off the leg refuses it.
-            let slide = CHECK_SLIDE_RADII * c.params.radius;
+            let slide = slide_radii * c.params.radius;
             let p = c.walk_toward_within(world, *to, slide);
             out.checked += ground(from, p.feet);
             if !p.reached {
@@ -1834,6 +1901,132 @@ impl Walker {
         }
         out.whole = true;
         Some(out)
+    }
+
+    /// The horizontal push away from the steep solids (walls, posts, not
+    /// floors) that come within `clear` units of a walker standing with
+    /// its feet at `p` (its capsule above the step height, widened by
+    /// `clear`), summed over them; `None` when none does or before the
+    /// walker stands.
+    pub fn crowded(&self, p: [f64; 3], clear: f64) -> Option<[f64; 2]> {
+        let c = self.character.as_ref()?;
+        let r = c.params.radius;
+        let lo = p[2] + c.params.step_height + r;
+        let hi = (p[2] + c.params.height - r).max(lo);
+        let (mut scratch, mut out) = (Vec::new(), Vec::new());
+        fo4_walk::Space::contacts(
+            self.live.space(),
+            [[p[0], p[1], lo], [p[0], p[1], hi]],
+            r + clear,
+            0.0,
+            &mut scratch,
+            &mut out,
+        );
+        let mut push = [0.0, 0.0];
+        let mut any = false;
+        for k in &out {
+            if k.normal[2].abs() > 0.7 || k.depth <= 0.0 {
+                continue;
+            }
+            let h = k.normal[0].hypot(k.normal[1]);
+            if h > 1e-6 {
+                push[0] += k.normal[0] / h * k.depth;
+                push[1] += k.normal[1] / h * k.depth;
+                any = true;
+            }
+        }
+        any.then_some(push)
+    }
+
+    /// The way's corners kept a walker's width clear of solids where the
+    /// walking world allows and its loops cut (a viewer's policy, before
+    /// [`Walker::check_way`]): a corner (not the ends) the walking world
+    /// has loaded with a steep solid within [`CORNER_CLEAR_RADII`] radii of
+    /// a walker standing there is moved off along the solids' push, in
+    /// steps of [`CORNER_STEP`] up to [`CORNER_MOVE_MOST`], to the first
+    /// clear place; one with none is left (counted crowded). Then the
+    /// stretches after which the way returns near a place it passed are cut
+    /// ([`cut_loops`]).
+    pub fn settle_way(&self, points: &mut Vec<[f64; 3]>) -> Settled {
+        let mut out = Settled {
+            loops: cut_loops(points),
+            ..Settled::default()
+        };
+        let Some(c) = self.character.as_ref() else {
+            return out;
+        };
+        let clear = CORNER_CLEAR_RADII * c.params.radius;
+        let n = points.len();
+        for corner in points.iter_mut().take(n.saturating_sub(1)).skip(1) {
+            let p = *corner;
+            if !self.loaded_at(p) {
+                continue;
+            }
+            let Some(push) = self.crowded(p, clear) else {
+                continue;
+            };
+            let len = push[0].hypot(push[1]);
+            if len <= 1e-9 {
+                out.crowded += 1;
+                continue;
+            }
+            let dir = [push[0] / len, push[1] / len];
+            let mut moved = None;
+            let mut d = CORNER_STEP;
+            while d <= CORNER_MOVE_MOST + 1e-9 {
+                let q = [p[0] + dir[0] * d, p[1] + dir[1] * d, p[2]];
+                if self.crowded(q, clear).is_none() {
+                    moved = Some(q);
+                    break;
+                }
+                d += CORNER_STEP;
+            }
+            match moved {
+                Some(q) => {
+                    *corner = q;
+                    out.moved += 1;
+                }
+                None => out.crowded += 1,
+            }
+        }
+        out
+    }
+
+    /// How many units of `points` (from the leg nearest the feet on, as far
+    /// as the walking world is loaded and at most `most`) run with a steep
+    /// solid within one radius of a walker standing on them, sampled every
+    /// [`CORNER_STEP`] units; and the units sampled. Measurement only.
+    pub fn crowded_units(&self, points: &[[f64; 3]], most: f64) -> (f64, f64) {
+        let Some(c) = self.character.as_ref() else {
+            return (0.0, 0.0);
+        };
+        let r = c.params.radius;
+        let (mut near, mut all) = (0.0, 0.0);
+        for w in points.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let len = (b[0] - a[0]).hypot(b[1] - a[1]);
+            let steps = (len / CORNER_STEP).ceil().max(1.0) as usize;
+            for k in 0..steps {
+                if all >= most {
+                    return (near, all);
+                }
+                let u = (k as f64 + 0.5) / steps as f64;
+                let p = [
+                    a[0] + (b[0] - a[0]) * u,
+                    a[1] + (b[1] - a[1]) * u,
+                    a[2] + (b[2] - a[2]) * u,
+                ];
+                if !self.loaded_at(p) {
+                    return (near, all);
+                }
+                let each = len / steps as f64;
+                all += each;
+                if self.crowded(p, r).is_some() {
+                    near += each;
+                }
+            }
+        }
+        (near, all)
     }
 
     /// The walker's feet, its space and its present second (`None` before
@@ -4153,6 +4346,113 @@ mod tests {
         assert!(!c.whole && c.refused.is_none());
         assert!(c.checked > 500.0 && c.checked < 700.0, "{c:?}");
         assert_eq!(w.character.as_ref().unwrap().feet, feet);
+    }
+
+    /// The 36th A's return: the line's corners led into rubble, a siding
+    /// and an awning's end, and a way looped. A corner within a walker's
+    /// width of a post is moved off it to a clear place, one in the open
+    /// stays, and a way that comes back to a place it passed is cut there.
+    #[test]
+    fn a_corner_is_kept_a_walkers_width_clear_and_a_loop_is_cut() {
+        let b = Budget::new(1 << 24);
+        let mut world = World::new();
+        world
+            .add_triangles(
+                &[
+                    [
+                        [0.0, -2000.0, 0.0],
+                        [8000.0, -2000.0, 0.0],
+                        [8000.0, 2000.0, 0.0],
+                    ],
+                    [
+                        [0.0, -2000.0, 0.0],
+                        [8000.0, 2000.0, 0.0],
+                        [0.0, 2000.0, 0.0],
+                    ],
+                ],
+                "ground",
+                &b,
+            )
+            .unwrap();
+        world
+            .add_hull(
+                &(0..8)
+                    .map(|i| {
+                        [
+                            if i & 1 == 0 { 980.0 } else { 1020.0 },
+                            if i & 2 == 0 { -40.0 } else { 40.0 },
+                            if i & 4 == 0 { 0.0 } else { 200.0 },
+                        ]
+                    })
+                    .collect::<Vec<_>>(),
+                0.0,
+                "post",
+                &b,
+            )
+            .unwrap();
+        world.rebuild(256.0, &b).unwrap();
+        let land: std::collections::BTreeSet<[i32; 2]> = [[0, 0], [0, -1]].into_iter().collect();
+        let start = Point {
+            t: 0.0,
+            space: key(1),
+            pos: [500.0, 0.0, 5.0],
+            facing: None,
+        };
+        let mut w = Walker::new(
+            world,
+            vec![None, None],
+            Script::parse("0 face 0\n2 end\n").unwrap(),
+            Options::default(),
+        )
+        .unwrap()
+        .with_land(Some(land));
+        let _ = w.step(0.0, Some(&start)).unwrap();
+        let feet = w.character.as_ref().unwrap().feet;
+        let clear = CORNER_CLEAR_RADII * w.character.as_ref().unwrap().params.radius;
+        // A corner 20 units off the post's face, one in the open.
+        let mut way = vec![
+            feet,
+            [1000.0, 60.0, 0.0],
+            [1500.0, 500.0, 0.0],
+            [2000.0, 500.0, 0.0],
+        ];
+        assert!(w.crowded(way[1], clear).is_some());
+        assert!(w.crowded(way[2], clear).is_none());
+        let s = w.settle_way(&mut way);
+        assert_eq!(
+            s,
+            Settled {
+                moved: 1,
+                crowded: 0,
+                loops: 0
+            }
+        );
+        assert!(
+            way[1][1] >= 40.0 + clear && way[1][1] <= 40.0 + clear + CORNER_STEP + 16.0,
+            "{way:?}"
+        );
+        assert!((way[1][0] - 1000.0).abs() < 1.0);
+        assert!(w.crowded(way[1], clear).is_none());
+        assert_eq!(way[2], [1500.0, 500.0, 0.0]);
+        // The shown way's units within one radius of the post.
+        let (near, all) = w.crowded_units(&[[900.0, 50.0, 0.0], [1100.0, 50.0, 0.0]], 1000.0);
+        assert!(near > 50.0 && near < all, "{near} {all}");
+        // A way out and back round a block: the stretch is cut.
+        let mut looped = vec![
+            [0.0, 0.0, 0.0],
+            [500.0, 0.0, 0.0],
+            [500.0, 400.0, 0.0],
+            [40.0, 400.0, 0.0],
+            [40.0, 60.0, 0.0],
+            [0.0, 1000.0, 0.0],
+        ];
+        assert_eq!(cut_loops(&mut looped), 1);
+        assert_eq!(
+            looped,
+            vec![[0.0, 0.0, 0.0], [40.0, 60.0, 0.0], [0.0, 1000.0, 0.0]]
+        );
+        let mut straight = vec![[0.0, 0.0, 0.0], [500.0, 0.0, 0.0], [500.0, 400.0, 0.0]];
+        assert_eq!(cut_loops(&mut straight), 0);
     }
 
     /// The 32nd sessions: `blocked - low obstacle` against a barricade's

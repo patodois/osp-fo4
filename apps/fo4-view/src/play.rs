@@ -3629,7 +3629,27 @@ mod enabled {
                             let ground =
                                 |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]);
                             if let Some(r) = router.as_mut() {
-                                if let Some((ask, got, secs)) = r.poll() {
+                                if let Some((ask, mut got, secs)) = r.poll() {
+                                    // Corners kept a walker's width clear of
+                                    // the walking world's solids, loops cut
+                                    // (`Walker::settle_way`), before the check.
+                                    let settled = match &mut got {
+                                        Ok(w) if ask.space == space => {
+                                            Some(self.walker.settle_way(&mut w.points))
+                                        }
+                                        _ => None,
+                                    };
+                                    if let Some(st) =
+                                        settled.filter(|x| x.moved + x.crowded + x.loops > 0)
+                                    {
+                                        println!(
+                                            "play: objective route at {:.3} s of the run: {} corners moved clear of solids, {} left crowded, {} loops cut",
+                                            run.now(),
+                                            st.moved,
+                                            st.crowded,
+                                            st.loops
+                                        );
+                                    }
                                     let report = match &got {
                                         Ok(w) => format!(
                                             "way {:.0} units, {} corners ({} cells, {} meshes, {} triangles, put on {:.0}/{:.0})",

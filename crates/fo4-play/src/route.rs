@@ -291,11 +291,13 @@ pub fn way_weighed(
         {
             return None;
         }
-        let water = m
-            .triangles
-            .get(t)
-            .is_some_and(|x| x.flags[0] & WATER_BIT != 0);
-        Some(if water { wet } else { 1.0 })
+        let tri = m.triangles.get(t);
+        let water = tri.is_some_and(|x| x.flags[0] & WATER_BIT != 0);
+        // A triangle with an open edge lies at the meshes' border (a wall,
+        // a hole's rim): weighed a little more, so that of two ways of one
+        // length the one with room either side is taken.
+        let border = tri.is_some_and(|x| x.edges.contains(&-1));
+        Some(if water { wet } else { 1.0 } * if border { BORDER_WEIGHT } else { 1.0 })
     };
     let search = |avoid: &[[f64; 3]]| {
         graph.find_path_between_with(s, start, g, goal, b, &|n| weight(avoid, n))
@@ -334,6 +336,12 @@ pub fn way_weighed(
         snapped: [ground(from, start), ground(to, goal)],
     })
 }
+
+/// What the way's search weighs a triangle with an open edge (the meshes'
+/// border: a wall's foot, a hole's rim) against one inside (a viewer's
+/// policy since the thirty-eighth round): of two ways about as long, the
+/// one away from the border.
+pub const BORDER_WEIGHT: f64 = 1.25;
 
 /// How far a corner of the way is moved off the meshes' edge it turns
 /// round (game units on the ground), at most half the crossing edge: the
