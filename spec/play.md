@@ -2913,7 +2913,7 @@ pieces and a shrub, one a slide) and searched round them again, because each req
 round its own refused places only (the fortieth round's choice): the line came back to the same refused legs, the
 person went in and back. Now a place the way's check refuses is kept for the session in its space
 (`fo4_play::route::Refused`, at most 48 a space, the oldest first out) and every later request leaves it out
-(`play::with_session`), unless the reference that held the check is a door, which the run may open
+(`play::with_session`), unless the reference that held the check is an actor or a door, which move or open
 (`route::refused_kept`); a slide at the feet is still said, not searched round, and not kept. When no way is left
 round the kept places the search falls back to the meshes' own way, as before. Viewer policy.
 
