@@ -430,6 +430,24 @@ pub fn held_kind(sig: [u8; 4], fixed: Option<bool>) -> Option<&'static str> {
     })
 }
 
+/// The view's heading a hold is said from: the one when the hold began
+/// (`since`, the hold's first second), kept while the same hold lasts, so
+/// that the side is that of the contact as the person saw it when held,
+/// not as a later turn of the view or a strafe on shows it (the 36th B's
+/// rail read `ahead` and `behind`). Viewer policy. Returns what to keep:
+/// the hold's second and that heading.
+pub fn hold_view(
+    kept: Option<(f64, Option<f64>)>,
+    since: Option<f64>,
+    view: Option<f64>,
+) -> Option<(f64, Option<f64>)> {
+    let since = since?;
+    match kept {
+        Some((s, h)) if s == since && h.is_some() => Some((s, h)),
+        _ => Some((since, view)),
+    }
+}
+
 /// What the held cue keeps between frames: [`held_status`]'s text, the
 /// direction toward the contact, the feet where it was last given and that
 /// second ([`held_cue`]).
@@ -441,7 +459,8 @@ pub type HeldKept = (String, Option<[f64; 2]>, [f64; 3], f64);
 /// last given) for [`HELD_LINGER`] after it stops giving one while the feet
 /// stay within [`HELD_LINGER_ACROSS`] of where it was; the side is said
 /// again from the heading each frame, so a person turning to look sees it
-/// come ahead. Returns the cue and what to keep.
+/// come ahead. The play window gives the heading the hold began with
+/// ([`hold_view`]). Returns the cue and what to keep.
 pub fn held_cue(
     held: Option<(f64, Option<f64>, bool)>,
     toward: Option<[f64; 2]>,
@@ -582,6 +601,54 @@ mod tests {
         assert!((2..7).all(white));
         assert!(!white(7));
         assert!(text("").is_none());
+    }
+
+    /// The 36th B: a rail met at the left read `ahead` after the view
+    /// turned, and `behind` after a strafe on: the side is said from the
+    /// view the hold began with, for as long as that hold lasts.
+    #[test]
+    fn the_side_of_a_hold_is_said_from_the_view_it_began_with() {
+        let feet = [0.0, 0.0, 0.0];
+        let tall = Some((10.0, Some(100.0), false));
+        // Held facing +X (heading 0) with the contact at +Y: at the left.
+        let v = hold_view(None, Some(10.0), Some(0.0));
+        assert_eq!(v, Some((10.0, Some(0.0))));
+        let (cue, _) = held_cue(
+            tall,
+            Some([0.0, 1.0]),
+            v.and_then(|x| x.1),
+            feet,
+            11.0,
+            None,
+        );
+        assert_eq!(cue.as_deref(), Some("blocked - at your left"));
+        // The view turns toward the contact (heading 90): the same hold
+        // keeps the side it began with.
+        let v = hold_view(v, Some(10.0), Some(90.0));
+        assert_eq!(v, Some((10.0, Some(0.0))));
+        let (cue, _) = held_cue(
+            tall,
+            Some([0.0, 1.0]),
+            v.and_then(|x| x.1),
+            feet,
+            11.5,
+            None,
+        );
+        assert_eq!(cue.as_deref(), Some("blocked - at your left"));
+        // A new hold is said from the view then.
+        let v = hold_view(v, Some(20.0), Some(90.0));
+        assert_eq!(v, Some((20.0, Some(90.0))));
+        let tall2 = Some((20.0, Some(100.0), false));
+        let (cue, _) = held_cue(
+            tall2,
+            Some([0.0, 1.0]),
+            v.and_then(|x| x.1),
+            feet,
+            21.0,
+            None,
+        );
+        assert_eq!(cue.as_deref(), Some("blocked - ahead"));
+        assert_eq!(hold_view(v, None, Some(0.0)), None);
     }
 
     /// The 36th sessions: a long objective aid was cut at the window's

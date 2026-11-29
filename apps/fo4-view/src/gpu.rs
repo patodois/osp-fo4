@@ -2236,6 +2236,7 @@ fn hud_update(
     mut status: Local<String>,
     mut platform_end: Local<Option<f64>>,
     mut held_kept: Local<Option<crate::hud::HeldKept>>,
+    mut held_view: Local<Option<(f64, Option<f64>)>>,
     pending: Option<Res<PendingScene>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut quads: Query<(&mut HudQuad, &mut Transform, &mut Visibility)>,
@@ -2294,9 +2295,14 @@ fn hud_update(
     // The held cue when no platform speaks (`--play-held-cue`, viewer aid).
     let platform = match seen.feet {
         Some(feet) => {
-            // The side is said from where the person looks (the view),
-            // else the walker's heading.
+            // The side is said from where the person looked (the view,
+            // else the walker's heading) when the hold began.
             let view = person.as_ref().map(|x| x.person.heading).or(seen.heading);
+            *held_view = crate::hud::hold_view(*held_view, seen.held.map(|h| h.since), view);
+            let view = match *held_view {
+                Some((_, Some(h))) => Some(h),
+                _ => view,
+            };
             let (cue, keep) = crate::hud::held_cue(
                 seen.held.map(|h| (h.since, h.top, h.edge)),
                 seen.held.and_then(|h| h.toward),
