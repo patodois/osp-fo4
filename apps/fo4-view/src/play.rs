@@ -2126,6 +2126,8 @@ mod enabled {
     /// ahead` when it stopped where the walking world ends, `checked` when
     /// it walked the way whole, `held N units ahead` when it was refused
     /// there after the searches round it, in the brackets after the way.
+    /// (The window says it through [`route_line_door`]; kept for the tests' readings.)
+    #[cfg(test)]
     pub fn route_line_checked(
         feet: [f64; 3],
         heading: Option<f64>,
