@@ -487,8 +487,10 @@ stays over a newer answer that is not shorter or whose ways were all refused (`r
 draws only `preparing: S of T s` until the hand-over and holds the clock there until a key, the window-only work waits
 for the second (`play::FromStage`, `play::SeekCost`). The quiet stand-in is a person shape of our own boxes, scaled by
 the placement (`fo4_render::timeline::figure_boxes`). `route_walk` counts side cues that flip after being obeyed and reads the line along a
-record (`FO4_ROUTE_WALK_RECORD`). Next: the lower end of the first lift ride (the disk drawn over the eye half a second after the change of space, not
-explained by the published parts' boxes), a person to play the yard and the fork's return with these, the first house's
+record (`FO4_ROUTE_WALK_RECORD`). Next: a pocket past the back yard where the headless person (door walk, seed 1; round 40's choices held seed 3 at
+the same place) stands from about 670 s to the end, every way asked there running through a place blocked 80 units
+from the feet that the search keeps (the walker's own triangles); the lower end of the first lift ride (the disk
+drawn over the eye half a second after the change of space, not explained by the published parts' boxes), a person to play the yard and the fork's return with these, the first house's
 repeated activation cue, the vault landing cue into an upright, the house cue round furniture, the lower-town load
 peaks (about 4.8 to 4.9 GB in the 39th sessions), and round 34's leftovers.
 
