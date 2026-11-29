@@ -2928,8 +2928,10 @@ back` with the objective 316 units ahead).
 **The shown way kept; short legs folded.** A newer answer asked only because the walker walked on (256 units) does not
 replace the shown way while the feet stay within 96 units of it and the newer way is not shorter by more than 128
 units (`route::keeps_shown`): the 39th F's person turned as `343 units to the left` said, walked on, and the way
-asked again from there named another corner, `341 units to the right`. Not when the shown way's check was refused or
-the walker is held. The next turn folds a corner whose leg on is shorter than 128 units into the next one while each
+asked again from there named another corner, `341 units to the right`. It stays too over a request whose ways the
+check all refused, while the feet are on it (`route::keeps_shown_over`: in the headless walk back from the fork the
+best refused way replaced a shown way that walked and named another side). Not when the shown way's check was refused
+or the walker is held. The next turn folds a corner whose leg on is shorter than 128 units into the next one while each
 folded corner lies within 64 units of the straight line from the feet (`route::next_turn`, `FOLD_LEG`, `FOLD_OFF`);
 the way's check starts from the turn so named. Viewer policy.
 

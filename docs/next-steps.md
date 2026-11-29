@@ -482,7 +482,7 @@ Forty-first-round fixes (the thirty-ninth sessions; `spec/play.md`, the thirty-n
 39th B's own path, every request by the fenced back yard was refused at the same places and searched round only its
 own, so the line led back into the yard; the session now keeps the refused places of a space and leaves them out of
 every later request (`route::Refused`, not an actor's or a door's), a hold with no side is never said with `turn back`, the shown way
-stays over a newer answer that is not shorter (`route::keeps_shown`), short legs fold into the next turn
+stays over a newer answer that is not shorter or whose ways were all refused (`route::keeps_shown_over`), short legs fold into the next turn
 (`route::next_turn`), and a held place is said until passed (`route::HoldSaid`, `play::hold_kept`). A later start
 draws only `preparing: S of T s` until the hand-over and holds the clock there until a key, the window-only work waits
 for the second (`play::FromStage`, `play::SeekCost`). The quiet stand-in is a person shape of our own boxes, scaled by
