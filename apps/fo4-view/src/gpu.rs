@@ -2533,12 +2533,6 @@ fn hud_update(
 #[cfg(feature = "script-event")]
 #[derive(Default)]
 struct PlayDrawn {
-    /// The space whose drawn platform shapes last followed their parts
-    /// (`None` since a new scene was spawned): until then the eye stays
-    /// over a carrying part's stored top (`crate::scene::eye_over_parts`).
-    followed_space: Option<fo4_plugin::FormKey>,
-    /// The walker's space and the run's second it was first seen in.
-    space_since: Option<(fo4_plugin::FormKey, f64)>,
     /// With `--timeline-quiet-markers`: the cast's stand-ins, each place
     /// and display name (`crate::timeline::CastScene::standins`).
     standins: Vec<([f64; 3], String)>,
@@ -4275,7 +4269,6 @@ fn play_scripted(
             };
             drawn.spawned.clear();
             drawn.applied = None;
-            drawn.followed_space = None;
             if r.keep_cast || !p.casts() {
                 commands.insert_resource(scene);
                 drawn.uploading = Some((1, loaded));
@@ -4310,7 +4303,6 @@ fn play_scripted(
             loaded.started = std::time::Instant::now();
             commands.insert_resource(scene);
             drawn.uploading = Some((1, loaded));
-            drawn.followed_space = None;
         }
     }
     let mut ready = pending.is_none() && !p.loading() && drawn.held.is_none();
@@ -4442,39 +4434,12 @@ fn play_scripted(
         // --play-keys: the camera looks where the person looks (the walker
         // takes the look a frame or so later).
         let look = person.as_ref().map(|x| (x.person.heading, x.person.pitch));
-        let eye_h = fo4_walk::Params::PROVISIONAL.eye_height;
-        // The eye over the platforms' parts as drawn: until the new
-        // scene's shapes follow their parts they stand at their stored
-        // places, and a part drawn where the run's last slice put it may
-        // lag the walker going down (the lower end of the first lift ride).
-        let here = |k: &fo4_plugin::FormKey| {
-            seen.space.as_ref().is_some_and(|s| {
-                s.object_id == k.object_id && s.plugin.eq_ignore_ascii_case(&k.plugin)
-            })
-        };
-        let unfollowed = drawn.followed_space.is_none() || drawn.followed_space != seen.space;
-        if let Some(sp) = seen.space.as_ref() {
-            if drawn.space_since.as_ref().is_none_or(|x| &x.0 != sp) {
-                drawn.space_since = Some((sp.clone(), seen.t));
-            }
-        }
-        let crossed = drawn
-            .space_since
-            .as_ref()
-            .is_some_and(|x| seen.t - x.1 <= crate::scene::EYE_OVER_CROSSING);
-        let eye_z = crate::scene::eye_over_parts(
-            feet[2] + eye_h,
-            eye_h,
-            feet,
-            unfollowed,
-            crossed,
-            seen.platforms
-                .iter()
-                .filter(|pl| here(&pl.space))
-                .flat_map(|pl| pl.parts.iter()),
-        );
         let state = FlyState {
-            eye: [feet[0], feet[1], eye_z],
+            eye: [
+                feet[0],
+                feet[1],
+                feet[2] + fo4_walk::Params::PROVISIONAL.eye_height,
+            ],
             yaw: match look {
                 Some((h, _)) => h.to_radians(),
                 None => seen.heading.map_or(fly.state.yaw, f64::to_radians),
@@ -4499,9 +4464,6 @@ fn play_scripted(
         play_live(p, drawn, None, &mut instances);
         if let Some(pp) = platforms.as_deref_mut() {
             follow_platforms(&seen, pp, &mut instances, skins.is_some());
-            if !seen.platforms.is_empty() {
-                drawn.followed_space = seen.space.clone();
-            }
         }
         // `--draw-cast-settles`: the places whose ground the play thread
         // is asked for.
