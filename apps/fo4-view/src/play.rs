@@ -1766,7 +1766,10 @@ mod enabled {
     /// nothing to fight here in this build` (never a bare `it`). ` (not
     /// run in this build)` when the act is not one the play mode gives the
     /// run; `objective: here - the records name no act for what comes next`
-    /// when there is none, and when none stands near what the next stages
+    /// when there is none. When none stands near, the nearest subject with
+    /// a place in this space and a name or a kind, with its distance and
+    /// side (`objective: here - next: enter the marked area, 1450 units to
+    /// the left`; since the thirty-ninth round), else what the next stages
     /// wait for in general words and that it is not here (`objective: here
     /// - next: entering a place, not here (none within 512 units)`).
     pub fn here_line(feet: [f64; 3], heading: Option<f64>, acts: &[HereAct]) -> String {
@@ -1783,6 +1786,29 @@ mod enabled {
         };
         let Some((d, (act, name, at, kind))) = acts.iter().find_map(|a| near(&a.2).map(|d| (d, a)))
         else {
+            // None near: the nearest subject with a place, by its name or
+            // kind, its distance and side (the 37th session's `entering a
+            // place, not here` left the place unsaid).
+            let nearest = acts
+                .iter()
+                .filter_map(|a| {
+                    let p = a.2?;
+                    Some(((p[0] - feet[0]).hypot(p[1] - feet[1]), p, a))
+                })
+                .min_by(|x, y| x.0.total_cmp(&y.0));
+            if let Some((d, p, (act, name, _, kind))) = nearest {
+                let what = match (name, kind) {
+                    (Some(n), _) => Some(format!("{} {n}", act.verb())),
+                    (None, Some(k)) => Some(format!("{} the {k}", act.verb())),
+                    (None, None) => None,
+                };
+                if let Some(what) = what.filter(|_| *act != Act::Defeat) {
+                    return format!(
+                        "objective: here - next: {what}, {d:.0} units {}",
+                        cue_side(feet, heading, p)
+                    );
+                }
+            }
             let mut general: Vec<&str> = Vec::new();
             for (act, ..) in acts {
                 let g = act_in_general(*act);
@@ -1957,14 +1983,24 @@ mod enabled {
     /// from where no stored mesh lay and the line kept `no stored way` at
     /// the top, the ask's place on the ground unchanged).
     pub const ROUTE_RENEW_AFTER_NONE: f64 = 64.0;
+    /// How long (seconds of the walker's clock) a hold lasts before the
+    /// way is asked again from where the walker is held, when it was asked
+    /// [`ROUTE_RENEW_HELD_MOVED`] units or more from there (viewer policy,
+    /// the thirty-ninth round: a person held at a corner kept a line asked
+    /// up to 256 units back, whose check said nothing of the hold).
+    pub const ROUTE_RENEW_HELD: f64 = 1.5;
+    pub const ROUTE_RENEW_HELD_MOVED: f64 = 16.0;
 
     /// Whether the way is asked for again: no ask yet, another space or
     /// goal, the feet [`ROUTE_RENEW`] from where it was asked in three
     /// dimensions (a lift moves the feet up, not along the ground), or
-    /// [`ROUTE_RENEW_AFTER_NONE`] when the answer was that there is none.
+    /// [`ROUTE_RENEW_AFTER_NONE`] when the answer was that there is none,
+    /// or [`ROUTE_RENEW_HELD_MOVED`] while the walker has been held
+    /// [`ROUTE_RENEW_HELD`] seconds (`held_long`).
     pub fn route_renew(
         asked: Option<(&FormKey, [f64; 3], [f64; 3])>,
         none: bool,
+        held_long: bool,
         space: &FormKey,
         to: [f64; 3],
         feet: [f64; 3],
@@ -1978,6 +2014,7 @@ mod enabled {
             || ground(goal, to) > ROUTE_SAME_GOAL
             || moved > ROUTE_RENEW
             || (none && moved > ROUTE_RENEW_AFTER_NONE)
+            || (held_long && moved >= ROUTE_RENEW_HELD_MOVED)
     }
 
     /// The objective aid's words with the way over the stored meshes
@@ -3900,9 +3937,14 @@ mod enabled {
                                     avoid.clear();
                                 }
                                 let none = matches!(way.as_ref(), Some((_, Err(_))));
+                                let held_long = match (self.walker.held(), self.walker.place()) {
+                                    (Some(h), Some((_, _, t))) => t - h.since > ROUTE_RENEW_HELD,
+                                    _ => false,
+                                };
                                 let renew = route_renew(
                                     asked.as_ref().map(|q| (&q.space, q.from, q.to)),
                                     none,
+                                    held_long,
                                     &space,
                                     to,
                                     feet,
@@ -5084,6 +5126,22 @@ mod enabled {
                 "objective: here - next: entering a place or talking to someone, not here (none within 512 units)"
             );
             assert!(!line.contains("nothing it names"));
+            // The 37th's `entering a place, not here`: where the records
+            // give the place's kind, the nearest is named with its
+            // distance and side.
+            let far_area: Vec<HereAct> = vec![
+                (Act::Talk, None, Some([0.0, -4000.0, 0.0]), None),
+                (
+                    Act::Enter,
+                    None,
+                    Some([0.0, 1450.0, 0.0]),
+                    Some("marked area".into()),
+                ),
+            ];
+            assert_eq!(
+                here_line([0.0; 3], Some(0.0), &far_area),
+                "objective: here - next: enter the marked area, 1450 units to the left"
+            );
             let door: Vec<HereAct> = vec![(
                 Act::Enter,
                 None,
@@ -5168,14 +5226,67 @@ mod enabled {
             let to = [5000.0, 0.0, 0.0];
             let from = [0.0, 0.0, 0.0];
             let asked = Some((&space, from, to));
-            assert!(route_renew(None, false, &space, to, from));
-            assert!(!route_renew(asked, false, &space, to, [100.0, 0.0, 0.0]));
+            assert!(route_renew(None, false, false, &space, to, from));
+            assert!(!route_renew(
+                asked,
+                false,
+                false,
+                &space,
+                to,
+                [100.0, 0.0, 0.0]
+            ));
             // Up the lift: 1000 units, nothing on the ground.
-            assert!(route_renew(asked, false, &space, to, [0.0, 0.0, 1000.0]));
+            assert!(route_renew(
+                asked,
+                false,
+                false,
+                &space,
+                to,
+                [0.0, 0.0, 1000.0]
+            ));
             // No way found: 80 units on asks again, 40 do not.
-            assert!(route_renew(asked, true, &space, to, [80.0, 0.0, 0.0]));
-            assert!(!route_renew(asked, true, &space, to, [40.0, 0.0, 0.0]));
-            assert!(!route_renew(asked, false, &space, to, [80.0, 0.0, 0.0]));
+            assert!(route_renew(
+                asked,
+                true,
+                false,
+                &space,
+                to,
+                [80.0, 0.0, 0.0]
+            ));
+            assert!(!route_renew(
+                asked,
+                true,
+                false,
+                &space,
+                to,
+                [40.0, 0.0, 0.0]
+            ));
+            assert!(!route_renew(
+                asked,
+                false,
+                false,
+                &space,
+                to,
+                [80.0, 0.0, 0.0]
+            ));
+            // Held a while 100 units on: asked again from there, once.
+            assert!(route_renew(
+                asked,
+                false,
+                true,
+                &space,
+                to,
+                [100.0, 0.0, 0.0]
+            ));
+            let here = Some((&space, [100.0, 0.0, 0.0], to));
+            assert!(!route_renew(
+                here,
+                false,
+                true,
+                &space,
+                to,
+                [100.0, 0.0, 0.0]
+            ));
         }
 
         /// The way's check against the walking world is said in its

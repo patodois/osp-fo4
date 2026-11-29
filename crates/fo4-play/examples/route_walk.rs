@@ -60,7 +60,8 @@ struct Follow {
     /// seconds held.
     hold: Option<(f64, [f64; 3])>,
     /// `FO4_ROUTE_WALK_ROUND38=1`: round 38's choices (the last refused
-    /// way shown, no shown leg kept), for a comparison.
+    /// way shown, no shown leg kept, no way asked again where held), for a
+    /// comparison.
     last_refused: bool,
     no_keep: bool,
 }
@@ -74,16 +75,23 @@ struct Follow {
 struct Person {
     seed: u64,
     phase: Phase,
+    /// Holds in a row with almost no walk: at the second the person steps
+    /// aside as the line's hold words say (the side a walk round finds
+    /// room on, else back), as the 37th session's person did at contacts.
+    stuck: u32,
 }
 
 enum Phase {
     Reading {
         ready: f64,
     },
+    /// Walking a leg toward `turn`; `aside`: a step clear of a hold, not a
+    /// leg the line names.
     Walking {
         from: [f64; 3],
         length: f64,
         turn: [f64; 3],
+        aside: bool,
     },
 }
 
@@ -167,7 +175,11 @@ impl Follow {
         // ROUTE_RENEW units walked); the autopilot's also at a turn and
         // when held.
         let renew = if self.person.is_some() {
-            self.asked_from.is_none_or(|f| ground(f, feet) > 256.0)
+            // As the window (`play::route_renew`): after 256 units, or
+            // held 1.5 s 16 units or more from where it was asked.
+            let held_long = !self.no_keep && self.walker.held().is_some_and(|h| t - h.since > 1.5);
+            self.asked_from
+                .is_none_or(|f| ground(f, feet) > 256.0 || (held_long && ground(f, feet) >= 16.0))
         } else {
             self.asked_from.is_none_or(|f| ground(f, feet) > 256.0)
                 || near_turn
@@ -215,9 +227,14 @@ impl Follow {
         };
         let mut out = self.lines.borrow_mut();
         let stop = match &p.phase {
-            Phase::Walking { from, length, turn } => {
+            Phase::Walking {
+                from,
+                length,
+                turn,
+                aside,
+            } => {
                 let walked = ground(*from, feet);
-                let other = shown.is_some_and(|s| ground(s, *turn) > route::ARRIVE);
+                let other = !aside && shown.is_some_and(|s| ground(s, *turn) > route::ARRIVE);
                 (walked >= *length || held || other).then(|| {
                     let why = if walked >= *length {
                         "walked it"
@@ -232,6 +249,11 @@ impl Follow {
             Phase::Reading { .. } => None,
         };
         if let Some((walked, why)) = stop {
+            if why == "held" && walked < 24.0 {
+                p.stuck += 1;
+            } else {
+                p.stuck = 0;
+            }
             let _ = writeln!(
                 out,
                 "{t:.3}\tperson stops after {walked:.0} units ({why}) at {:.0},{:.0},{:.0}",
@@ -255,6 +277,39 @@ impl Follow {
         if t < ready {
             return;
         }
+        // Held twice in a row: a step aside where a walk round the place
+        // finds room, else back.
+        if p.stuck >= 2 {
+            p.stuck = 0;
+            let d = [at[0] - feet[0], at[1] - feet[1]];
+            let l = d[0].hypot(d[1]).max(1e-9);
+            let d = [d[0] / l, d[1] / l];
+            let room = self.way.as_ref().map_or(walker::Room::Neither, |w| {
+                self.walker.room_beside(w, feet, None)
+            });
+            let step = match room {
+                walker::Room::Left => [-d[1], d[0]],
+                walker::Room::Right => [d[1], -d[0]],
+                walker::Room::Neither => [-d[0], -d[1]],
+            };
+            let to = [feet[0] + step[0] * 80.0, feet[1] + step[1] * 80.0, feet[2]];
+            let _ = writeln!(
+                out,
+                "{t:.3}\tperson steps aside ({room:?}) toward {:.0},{:.0}",
+                to[0], to[1]
+            );
+            p.phase = Phase::Walking {
+                from: feet,
+                length: 70.0,
+                turn: to,
+                aside: true,
+            };
+            self.walker.push_command(Event {
+                t,
+                command: Command::Toward(to[0], to[1]),
+            });
+            return;
+        }
         let d = ground(feet, at);
         let bearing = (at[1] - feet[1]).atan2(at[0] - feet[0]).to_degrees();
         let aim = p.draw() * Person::AIM;
@@ -268,6 +323,7 @@ impl Follow {
             from: feet,
             length,
             turn: at,
+            aside: false,
         };
         self.walker.push_command(Event {
             t,
@@ -492,6 +548,7 @@ fn run() -> Result<(), E> {
                     .and_then(|v| v.parse().ok())
                     .unwrap_or(0x9E37_79B9_7F4A_7C15),
                 phase: Phase::Reading { ready: 0.0 },
+                stuck: 0,
             }),
         hold: None,
         last_refused: std::env::var("FO4_ROUTE_WALK_ROUND38").is_ok_and(|v| v == "1"),
