@@ -2917,8 +2917,8 @@ person went in and back. Now a place the way's check refuses is kept for the ses
 (`route::refused_kept`); a slide at the feet is still said, not searched round, and not kept. When no way is left
 round every place, the search goes round the newer half of them, then the newer quarter and so on, and only then
 takes the meshes' own way (`route::way_weighed`; the first headless walk with kept places, round them all or none,
-was shown the same refused way five times a request past the yard). The holds at about one place add up over the
-person's steps back (`route::HeldTally`), so a person who pushes a second at a time against a hold has the way asked
+was shown the same refused way five times a request past the yard). The holds within 128 units of where they began add
+up over the person's steps back (`route::HeldTally`), so a person who pushes a second at a time against a hold has the way asked
 again from there as after one long hold. Viewer policy.
 
 **No `turn back` at a hold.** A hold with no side found by the walk round it is said alone, `held N units ahead`,
