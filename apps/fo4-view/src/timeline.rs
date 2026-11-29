@@ -52,6 +52,10 @@ pub struct Args {
     pub model_graph_idle: bool,
     /// `--actor-effect-stored` (`actor_effect_controller_stored_v1`).
     pub effect_stored: bool,
+    /// `--timeline-quiet-markers`: the markers standing for actors the
+    /// build cannot draw in `fo4_render::timeline::MarkerStyle::QUIET`
+    /// (presentation, the thirty-ninth round).
+    pub quiet_markers: bool,
     /// `--skinned-models-own-nodes` (`model_skinned_own_nodes_every_placement_v1`).
     pub skinned_models: bool,
     /// `--actor-head-conditions` (`npc_head_part_conditions_run_stages_v1`;
@@ -66,6 +70,15 @@ pub struct Args {
     /// `--timeline-ride-model`, `--timeline-ride`
     /// (`fo4_scene::timeline::ride`).
     pub ride: Option<tl::ride::Options>,
+}
+
+/// The markers' style: quiet with `--timeline-quiet-markers`, else loud.
+pub fn marker_style(a: &Args) -> fo4_render::timeline::MarkerStyle {
+    if a.quiet_markers {
+        fo4_render::timeline::MarkerStyle::QUIET
+    } else {
+        fo4_render::timeline::MarkerStyle::LOUD
+    }
 }
 
 /// The timeline read and its frame at the second.
@@ -226,7 +239,13 @@ pub fn finish(
     let (markers, left, mut rules) = c.markers;
     let (shown, first, tags, cast_text, drawn) = match &c.cast {
         Some(cast) => {
-            let d = fo4_render::timeline::cast_markers(build, cast, level, budget)?;
+            let d = fo4_render::timeline::cast_markers_styled(
+                build,
+                cast,
+                level,
+                &marker_style(a),
+                budget,
+            )?;
             let tags: Vec<u32> = d.fallback.iter().map(|f| f.1).collect();
             let text = tl::cast::report(cast, &d.characters, &d.fallback, &d.heads, &d.bind_bones);
             let text = text
@@ -244,8 +263,13 @@ pub fn finish(
                 .map(|m| (m.pos, matches!(m.pose, tl::Pose::Lying { .. })))
                 .collect();
             let first = fo4_render::timeline::next_tag(&build.list);
-            let tags =
-                fo4_render::timeline::append_markers_posed(&mut build.list, &at, first, budget)?;
+            let tags = fo4_render::timeline::append_markers_styled(
+                &mut build.list,
+                &at,
+                first,
+                &marker_style(a),
+                budget,
+            )?;
             let drawn = markers
                 .iter()
                 .map(|m| (m.reference.clone(), m.pos))
@@ -585,7 +609,13 @@ fn cast_with(
         return Ok(None);
     }
     let lit_until = build.list.draws.len();
-    let d = fo4_render::timeline::cast_markers(&mut build, &cast, s.level, budget)?;
+    let d = fo4_render::timeline::cast_markers_styled(
+        &mut build,
+        &cast,
+        s.level,
+        &marker_style(a),
+        budget,
+    )?;
     let lit = light.as_ref().map(|_| {
         let effects: std::collections::BTreeSet<usize> =
             build.effect_draws.iter().copied().collect();

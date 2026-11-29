@@ -1781,6 +1781,7 @@ fn cpu_and_gpu_frames_agree_on_a_timeline_cast_frame() {
         look: fo4_scene::actor::Readings::default(),
         model_graph_idle: false,
         effect_stored: false,
+        quiet_markers: false,
         skinned_models: false,
         head_conditions: false,
         ragdoll_left_out: false,

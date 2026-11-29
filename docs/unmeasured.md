@@ -135,9 +135,11 @@ reach at most 36 units above the feet (a knee for its 120-unit eye; the highest 
 ground beyond" at the land's edge of `--play-land-edge`; since round 35 the side of the holding contact from the view, "ahead", "at your left", "at your right", said again as the view turns; kept up to 8 s after the key is let go while
 the walker stands there, on a row of its own below the objective: a viewer aid), `--play-build-ahead` (the
 walking world of the grid square the walker nears is built on a thread of its own and taken at the crossing; the
-world and the run are the ones a build in place gives, only the wait changes), and `--timeline-cast` (the
+world and the run are the ones a build in place gives, only the wait changes), `--timeline-cast` (the
 run's actors drawn as their characters; how they stand and move is the rules of the `--timeline-*` and
-`--actor-*` rows and of the hypotheses level).
+`--actor-*` rows and of the hypotheses level) and `--timeline-quiet-markers` (since round 39 an actor the build
+cannot draw stands as a slim slate-grey post with a pale cap, 12 units wide, instead of the 40-unit magenta box:
+presentation, nothing about the actor).
 
 ## The pad (`--play-pad`)
 

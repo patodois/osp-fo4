@@ -21,10 +21,43 @@ pub const MARKER_ROOF: f64 = 32.0;
 pub const MARKER_BOX_RGBA: [f32; 4] = [1.0, 0.0, 1.0, 1.0];
 pub const MARKER_ROOF_RGBA: [f32; 4] = [1.0, 1.0, 0.0, 1.0];
 
+/// How a marker is drawn (presentation): the box's half side and height,
+/// the roof's height, the box's colour and the roof's.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MarkerStyle {
+    pub half_side: f64,
+    pub height: f64,
+    pub roof: f64,
+    pub box_rgba: [f32; 4],
+    pub roof_rgba: [f32; 4],
+}
+
+impl MarkerStyle {
+    /// The magenta box with a yellow roof (chosen to look artificial).
+    pub const LOUD: MarkerStyle = MarkerStyle {
+        half_side: MARKER_HALF_SIDE,
+        height: MARKER_HEIGHT,
+        roof: MARKER_ROOF,
+        box_rgba: MARKER_BOX_RGBA,
+        roof_rgba: MARKER_ROOF_RGBA,
+    };
+    /// A slim slate-grey post with a pale cap, for a window a person plays
+    /// in (the 37th session took the magenta box, close by, for a missing
+    /// texture filling the view): a sixth as wide, no colour a missing
+    /// texture is drawn in.
+    pub const QUIET: MarkerStyle = MarkerStyle {
+        half_side: 6.0,
+        height: 110.0,
+        roof: 14.0,
+        box_rgba: [0.36, 0.40, 0.46, 1.0],
+        roof_rgba: [0.78, 0.80, 0.70, 1.0],
+    };
+}
+
 /// The marker's mesh: the box's four sides and bottom on texel 0, the
 /// roof on texel 1 of a 2 x 1 texture.
-fn marker_mesh() -> Mesh {
-    let (s, h, r) = (MARKER_HALF_SIDE, MARKER_HEIGHT, MARKER_ROOF);
+fn marker_mesh(style: &MarkerStyle) -> Mesh {
+    let (s, h, r) = (style.half_side, style.height, style.roof);
     let corners = [[-s, -s], [s, -s], [s, s], [-s, s]];
     let mut vertices = Vec::new();
     let v = |x: f64, y: f64, z: f64, u: f64| Vertex {
@@ -80,12 +113,23 @@ pub fn append_markers_posed(
     first_tag: u32,
     b: &Budget,
 ) -> Result<Vec<u32>> {
+    append_markers_styled(list, at, first_tag, &MarkerStyle::LOUD, b)
+}
+
+/// [`append_markers_posed`] in the style given.
+pub fn append_markers_styled(
+    list: &mut DrawList,
+    at: &[([f64; 3], bool)],
+    first_tag: u32,
+    style: &MarkerStyle,
+    b: &Budget,
+) -> Result<Vec<u32>> {
     let mut tags = Vec::new();
     if at.is_empty() {
         return Ok(tags);
     }
     let mesh = list.meshes.len();
-    append(&mut list.meshes, marker_mesh(), b)?;
+    append(&mut list.meshes, marker_mesh(style), b)?;
     let texture = list.textures.len();
     append(
         &mut list.textures,
@@ -93,7 +137,7 @@ pub fn append_markers_posed(
             mips: Vec::new(),
             width: 2,
             height: 1,
-            rgba: [MARKER_BOX_RGBA, MARKER_ROOF_RGBA].concat(),
+            rgba: [style.box_rgba, style.roof_rgba].concat(),
             mip: 0,
             srgb: false,
         },
@@ -199,6 +243,17 @@ pub fn cast_markers(
     level: fo4_scene::RuleLevel,
     b: &Budget,
 ) -> Result<CastDrawn> {
+    cast_markers_styled(build, cast, level, &MarkerStyle::LOUD, b)
+}
+
+/// [`cast_markers`] with its markers in the style given.
+pub fn cast_markers_styled(
+    build: &mut Build,
+    cast: &fo4_scene::timeline::cast::Cast,
+    level: fo4_scene::RuleLevel,
+    style: &MarkerStyle,
+    b: &Budget,
+) -> Result<CastDrawn> {
     let mut out = CastDrawn::default();
     let mut refused: Vec<(usize, String)> = Vec::new();
     for (k, index) in build.actors.iter().enumerate() {
@@ -265,7 +320,7 @@ pub fn cast_markers(
             )
         })
         .collect();
-    let tags = append_markers_posed(&mut build.list, &at, out.first, b)?;
+    let tags = append_markers_styled(&mut build.list, &at, out.first, style, b)?;
     for ((k, why), tag) in refused.into_iter().zip(tags) {
         out.markers.push(cast.markers[k].clone());
         out.fallback.push((k, tag, why));
@@ -565,6 +620,35 @@ mod tests {
             .iter()
             .flat_map(|o| &o.causes)
             .any(|e| e.code == "ActorPoseMissing"));
+    }
+
+    /// The 37th session took the magenta box, close by, for a missing
+    /// texture filling the view: the quiet style is a slim grey post, no
+    /// texel of it magenta, a sixth as wide.
+    #[test]
+    fn a_quiet_marker_is_a_slim_grey_post() {
+        let mut list = DrawList::default();
+        let b = Budget::new(1 << 20);
+        append_markers_styled(
+            &mut list,
+            &[([0., 0., 0.], false)],
+            0,
+            &MarkerStyle::QUIET,
+            &b,
+        )
+        .unwrap();
+        let t = &list.textures[0];
+        let magenta = |c: &[f32]| c[0] > 0.8 && c[1] < 0.3 && c[2] > 0.8;
+        assert!(t.rgba.chunks(4).all(|c| !magenta(c)), "{:?}", t.rgba);
+        let w = list.meshes[0]
+            .vertices
+            .iter()
+            .map(|v| v.position[0].abs())
+            .fold(0.0, f64::max);
+        assert!(w <= MARKER_HALF_SIDE / 3.0, "{w}");
+        let mut loud = DrawList::default();
+        append_markers(&mut loud, &[[0., 0., 0.]], 0, &b).unwrap();
+        assert!(loud.textures[0].rgba.chunks(4).any(magenta));
     }
 
     #[test]
