@@ -13,6 +13,17 @@
 //! `FO4_ROUTE_WALK_DUMP=1` writes each way's points; each hold met is a
 //! line of its own.
 //!
+//! `FO4_ROUTE_WALK_OBJECTIVE=1` follows the status line's objective
+//! instead of the point: the way goes to the point the window's aid aims
+//! at for the displayed objective (the nearest target whose alias holds a
+//! place, with `--play-objective-target-conditions` only targets whose
+//! stored conditions hold for the run's stages:
+//! `fo4_play::objective::target_holds`), asked again when that point
+//! moves; X Y Z is then only where the walk ends. Each way shown whose next
+//! turn lies behind the walker's facing (more than 135 degrees off, as the
+//! window's `turn back` or `behind you`) is a `reversal` line, counted at
+//! the end.
+//!
 //! ```text
 //! route_walk MANIFEST INPUT OUT_DIR AFTER X Y Z UNTIL [play options] -- [new-game switches...]
 //! ```
@@ -64,6 +75,135 @@ struct Follow {
     /// comparison.
     last_refused: bool,
     no_keep: bool,
+    /// `FO4_ROUTE_WALK_OBJECTIVE=1`: the aid's objective (see the module
+    /// note) and what reading it keeps.
+    objective: Option<ObjectiveFollow>,
+    /// Where the walk ends (X Y Z).
+    end: [f64; 3],
+    /// The bearing the walker faces (degrees from +X toward +Y), from the
+    /// last command that turned it.
+    heading: Option<f64>,
+    /// Ways shown whose next turn lay behind the walker's facing.
+    reversals: Rc<RefCell<u32>>,
+}
+
+/// The window's objective aid as the walk reads it: the displayed
+/// objective (read from the run's timeline when its logs grow), each
+/// target's alias, stored conditions and holder's place.
+#[derive(Default)]
+struct ObjectiveFollow {
+    conditions: bool,
+    logs: (usize, usize),
+    key: Option<(fo4_plugin::FormKey, i32)>,
+    cells: Option<fo4_vm::track::Cells>,
+    ids: std::collections::BTreeMap<(fo4_plugin::FormKey, i32), Vec<i32>>,
+    lists: std::collections::BTreeMap<
+        (fo4_plugin::FormKey, i32),
+        Vec<Vec<fo4_plugin::condition::Condition>>,
+    >,
+    places:
+        std::collections::BTreeMap<fo4_plugin::FormKey, Option<(fo4_plugin::FormKey, [f64; 3])>>,
+    said: String,
+}
+
+impl ObjectiveFollow {
+    /// The point the aid aims at in `space` for feet `feet`, as the
+    /// window's `publish_objective_aim` reads it (no doors: `None` when no
+    /// target stands in this space), and a note of what it read.
+    fn aim(
+        &mut self,
+        run: &View<'_, '_>,
+        space: &fo4_plugin::FormKey,
+        feet: [f64; 3],
+    ) -> (Option<[f64; 3]>, String) {
+        let w = &run.vm.world;
+        let logs = (w.quests.log.len(), w.scenes.log.len());
+        if logs != self.logs {
+            self.logs = logs;
+            self.key = run
+                .timeline()
+                .and_then(|t| fo4_play::state::current_objective(&t.at(run.now())));
+        }
+        let Some((q, o)) = self.key.clone() else {
+            return (None, "no displayed objective".into());
+        };
+        let store = run.store;
+        let b = Budget::new(store.limits.max_memory);
+        let cells = self
+            .cells
+            .get_or_insert_with(|| fo4_vm::track::Cells::read(store));
+        let ids = self.ids.entry((q.clone(), o)).or_insert_with(|| {
+            fo4_play::objective::targets(store, &q, o, &b)
+                .map(|t| t.iter().map(|t| t.alias).collect())
+                .unwrap_or_default()
+        });
+        let lists = self.lists.entry((q.clone(), o)).or_insert_with(|| {
+            fo4_play::objective::target_lists(store, &q, o, &b).unwrap_or_default()
+        });
+        let info = w
+            .quests
+            .infos
+            .get(&fo4_vm::bind::record_key(&q))
+            .cloned()
+            .flatten()
+            .or_else(|| {
+                fo4_vm::quest::QuestInfo::load(store, &q, &b)
+                    .ok()
+                    .flatten()
+                    .map(Rc::new)
+            });
+        let Some(info) = info else {
+            return (None, "no quest record".into());
+        };
+        let mut held = Vec::new();
+        for (n, id) in ids.iter().enumerate() {
+            let Ok(id) = u32::try_from(*id) else { continue };
+            if let Ok(Some(fo4_vm::quest::Fill::Record(k))) = w.quests.alias_holds(w, &info, id) {
+                let p = self
+                    .places
+                    .entry(k.clone())
+                    .or_insert_with(|| fo4_play::objective::place_of(store, cells, &k, &b).ok())
+                    .clone();
+                if let Some(p) = p {
+                    held.push((n, p));
+                }
+            }
+        }
+        let at: Vec<(fo4_plugin::FormKey, [f64; 3])> = if self.conditions {
+            fo4_play::objective::shown_targets(&held, |n| {
+                lists.get(n).is_none_or(|l| {
+                    fo4_play::objective::target_holds(store, &w.quests, info.plugin, &info.file, l)
+                })
+            })
+        } else {
+            held.iter().map(|x| x.1.clone()).collect()
+        };
+        let aim = match fo4_play::objective::aim(space, feet, &at, |_| Vec::new()) {
+            Some(fo4_play::objective::Aim::Target(p)) => Some(p),
+            _ => None,
+        };
+        let note = format!(
+            "objective {} {o}: {} targets, {} held, {} shown",
+            fo4_scene::timeline::key_text(&q),
+            ids.len(),
+            held.len(),
+            at.len()
+        );
+        (aim, note)
+    }
+}
+
+/// Whether `to` lies behind a walker at `feet` facing `heading` (more than
+/// 135 degrees off, the window's `behind you`).
+fn behind(feet: [f64; 3], heading: Option<f64>, to: [f64; 3]) -> bool {
+    let (dx, dy) = (to[0] - feet[0], to[1] - feet[1]);
+    match heading {
+        Some(h) if dx.hypot(dy) >= 1.0 => {
+            let rel = (dy.atan2(dx).to_degrees() - h).rem_euclid(360.0);
+            (135.0..225.0).contains(&rel)
+        }
+        _ => false,
+    }
 }
 
 /// A person following the line as the 37th session's did, with a person's
@@ -135,6 +275,29 @@ impl Follow {
         if t < self.after || self.arrived {
             return;
         }
+        // The status line's objective: the point it aims at now.
+        if let Some(o) = self.objective.as_mut() {
+            let (aim, note) = o.aim(run, &space, feet);
+            if note != o.said {
+                let _ = writeln!(self.lines.borrow_mut(), "{t:.3}\t{note}");
+                o.said = note;
+            }
+            if let Some(p) = aim {
+                if ground(p, self.to) > 32.0 {
+                    let _ = writeln!(
+                        self.lines.borrow_mut(),
+                        "{t:.3}\taim {:.0},{:.0},{:.0}, {:.0} units from the feet",
+                        p[0],
+                        p[1],
+                        p[2],
+                        ground(p, feet)
+                    );
+                    self.to = p;
+                    self.asked_from = None;
+                    self.avoid.clear();
+                }
+            }
+        }
         // Holds met (`--play-held-cue`).
         match (self.walker.held(), self.hold) {
             (Some(h), None) => self.hold = Some((h.since, h.at)),
@@ -151,7 +314,7 @@ impl Follow {
             }
             _ => {}
         }
-        if ground(feet, self.to) <= ARRIVED {
+        if ground(feet, self.end) <= ARRIVED {
             self.arrived = true;
             let _ = writeln!(
                 self.lines.borrow_mut(),
@@ -159,7 +322,7 @@ impl Follow {
                 feet[0],
                 feet[1],
                 feet[2],
-                ground(feet, self.to)
+                ground(feet, self.end)
             );
             self.walker.push_command(Event {
                 t,
@@ -206,6 +369,7 @@ impl Follow {
                     p[1]
                 );
                 self.turn = Some(p);
+                self.heading = Some((p[1] - feet[1]).atan2(p[0] - feet[0]).to_degrees());
                 self.walker.push_command(Event {
                     t,
                     command: Command::Toward(p[0], p[1]),
@@ -304,6 +468,7 @@ impl Follow {
                 turn: to,
                 aside: true,
             };
+            self.heading = Some((to[1] - feet[1]).atan2(to[0] - feet[0]).to_degrees());
             self.walker.push_command(Event {
                 t,
                 command: Command::Toward(to[0], to[1]),
@@ -325,6 +490,7 @@ impl Follow {
             turn: at,
             aside: false,
         };
+        self.heading = Some(bearing + aim);
         self.walker.push_command(Event {
             t,
             command: Command::Face(bearing + aim),
@@ -468,6 +634,21 @@ impl Follow {
                     } else {
                         self.way = Some(shown);
                     }
+                    // The line this way gives: a next turn behind the
+                    // walker's facing is the window's `turn back`.
+                    if let Some(nt) = self.way.as_ref().and_then(|w| route::next_turn(w, feet)) {
+                        if behind(feet, self.heading, nt.at) {
+                            *self.reversals.borrow_mut() += 1;
+                            let _ = writeln!(
+                                out,
+                                "{t:.3}\treversal: next turn {:.0} units behind the facing at {:.0},{:.0}{}",
+                                ground(feet, nt.at),
+                                nt.at[0],
+                                nt.at[1],
+                                if nt.last { " (the aimed point)" } else { "" }
+                            );
+                        }
+                    }
                 }
                 Err(e) => {
                     let _ = writeln!(
@@ -526,6 +707,7 @@ fn run() -> Result<(), E> {
     let log = w.log.clone();
     let lines = Rc::new(RefCell::new(String::new()));
     let shown = Rc::new(RefCell::new(Vec::new()));
+    let reversals = Rc::new(RefCell::new(0u32));
     let follow = Follow {
         walker: w,
         cache: route::Cache::default(),
@@ -553,6 +735,15 @@ fn run() -> Result<(), E> {
         hold: None,
         last_refused: std::env::var("FO4_ROUTE_WALK_ROUND38").is_ok_and(|v| v == "1"),
         no_keep: std::env::var("FO4_ROUTE_WALK_ROUND38").is_ok_and(|v| v == "1"),
+        objective: std::env::var("FO4_ROUTE_WALK_OBJECTIVE")
+            .is_ok_and(|v| v == "1")
+            .then(|| ObjectiveFollow {
+                conditions: play.objective_target_conditions,
+                ..ObjectiveFollow::default()
+            }),
+        end: to,
+        heading: None,
+        reversals: reversals.clone(),
     };
     let (_, counts) = fo4_play::new_game_with(args, Some(Box::new(follow)), play.run_options())?;
     for (k, v) in &counts {
@@ -572,6 +763,11 @@ fn run() -> Result<(), E> {
             ground(last.pos, to)
         );
     }
+    let _ = writeln!(
+        lines.borrow_mut(),
+        "reversals (ways shown whose next turn lay behind the facing): {}",
+        reversals.borrow()
+    );
     {
         let shown = shown.borrow();
         let near: f64 = shown.iter().map(|x| x.0).sum();

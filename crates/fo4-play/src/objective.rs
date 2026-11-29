@@ -57,6 +57,126 @@ pub fn targets(
         .collect())
 }
 
+/// The conditions stored after each target of objective `objective` of
+/// quest `quest` (the CTDA list after its QSTA), in the order of
+/// [`targets`], for [`target_holds`].
+pub fn target_lists(
+    store: &Store,
+    quest: &FormKey,
+    objective: i32,
+    b: &Budget,
+) -> Result<Vec<Vec<fo4_plugin::condition::Condition>>, String> {
+    let (r, plugin) = store
+        .raw_with_plugin(quest, b)
+        .map_err(|e| e.to_string())?
+        .ok_or("no winning record of the quest")?;
+    let ctx = fo4_plugin::actor::Context {
+        order: store.order(),
+        plugin,
+    };
+    let q = fo4_plugin::quest::Quest::read(&r, ctx, b).map_err(|e| e.to_string())?;
+    let n = u16::try_from(objective).map_err(|_| "an objective index outside the record's")?;
+    let o = q
+        .objective(n)
+        .ok_or("the record holds no objective of that index")?;
+    Ok(o.targets
+        .iter()
+        .map(|t| t.conditions.iter().map(Into::into).collect())
+        .collect())
+}
+
+/// The run's quest state as the facts a target's conditions read
+/// (`play_objective_target_conditions_v1`): whether a quest runs, its
+/// current stage and whether a stage is done, as the run holds them, read
+/// without changing the run; everything else (a global, a quest the run
+/// holds no state for, a state left open) undetermined.
+struct RunStages<'a> {
+    store: &'a Store,
+    quests: &'a fo4_vm::quest::Quests,
+}
+impl RunStages<'_> {
+    fn state(&self, q: &FormKey) -> Result<&fo4_vm::quest::QuestState, &'static str> {
+        let s = self
+            .quests
+            .states
+            .get(&fo4_vm::bind::record_key(q))
+            .ok_or("the run holds no state of the quest")?;
+        if s.open.is_some() {
+            return Err("the quest's state is open in the run");
+        }
+        Ok(s)
+    }
+}
+impl fo4_vm::cond::Facts for RunStages<'_> {
+    fn store(&self) -> &Store {
+        self.store
+    }
+    fn quest_running(&mut self, q: &FormKey) -> Result<bool, &'static str> {
+        self.state(q)?
+            .running
+            .ok_or("whether the quest runs is undetermined")
+    }
+    fn quest_stage(&mut self, q: &FormKey) -> Result<i32, &'static str> {
+        self.state(q)?
+            .current
+            .ok_or("the current stage is undetermined")
+    }
+    fn stage_done(&mut self, q: &FormKey, n: i32) -> Result<bool, &'static str> {
+        self.state(q)?
+            .is_done(n)
+            .ok_or("whether the stage is done is undetermined")
+    }
+    fn global(&mut self, _: &FormKey) -> Result<f32, &'static str> {
+        Err("globals are not read for the objective aid")
+    }
+}
+
+/// Whether a target counts for the aid under
+/// `play_objective_target_conditions_v1`: its stored conditions `list`
+/// (read for the quest record of plugin `plugin` and file `file`, as
+/// [`fo4_vm::quest::QuestInfo`] holds them) evaluated with the run's quest
+/// state ([`RunStages`]; lists combined as `cond_list_or_groups_v1`
+/// combines them). Only a list that is false leaves the target out: an
+/// empty list and an undetermined one count.
+pub fn target_holds(
+    store: &Store,
+    quests: &fo4_vm::quest::Quests,
+    plugin: usize,
+    file: &str,
+    list: &[fo4_plugin::condition::Condition],
+) -> bool {
+    let ctx = fo4_plugin::actor::Context {
+        order: store.order(),
+        plugin,
+    };
+    let mut facts = RunStages { store, quests };
+    !matches!(
+        fo4_vm::cond::eval_list(list, ctx, file, &mut facts, fo4_vm::cond::Combine::OrGroups),
+        fo4_vm::cond::Truth::False
+    )
+}
+
+/// Of the targets whose alias holds a place (`held`, each with the index of
+/// its target in stored order), those [`target_holds`] keeps
+/// (`holds(index)`); all of them when it keeps none, so the aid never goes
+/// blank on a reading of the conditions (the line then points as
+/// `play_objective_target_nearest_v1` alone does).
+pub fn shown_targets<T: Clone>(
+    held: &[(usize, T)],
+    mut holds: impl FnMut(usize) -> bool,
+) -> Vec<T> {
+    let kept: Vec<T> = held
+        .iter()
+        .filter(|(i, _)| holds(*i))
+        .map(|(_, t)| t.clone())
+        .collect();
+    if kept.is_empty() {
+        held.iter().map(|(_, t)| t.clone()).collect()
+    } else {
+        kept
+    }
+}
+
 /// Where a placed reference is stored: its space (an interior cell, or the
 /// worldspace of an exterior cell) and position, through the placements'
 /// index `cells`.
@@ -250,6 +370,11 @@ mod tests {
     /// quest whose objective 10 has two targets: alias 0 (forced to the
     /// marker, two conditions) and alias 1 (no fill in the records).
     fn store() -> Store {
+        store_with(&[[0; 32], [0; 32]], &[])
+    }
+
+    /// [`store`] with these conditions after the first and second targets.
+    fn store_with(first: &[[u8; 32]], second: &[[u8; 32]]) -> Store {
         let outside = record(
             b"REFR",
             OUT_DOOR,
@@ -319,15 +444,16 @@ mod tests {
             d.extend([0; 8]);
             sub(b"QSTA", &d)
         };
+        let lists = |l: &[[u8; 32]]| l.iter().flat_map(|c| sub(b"CTDA", c)).collect::<Vec<u8>>();
         let quest = [
             sub(b"EDID", b"Q\0"),
             sub(b"DNAM", &dnam),
             sub(b"QOBJ", &10u16.to_le_bytes()),
             sub(b"FNAM", &[0; 4]),
             target(0),
-            sub(b"CTDA", &[0; 32]),
-            sub(b"CTDA", &[0; 32]),
+            lists(first),
             target(1),
+            lists(second),
             sub(b"ANAM", &2u32.to_le_bytes()),
             sub(b"ALST", &w(0)),
             sub(b"ALID", b"A\0"),
@@ -406,6 +532,61 @@ mod tests {
             doors_toward(&store, &cells, &k(WRLD), to, &b)
         });
         assert_eq!(aim, Some(Aim::Door([1000.0, 1000.0, 0.0])));
+    }
+
+    /// A condition `GetStageDone(the quest, stage) == value` as stored
+    /// (operator 0 in the top bits of byte 0, the value as an f32 at 4,
+    /// function 59 at 8, the quest and the stage as its parameters).
+    fn stage_done(stage: u32, value: f32) -> [u8; 32] {
+        let mut c = [0u8; 32];
+        c[4..8].copy_from_slice(&value.to_le_bytes());
+        c[8..10].copy_from_slice(&59u16.to_le_bytes());
+        c[12..16].copy_from_slice(&QUEST.to_le_bytes());
+        c[16..20].copy_from_slice(&stage.to_le_bytes());
+        c
+    }
+
+    /// The 38th session's line pointed back at a target whose conditions
+    /// no longer held (its stage window had passed) because it stood
+    /// nearest: a target is left out while its stored list is false for
+    /// the run's stages, kept while it holds or is undetermined, and all
+    /// are kept when none holds.
+    #[test]
+    fn a_target_whose_conditions_are_false_for_the_runs_stages_is_left_out() {
+        let store = store_with(
+            &[stage_done(5, 1.0), stage_done(9, 0.0)],
+            &[stage_done(9, 1.0)],
+        );
+        let b = Budget::new(8 << 20);
+        let lists = target_lists(&store, &k(QUEST), 10, &b).unwrap();
+        assert_eq!(lists.iter().map(Vec::len).collect::<Vec<_>>(), [2, 1]);
+        let mut quests = fo4_vm::quest::Quests::default();
+        let holds = |q: &fo4_vm::quest::Quests| {
+            [0, 1].map(|i| target_holds(&store, q, 0, "t.esm", &lists[i]))
+        };
+        // No state of the quest in the run: undetermined, both count.
+        assert_eq!(holds(&quests), [true, true]);
+        let key = fo4_vm::bind::record_key(&k(QUEST));
+        let mut st = fo4_vm::quest::QuestState {
+            running: Some(true),
+            done_rest: Some(false),
+            ..Default::default()
+        };
+        st.done.insert(5, true);
+        quests.states.insert(key.clone(), st.clone());
+        assert_eq!(holds(&quests), [true, false]);
+        st.done.insert(9, true);
+        quests.states.insert(key.clone(), st.clone());
+        assert_eq!(holds(&quests), [false, true]);
+        // The nearer first target is passed over for the second.
+        let held = [(0usize, [10.0, 0.0, 0.0]), (1usize, [900.0, 0.0, 0.0])];
+        let h = holds(&quests);
+        assert_eq!(shown_targets(&held, |i| h[i]), [[900.0, 0.0, 0.0]]);
+        // None holds: every held target, as the nearest rule alone.
+        assert_eq!(shown_targets(&held, |_| false).len(), 2);
+        st.open = Some("open".into());
+        quests.states.insert(key, st);
+        assert_eq!(holds(&quests), [true, true]);
     }
 
     fn k(n: u32) -> FormKey {

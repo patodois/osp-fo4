@@ -1610,6 +1610,15 @@ mod enabled {
         /// (started at the first need), the last request, the newest
         /// answer and its report.
         waits: bool,
+        /// `--play-objective-target-conditions`
+        /// (`play_objective_target_conditions_v1`): the conditions stored
+        /// after each target, read once an objective, and whether they are
+        /// read at all.
+        conditions: bool,
+        /// `--play-objective-distance`
+        /// (`play_objective_distance_registration_v1`).
+        distance: bool,
+        lists: BTreeMap<(FormKey, i32), Vec<Vec<fo4_plugin::condition::Condition>>>,
         /// The manifest file the rows' process reads
         /// ([`waits_rows_in_a_process`]).
         manifest: String,
@@ -1845,6 +1854,33 @@ mod enabled {
                 ""
             }
         )
+    }
+
+    /// A target's place (space and position) and the reference holding it.
+    pub type HeldTarget = ((FormKey, [f64; 3]), FormKey);
+
+    /// The start of the waits' line when the records name no act.
+    pub const HERE_NO_ACT: &str = "objective: here - the records name no act";
+
+    /// The aid's words for a place the run waits for the walker to come
+    /// within (`--play-objective-distance`,
+    /// `play_objective_distance_registration_v1`): `objective: step N units
+    /// <side>` toward the registration's reference, N the units left to
+    /// its threshold rounded up (said down to 1); `None` once inside.
+    pub fn step_line(
+        feet: [f64; 3],
+        heading: Option<f64>,
+        w: &fo4_play::step::Wait,
+    ) -> Option<String> {
+        let n = fo4_play::step::left(feet, w);
+        (n > 0.0).then(|| {
+            format!(
+                "objective: step {:.0} units {} (the run waits for you within {:.0} units of a placed mark there)",
+                n.ceil().max(1.0),
+                cue_side(feet, heading, fo4_play::step::toward(w)),
+                w.within
+            )
+        })
     }
 
     /// How far along the way (game units) its check against the walking
@@ -3432,7 +3468,7 @@ mod enabled {
             if building {
                 return;
             }
-            let line = match (key, feet, space) {
+            let line = match (key, feet, space.clone()) {
                 (Some((q, o)), Some(feet), Some(space)) => {
                     let store = run.store;
                     let b = fo4_core::Budget::new(store.limits.max_memory);
@@ -3461,7 +3497,10 @@ mod enabled {
                         waits_asked,
                         waits_got,
                         waits_said,
-                    } = a;
+                        conditions,
+                        lists,
+                        distance: _,
+                    } = &mut *a;
                     let cells = cells.get_or_insert_with(|| fo4_vm::track::Cells::read(store));
                     let ids = targets.entry((q.clone(), o)).or_insert_with(|| {
                         fo4_play::objective::targets(store, &q, o, &b)
@@ -3486,10 +3525,20 @@ mod enabled {
                                 })
                                 .clone()
                         });
+                    // Each target's stored conditions, for its reading
+                    // against the run's stages (read once an objective).
+                    let lists = (*conditions).then(|| {
+                        &*lists.entry((q.clone(), o)).or_insert_with(|| {
+                            fo4_play::objective::target_lists(store, &q, o, &b).unwrap_or_default()
+                        })
+                    });
                     let mut at = Vec::new();
                     let mut held_refs: Vec<FormKey> = Vec::new();
                     let mut how = Vec::new();
-                    for id in ids.iter() {
+                    // The target index of each held place, for the reading
+                    // of its conditions.
+                    let mut held_index: Vec<usize> = Vec::new();
+                    for (n, id) in ids.iter().enumerate() {
                         let held = match (&info, u32::try_from(*id)) {
                             (Some(i), Ok(id)) => w.quests.alias_holds(w, i, id),
                             _ => Err("no quest record or alias index"),
@@ -3504,6 +3553,7 @@ mod enabled {
                                     .clone();
                                 match p {
                                     Some(p) => {
+                                        held_index.push(n);
                                         held_refs.push(k.clone());
                                         how.push(format!(
                                             "alias {id} {} in {}",
@@ -3524,6 +3574,33 @@ mod enabled {
                             Ok(None) => how.push(format!("alias {id} empty")),
                             Err(e) => how.push(format!("alias {id} {e}")),
                         }
+                    }
+                    // Targets whose stored conditions are false for the
+                    // run's stages are passed over (all kept when none holds).
+                    if let (Some(lists), Some(i)) = (lists, &info) {
+                        let holds = |n: usize| {
+                            lists.get(n).is_none_or(|l| {
+                                fo4_play::objective::target_holds(
+                                    store, &w.quests, i.plugin, &i.file, l,
+                                )
+                            })
+                        };
+                        let pairs: Vec<(usize, HeldTarget)> = held_index
+                            .iter()
+                            .copied()
+                            .zip(at.iter().cloned().zip(held_refs.iter().cloned()))
+                            .collect();
+                        let passed = pairs.iter().filter(|(n, _)| !holds(*n)).count();
+                        let kept = fo4_play::objective::shown_targets(&pairs, holds);
+                        if kept.len() < pairs.len() {
+                            how.push(format!("{passed} passed over for their conditions"));
+                        } else if passed > 0 {
+                            how.push(format!(
+                                "none holds its conditions, all {} kept",
+                                pairs.len()
+                            ));
+                        }
+                        (at, held_refs) = kept.into_iter().unzip();
                     }
                     let space = fo4_scene::timeline::norm(&space);
                     let aim = fo4_play::objective::aim(&space, feet, &at, |to| {
@@ -3994,6 +4071,32 @@ mod enabled {
                 }
                 _ => None,
             };
+            // No objective to point at (or at its target with no act
+            // named): the distance a registration of the run waits for.
+            let line = match (feet, space) {
+                (Some(feet), Some(space))
+                    if a.distance && line.as_deref().is_none_or(|l| l.starts_with(HERE_NO_ACT)) =>
+                {
+                    let store = run.store;
+                    let b = fo4_core::Budget::new(store.limits.max_memory);
+                    let cells = a
+                        .cells
+                        .get_or_insert_with(|| fo4_vm::track::Cells::read(store));
+                    let places = &mut a.places;
+                    let regs = fo4_play::step::registrations(&run.vm.world);
+                    fo4_play::step::waited(&regs, &space, |k| {
+                        places
+                            .entry(k.clone())
+                            .or_insert_with(|| {
+                                fo4_play::objective::place_of(store, cells, k, &b).ok()
+                            })
+                            .clone()
+                    })
+                    .and_then(|w| step_line(feet, heading, &w))
+                    .or(line)
+                }
+                _ => line,
+            };
             if let Ok(mut s) = self.seen.lock() {
                 s.objective_aim = line;
             }
@@ -4275,6 +4378,8 @@ mod enabled {
                 route: switches.objective_route,
                 dry: switches.objective_route_dry,
                 waits: switches.objective_waits,
+                conditions: switches.objective_target_conditions,
+                distance: switches.objective_distance,
                 manifest: manifest.to_string(),
                 ..ObjectiveAim::default()
             }),
@@ -5106,6 +5211,33 @@ mod enabled {
                 "objective: here - defeat - nothing to fight here in this build"
             );
             assert!(!line.contains(" it"));
+        }
+
+        /// The 38th session's person stood on the lift's disk with no line
+        /// while the run waited for a distance registration: the step into
+        /// it is said with the units left (rounded up, a few units too) and
+        /// the side, and nothing once inside.
+        #[test]
+        fn the_step_into_a_waited_distance_is_said_until_inside() {
+            let w = fo4_play::step::Wait {
+                reference: FormKey {
+                    plugin: "t.esm".into(),
+                    object_id: 1,
+                },
+                at: [500.0, 0.0, 0.0],
+                within: 100.0,
+                since: 0.0,
+            };
+            assert_eq!(
+                step_line([100.0, 0.0, 0.0], Some(0.0), &w).as_deref(),
+                Some("objective: step 300 units ahead (the run waits for you within 100 units of a placed mark there)")
+            );
+            let few = step_line([396.5, 0.0, 0.0], Some(90.0), &w).unwrap();
+            assert!(
+                few.starts_with("objective: step 4 units to the right"),
+                "{few}"
+            );
+            assert_eq!(step_line([420.0, 0.0, 0.0], Some(0.0), &w), None);
         }
 
         /// The 36th's `nothing it names within 512 units` left the act

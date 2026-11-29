@@ -69,6 +69,21 @@ fn run() -> Result<(), E> {
             t.conditions.len(),
             funcs.join(" ")
         );
+        // Each condition's fields as stored (operator, value, function,
+        // parameters, run-on), for notes.
+        for c in &t.conditions {
+            let k = fo4_plugin::condition::Condition::from(c).ctda;
+            println!(
+                "  condition op {} flags {:02x} value {} function {} param1 {:08X} param2 {} run-on {}",
+                k.operator(),
+                k.flags(),
+                f32::from_bits(k.value),
+                k.function,
+                k.param1,
+                k.param2,
+                k.run_on
+            );
+        }
         let Some(al) = u32::try_from(t.alias).ok().and_then(|id| q.alias(id)) else {
             println!("  no alias of that index");
             continue;

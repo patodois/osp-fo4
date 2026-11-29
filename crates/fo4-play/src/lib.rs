@@ -28,6 +28,7 @@ pub mod report;
 pub mod route;
 mod run;
 pub mod state;
+pub mod step;
 pub mod waits;
 pub mod walker;
 pub mod world;
@@ -58,6 +59,16 @@ pub mod rules {
     /// the quest's next stages not done wait for, from the stage-setter
     /// table (`--play-objective-waits`, [`crate::waits`]).
     pub const OBJECTIVE_WAITS: &str = "play_objective_waits_setters_v1";
+    /// Under `OBJECTIVE_AIM`, a target whose stored conditions are false
+    /// for the run's quest state is not pointed at
+    /// (`--play-objective-target-conditions`,
+    /// [`crate::objective::target_holds`]).
+    pub const OBJECTIVE_TARGET_CONDITIONS: &str = "play_objective_target_conditions_v1";
+    /// The window's aid reads a distance registration the run holds
+    /// between the player and a placed reference, not raised yet, as a
+    /// place the run waits for the walker to come within, and gives the
+    /// step into it (`--play-objective-distance`, [`crate::step`]).
+    pub const OBJECTIVE_DISTANCE: &str = "play_objective_distance_registration_v1";
     /// The run's player point is the walker's feet, sampled at each of the
     /// walker's ticks and joined by straight moves.
     pub const PLAYER_FEET: &str = "play_player_point_walker_feet_v1";
@@ -274,7 +285,7 @@ pub mod rules {
     /// terrain) is not taken: the walker stands, held (`--play-land-edge`).
     pub const LAND_EDGE: &str = "play_walk_held_at_land_edge_v1";
     /// Every rule above.
-    pub const ALL: [&str; 42] = [
+    pub const ALL: [&str; 44] = [
         PLAYER_FEET,
         RUN_CLOCK,
         ACTIVATE_RAY,
@@ -317,6 +328,8 @@ pub mod rules {
         OBJECTIVE_ROUTE_DRY,
         STATIC_LEAF_COLLISION,
         OBJECTIVE_WAITS,
+        OBJECTIVE_TARGET_CONDITIONS,
+        OBJECTIVE_DISTANCE,
     ];
 }
 

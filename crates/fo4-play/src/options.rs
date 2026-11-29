@@ -171,6 +171,16 @@ pub struct Play {
     /// at the objective's target the line names what the quest's next
     /// stages wait for ([`crate::waits`]).
     pub objective_waits: bool,
+    /// `--play-objective-target-conditions`
+    /// (`play_objective_target_conditions_v1`; a viewer aid that changes
+    /// no outcome): under `--play-objective-aim`, a target whose stored
+    /// conditions are false for the run's quest state is not pointed at
+    /// ([`crate::objective::target_holds`]).
+    pub objective_target_conditions: bool,
+    /// `--play-objective-distance` (`play_objective_distance_registration_v1`;
+    /// a viewer aid that changes no outcome): the line gives the step into
+    /// the distance a registration of the run waits for ([`crate::step`]).
+    pub objective_distance: bool,
     /// `--play-land-edge` (`play_walk_held_at_land_edge_v1`): in a
     /// worldspace the walker does not step from a grid square with loaded
     /// terrain into one of the follow grid without it.
@@ -274,6 +284,8 @@ impl Play {
             "--play-objective-route-dry" => &mut self.objective_route_dry,
             "--play-static-leaf-collision" => &mut self.static_leaves,
             "--play-objective-waits" => &mut self.objective_waits,
+            "--play-objective-target-conditions" => &mut self.objective_target_conditions,
+            "--play-objective-distance" => &mut self.objective_distance,
             "--play-land-edge" => &mut self.land_edge,
             "--play-build-ahead" => &mut self.build_ahead,
             "--play-action-after-offset" => &mut self.action_offset,
@@ -748,6 +760,12 @@ impl Play {
         }
         if self.objective_waits {
             let _ = writeln!(report, "switch: at the displayed objective's target the objective aid names the acts the stage-setter table gives for the quest's next stages not done (use, enter, leave, talk, read, take, defeat), read on a thread of its own (--play-objective-waits, {}); the run is unchanged", crate::rules::OBJECTIVE_WAITS);
+        }
+        if self.objective_target_conditions {
+            let _ = writeln!(report, "switch: of the displayed objective's targets the aid passes over those whose stored conditions are false for the run's quest state (whether a quest runs, its stage, whether a stage is done; anything else undetermined and counted), all of them when none holds (--play-objective-target-conditions, {}); the run is unchanged", crate::rules::OBJECTIVE_TARGET_CONDITIONS);
+        }
+        if self.objective_distance {
+            let _ = writeln!(report, "switch: when the line has no objective to point at, a distance registration of the run between the player and a placed reference of the walker's space, not raised yet (the latest made), is said as the step into it: the units left to its threshold and the side (--play-objective-distance, {}); the run is unchanged", crate::rules::OBJECTIVE_DISTANCE);
         }
         if self.objective_route {
             let _ = writeln!(report, "switch: the objective aid gives the next turn of the way over the stored navigation meshes of the cells between the walker and the point it aims at, found on a thread of its own, else the straight line (--play-objective-route, {}); the run is unchanged", crate::rules::OBJECTIVE_ROUTE);
