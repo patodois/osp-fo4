@@ -423,25 +423,25 @@ fn held_door_draws(
     Ok(out)
 }
 
-/// The manifest with its data root, the plugins and the mounted archives.
+/// The manifest with its data root, the plugins and the mounted archives:
+/// shared read-only with every other thread of the process that opened the
+/// same manifest (`fo4_plugin::shared`; in the scripted play window the
+/// run's, the walker's build-ahead thread's and the way's search's).
 pub struct Sources {
     pub manifest: Manifest,
-    pub store: fo4_plugin::typed::Store,
-    pub vfs: fo4_vfs::Vfs,
+    pub store: std::sync::Arc<fo4_plugin::typed::Store>,
+    pub vfs: std::sync::Arc<fo4_vfs::Vfs>,
 }
 
 /// Opens the plugins and mounts the archives of `manifest` with `data` as
-/// its root.
+/// its root, or takes the ones another thread holds for it.
 pub fn open(manifest: &str, data: &str) -> AnyResult<Sources> {
     let mut manifest = Manifest::load(Path::new(manifest))?;
     manifest.root = Path::new(data).canonicalize()?;
-    let limits = &manifest.limits;
-    let store =
-        fo4_plugin::typed::Store::open(&manifest, &Budget::new(limits.max_override_memory))?;
+    let fo4_plugin::shared::Opened { store, vfs, .. } = fo4_plugin::shared::open(&manifest)?;
     if !store.diagnostics.is_empty() {
         return Err("PluginDiagnostics: inspect records with fo4-unpack before rendering".into());
     }
-    let vfs = fo4_vfs::Vfs::mount(&manifest, &Budget::new(limits.max_vfs_memory))?;
     vfs.check_complete()?;
     Ok(Sources {
         manifest,

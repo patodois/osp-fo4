@@ -570,7 +570,7 @@ impl Cache {
 pub type Answer = (Ask, Result<Way, String>, f64);
 
 /// One thread that finds the way for the newest of what it is asked
-/// (older requests still queued are dropped), with records of its own.
+/// (older requests still queued are dropped), over the run's records.
 pub struct Router {
     to: Option<Sender<Ask>>,
     from: Receiver<Answer>,
@@ -580,15 +580,18 @@ pub struct Router {
 }
 
 impl Router {
-    /// Starts the thread; its records are opened there from `m`.
+    /// Starts the thread; its records are the run's (`fo4_plugin::shared`),
+    /// opened there from `m` when no thread holds them.
     pub fn spawn(m: Manifest) -> Result<Self, String> {
         let (to, requests) = channel::<Ask>();
         let (answers, from) = channel::<Answer>();
         let thread = std::thread::Builder::new()
             .name("play objective route".into())
             .spawn(move || {
-                let store = Store::open(&m, &Budget::new(m.limits.max_override_memory))
-                    .map_err(|e| e.to_string());
+                // The run's records when the run holds them (one store for
+                // every thread, `fo4_plugin::shared`), else opened here.
+                let opened = fo4_plugin::shared::open(&m).map_err(|e| e.to_string());
+                let store = opened.as_ref().map(|o| &*o.store).map_err(Clone::clone);
                 let mut cache = Cache::default();
                 while let Ok(mut next) = requests.recv() {
                     while let Ok(newer) = requests.try_recv() {

@@ -52,7 +52,7 @@ pub struct Vfs {
     /// Mount stamp with zeroed 64-byte slots for the content digests in `pending`.
     stamp: Vec<u8>,
     pending: Vec<(usize, PendingDigest)>,
-    fingerprint: std::cell::OnceCell<String>,
+    fingerprint: std::sync::OnceLock<String>,
     limits: Limits,
 }
 impl Vfs {
@@ -71,7 +71,7 @@ impl Vfs {
             inactive_mounts: Vec::new(),
             stamp: Vec::new(),
             pending: Vec::new(),
-            fingerprint: std::cell::OnceCell::new(),
+            fingerprint: std::sync::OnceLock::new(),
             limits: l.clone(),
             allocation: b.child(),
         };

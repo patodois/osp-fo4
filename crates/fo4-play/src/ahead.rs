@@ -1,10 +1,11 @@
 //! A walking world built ahead on a thread of its own (`--play-build-ahead`,
 //! a play-mode policy that changes no outcome; `spec/play.md`, the
 //! thirty-second-session step): while the walker walks the loaded squares,
-//! the square it nears is built on this thread from the thread's own
-//! records and files, and handed over through a channel when the walker
-//! crosses into it. Nothing is shared between the threads: a request is
-//! sent, an owned result comes back. A build that is not finished when it
+//! the square it nears is built on this thread over the run's records and
+//! files (one store and archive index for every thread, shared read-only:
+//! `fo4_plugin::shared`), and handed over through a channel when the walker
+//! crosses into it. Nothing else is shared between the threads: a request
+//! is sent, an owned result comes back. A build that is not finished when it
 //! is needed is waited for; one that was never asked is built where it is
 //! needed, as before. Either way the world is the one a build in place
 //! would give, and which way it came depends only on what was asked, so a
@@ -60,8 +61,8 @@ where
     T: Send + 'static,
 {
     /// Starts the thread: `make` runs on it first and gives the builder
-    /// (which may then hold what cannot cross threads: records and files
-    /// opened there).
+    /// (which may then hold what stays on the thread: a cache kept from one
+    /// build to the next).
     pub fn spawn<M, G>(make: M) -> Result<Self, String>
     where
         M: FnOnce() -> G + Send + 'static,
@@ -74,8 +75,8 @@ where
     }
 
     /// Starts the thread with `body`, which runs on it and hands the
-    /// thread's request loop a builder: what the builder borrows (records
-    /// and files opened there, a cache kept from one build to the next)
+    /// thread's request loop a builder: what the builder borrows (the
+    /// shared records and files, a cache kept from one build to the next)
     /// lives in `body` for as long as the loop serves.
     pub fn spawn_serving<F>(body: F) -> Result<Self, String>
     where

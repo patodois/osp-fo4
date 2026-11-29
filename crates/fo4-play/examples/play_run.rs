@@ -72,10 +72,8 @@
 //! `--probe-ray X Y Z HEADING PITCH REACH --probe-ref KEY` prints what a ray
 //! from that eye meets and where the reference's collision is, then stops
 //! (an aid for choosing where an input aims).
-use fo4_core::{Budget, Manifest};
+use fo4_core::Manifest;
 use fo4_play::{input::Script, options::Play, Driver, Replay};
-use fo4_plugin::typed::Store;
-use fo4_vfs::Vfs;
 use std::fmt::Write as _;
 use std::path::Path;
 
@@ -189,6 +187,7 @@ fn run() -> Result<(), E> {
     let args = play.run_args(args);
     let mut report = String::new();
     let started = std::time::Instant::now();
+    let mut held = None;
     let (driver, log): (Box<dyn Driver>, Option<_>) = match (replay, input) {
         (Some(step), _) => {
             let _ = writeln!(report, "replay: the run's own track in slices of {step} s");
@@ -198,13 +197,14 @@ fn run() -> Result<(), E> {
         (None, Some(input)) => {
             let script = Script::parse(&std::fs::read_to_string(&input)?)?;
             let m = Manifest::load(Path::new(&manifest))?;
-            let store = Store::open(&m, &Budget::new(m.limits.max_override_memory))?;
-            let vfs = Vfs::mount(&m, &Budget::new(m.limits.max_vfs_memory))?;
-            let built = play.build_world(&m, &store, &vfs, &track)?;
+            // The records and archive index the run then takes (one for
+            // every thread, `fo4_plugin::shared`), held until it ends.
+            let opened = fo4_plugin::shared::open(&m)?;
+            let built = play.build_world(&m, &opened.store, &opened.vfs, &track)?;
             if !probe_args.is_empty() {
                 return probe(&probe_args, &built, play.pick_bounds);
             }
-            drop((store, vfs));
+            held = Some(opened);
             let w = play.walker(built, script, &mut report)?;
             let log = w.log.clone();
             (Box::new(w), Some(log))
@@ -213,6 +213,7 @@ fn run() -> Result<(), E> {
     };
     let prepared = started.elapsed().as_secs_f64();
     let (_, counts) = fo4_play::new_game_with(args, Some(driver), play.run_options())?;
+    drop(held);
     let _ = writeln!(
         report,
         "seconds: walk world {prepared:.2}, run {:.2}",

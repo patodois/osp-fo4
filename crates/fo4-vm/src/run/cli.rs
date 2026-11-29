@@ -1044,10 +1044,13 @@ impl Command {
             mut settings,
         } = self;
         let m = Manifest::load(&manifest)?;
-        let vfs = Vfs::mount(&m, &Budget::new(m.limits.max_vfs_memory))?;
-        let store = Store::open(&m, &Budget::new(m.limits.max_override_memory))?;
+        // One store and archive index for every thread of a play run that
+        // reads records (`fo4_plugin::shared`): the window's data thread,
+        // the walker's build-ahead thread and the way's search take this one.
+        let opened = fo4_plugin::shared::open(&m)?;
+        let (vfs, store) = (&*opened.vfs, &*opened.store);
         if opts.scenes {
-            settings.groups = Some(Rc::new(scene::Groups::read(&store)));
+            settings.groups = Some(Rc::new(scene::Groups::read(store)));
         }
         let mut clock = std::mem::take(&mut settings.clock);
         if then.scene_clock > 0 {
@@ -1056,17 +1059,17 @@ impl Command {
             }
             clock.on = true;
             if settings.line_audio {
-                clock.voice = Some(Rc::new(load_voice(&m, &vfs, &store, seconds)?));
+                clock.voice = Some(Rc::new(load_voice(&m, vfs, store, seconds)?));
             }
             settings.clock = clock;
         }
         let out = Path::new(&arg);
         match mode.as_str() {
-            "stages" => stages(&m, &vfs, &store, out, opts, &settings),
-            "new-game" => game::new_game((&m, &vfs, &store), out, opts, &then, &settings, stepper),
-            "fragments" => fragments(&m, &vfs, &store, out, opts, &settings),
-            "scenes" => scenes(&m, &vfs, &store, out, opts, then.scene_clock, &settings),
-            q => one(&m, &vfs, &store, q, arg.parse()?, opts, &settings),
+            "stages" => stages(&m, vfs, store, out, opts, &settings),
+            "new-game" => game::new_game((&m, vfs, store), out, opts, &then, &settings, stepper),
+            "fragments" => fragments(&m, vfs, store, out, opts, &settings),
+            "scenes" => scenes(&m, vfs, store, out, opts, then.scene_clock, &settings),
+            q => one(&m, vfs, store, q, arg.parse()?, opts, &settings),
         }
     }
 }

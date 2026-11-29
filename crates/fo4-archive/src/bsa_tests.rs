@@ -1,6 +1,6 @@
 use super::*;
 use fo4_core::SliceSource;
-use std::{cell::Cell, io::Write};
+use std::io::Write;
 fn frame(data: &[u8], linked: bool, checks: bool, size: bool) -> Vec<u8> {
     use lz4_flex::frame::{BlockMode, BlockSize, FrameEncoder, FrameInfo};
     let info = FrameInfo::new()
@@ -355,7 +355,7 @@ fn lz4_independent_linked_sizes_checksums_and_exact_consumption() {
 fn bsa_index_and_single_entry_use_only_ranges() {
     struct Counting<'a> {
         s: SliceSource<'a>,
-        bytes: Cell<usize>,
+        bytes: Cell,
     }
     impl ReadAt for Counting<'_> {
         fn name(&self) -> &str {
@@ -554,4 +554,18 @@ fn bsa_uninterpreted_name_table_tail_is_retained() {
         b"payload"
     );
     assert!(a.uninterpreted_fields >= 5);
+}
+
+/// A count a source keeps (sources are `Send + Sync`).
+struct Cell(std::sync::atomic::AtomicUsize);
+impl Cell {
+    fn new(v: usize) -> Self {
+        Cell(std::sync::atomic::AtomicUsize::new(v))
+    }
+    fn get(&self) -> usize {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    fn set(&self, v: usize) {
+        self.0.store(v, std::sync::atomic::Ordering::Relaxed);
+    }
 }

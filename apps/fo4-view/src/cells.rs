@@ -707,8 +707,8 @@ mod tests {
             temp,
             Sources {
                 manifest,
-                store,
-                vfs,
+                store: std::sync::Arc::new(store),
+                vfs: std::sync::Arc::new(vfs),
             },
         )
     }

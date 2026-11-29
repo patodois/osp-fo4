@@ -1442,6 +1442,40 @@ mod tests {
         (temp, m)
     }
 
+    /// One store and archive index per manifest for every thread
+    /// (`fo4_plugin::shared`): a thread asking while another holds them
+    /// takes the same ones, a build over them gives the same world as over
+    /// its own, and they are dropped with their last holder.
+    #[test]
+    fn the_threads_share_one_store_and_index_dropped_with_the_last_holder() {
+        let (_temp, m) = one_room();
+        let first = fo4_plugin::shared::open(&m).unwrap();
+        let m2 = m.clone();
+        let other = std::thread::spawn(move || fo4_plugin::shared::open(&m2).unwrap())
+            .join()
+            .unwrap();
+        assert!(std::sync::Arc::ptr_eq(&first.store, &other.store));
+        assert!(std::sync::Arc::ptr_eq(&first.vfs, &other.vfs));
+        let cell = FormKey {
+            plugin: "base.esm".into(),
+            object_id: 0x800,
+        };
+        let o = Options::default();
+        let own = Store::open(&m, &Budget::new(1 << 26)).unwrap();
+        let own_vfs = Vfs::mount(&m, &Budget::new(1 << 26)).unwrap();
+        let a = build_kept(&m, &own, &own_vfs, &cell, o, None).unwrap();
+        let b = build_kept(&m, &other.store, &other.vfs, &cell, o, None).unwrap();
+        assert_eq!(format!("{:?}", a.world), format!("{:?}", b.world));
+        let (store, vfs) = (
+            std::sync::Arc::downgrade(&first.store),
+            std::sync::Arc::downgrade(&first.vfs),
+        );
+        drop((first, other));
+        assert!(store.upgrade().is_none() && vfs.upgrade().is_none());
+        let again = fo4_plugin::shared::open(&m).unwrap();
+        assert_eq!(std::sync::Arc::strong_count(&again.store), 1);
+    }
+
     /// The asset graph a build leaves is taken by the next: the model is
     /// not read again (its file gone, the kept build is still the first
     /// one's, a fresh build is not), and the world is the same.

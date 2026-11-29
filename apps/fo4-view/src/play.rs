@@ -3793,7 +3793,7 @@ mod enabled {
         status: Sender<Status>,
         with_timeline: bool,
     ) -> Result<BTreeMap<String, u64>, E> {
-        use fo4_core::{Budget, Manifest};
+        use fo4_core::Manifest;
         let started = std::time::Instant::now();
         let script = match input {
             crate::cli::Input::Script(file) => {
@@ -3819,15 +3819,16 @@ mod enabled {
             _ => None,
         };
         let m = Manifest::load(std::path::Path::new(manifest))?;
-        let store = fo4_plugin::typed::Store::open(&m, &Budget::new(m.limits.max_override_memory))?;
-        let vfs = fo4_vfs::Vfs::mount(&m, &Budget::new(m.limits.max_vfs_memory))?;
-        let built = switches.build_world(&m, &store, &vfs, track)?;
+        // The records and archive index the run then takes (one for every
+        // thread, `fo4_plugin::shared`), held until the run ends.
+        let opened = fo4_plugin::shared::open(&m)?;
+        let (store, vfs) = (&*opened.store, &*opened.vfs);
+        let built = switches.build_world(&m, store, vfs, track)?;
         if let Ok(mut s) = seen.lock() {
             s.cell = Some(built.cell.clone());
         }
         let mut report = String::new();
         let mut walker = switches.walker(built, script, &mut report)?;
-        drop((store, vfs));
         // The cell a walking world is being built about goes to the window
         // as the build starts, so it loads the cell's drawing meanwhile.
         let told = seen.clone();
@@ -3898,6 +3899,7 @@ mod enabled {
         let prepared = started.elapsed().as_secs_f64();
         let (_, counts) =
             fo4_play::new_game_with(args, Some(Box::new(paced)), switches.run_options())?;
+        drop(opened);
         let _ = writeln!(
             report,
             "seconds: walk world {prepared:.2}, run {:.2} (paced by the window's clock)",

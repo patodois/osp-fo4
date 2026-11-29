@@ -1,5 +1,5 @@
 use super::*;
-use std::{cell::RefCell, io::Write};
+use std::{io::Write, sync::Mutex};
 fn put16(v: &mut Vec<u8>, x: u16) {
     v.extend(x.to_le_bytes());
 }
@@ -322,7 +322,7 @@ fn counts_ranges_names_and_exact_sizes() {
 }
 struct Tracking<'a> {
     bytes: &'a [u8],
-    reads: RefCell<Vec<(u64, usize)>>,
+    reads: Mutex<Vec<(u64, usize)>>,
 }
 impl ReadAt for Tracking<'_> {
     fn name(&self) -> &str {
@@ -332,7 +332,7 @@ impl ReadAt for Tracking<'_> {
         self.bytes.len() as u64
     }
     fn read_exact_at(&self, o: u64, out: &mut [u8]) -> Result<()> {
-        self.reads.borrow_mut().push((o, out.len()));
+        self.reads.lock().unwrap().push((o, out.len()));
         fo4_core::SliceSource {
             name: "t",
             bytes: self.bytes,
@@ -345,14 +345,19 @@ fn indexing_never_reads_payload_and_chunk_read_is_selective() {
     let bytes = general(1, &[("one", &[0; 1024], false), ("two", &[1; 1024], false)]);
     let s = Tracking {
         bytes: &bytes,
-        reads: RefCell::new(Vec::new()),
+        reads: Mutex::new(Vec::new()),
     };
     let a = Archive::read(&s, &Limits::default(), &Budget::new(1 << 20)).unwrap();
-    assert!(s.reads.borrow().iter().all(|(o, _)| *o < 96 || *o >= 2144));
-    s.reads.borrow_mut().clear();
+    assert!(s
+        .reads
+        .lock()
+        .unwrap()
+        .iter()
+        .all(|(o, _)| *o < 96 || *o >= 2144));
+    s.reads.lock().unwrap().clear();
     a.decode_chunk(&s, 1, 0, &Limits::default(), &Budget::new(1 << 20))
         .unwrap();
-    assert_eq!(s.reads.borrow().as_slice(), &[(1120, 1024)]);
+    assert_eq!(s.reads.lock().unwrap().as_slice(), &[(1120, 1024)]);
 }
 
 #[test]
@@ -444,11 +449,10 @@ fn layout_and_sharing_policies_are_entry_local() {
 
 #[test]
 fn bounded_prefix_raw_zlib_and_partial_validation() {
-    use std::cell::Cell;
     struct Meter<'a> {
         bytes: &'a [u8],
-        max: Cell<usize>,
-        read: Cell<usize>,
+        max: Cell,
+        read: Cell,
     }
     impl ReadAt for Meter<'_> {
         fn name(&self) -> &str {
@@ -508,4 +512,18 @@ fn bounded_prefix_raw_zlib_and_partial_validation() {
             .code,
         "LimitExceeded"
     );
+}
+
+/// A count a source keeps (sources are `Send + Sync`).
+struct Cell(std::sync::atomic::AtomicUsize);
+impl Cell {
+    fn new(v: usize) -> Self {
+        Cell(std::sync::atomic::AtomicUsize::new(v))
+    }
+    fn get(&self) -> usize {
+        self.0.load(std::sync::atomic::Ordering::Relaxed)
+    }
+    fn set(&self, v: usize) {
+        self.0.store(v, std::sync::atomic::Ordering::Relaxed);
+    }
 }

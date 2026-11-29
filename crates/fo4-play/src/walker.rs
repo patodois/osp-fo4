@@ -2741,7 +2741,7 @@ impl Walker {
 
     /// `--play-build-ahead`: asks for the walking world of the square the
     /// feet near ([`ahead_square`]), starting the thread at the first need
-    /// with records and files of its own, opened from the run's manifest.
+    /// over the run's own records and files (`fo4_plugin::shared`).
     fn ask_ahead(
         &mut self,
         run: &View<'_, '_>,
@@ -2761,21 +2761,16 @@ impl Walker {
             let m = run.sources.0.clone();
             self.ahead = Some(crate::ahead::Ahead::spawn_serving(
                 move |serve: &mut crate::ahead::Serve<'_, AheadKey, crate::world::Built>| {
-                    let opened = fo4_plugin::typed::Store::open(
-                        &m,
-                        &Budget::new(m.limits.max_override_memory),
-                    )
-                    .map_err(|e| e.to_string())
-                    .and_then(|store| {
-                        fo4_vfs::Vfs::mount(&m, &Budget::new(m.limits.max_vfs_memory))
-                            .map(|vfs| (store, vfs))
-                            .map_err(|e| e.to_string())
-                    });
+                    // The run's own records and archive index, shared
+                    // read-only (`fo4_plugin::shared`): the run holds them
+                    // while the thread lives.
+                    let opened = fo4_plugin::shared::open(&m).map_err(|e| e.to_string());
                     // The asset graph each build leaves for the next (a
                     // play-mode policy: the same worlds, read faster).
                     let mut kept = crate::world::KeptGraph::default();
                     serve(&mut |k: &AheadKey| -> Result<crate::world::Built, String> {
-                        let (store, vfs) = opened.as_ref().map_err(Clone::clone)?;
+                        let o = opened.as_ref().map_err(Clone::clone)?;
+                        let (store, vfs) = (&*o.store, &*o.vfs);
                         let side = crate::world::CELL_SIZE;
                         let middle = [
                             (f64::from(k.1[0]) + 0.5) * side,

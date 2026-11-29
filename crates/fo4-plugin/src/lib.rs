@@ -13,6 +13,7 @@ pub mod pack;
 pub mod quest;
 pub mod scen;
 mod semantics;
+pub mod shared;
 pub mod static_frame;
 pub mod story;
 mod strings;

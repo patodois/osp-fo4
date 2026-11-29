@@ -738,8 +738,8 @@ mod tests {
         let vfs = fo4_vfs::Vfs::mount(&m, &b).unwrap();
         let sources = crate::load::Sources {
             manifest: m,
-            store,
-            vfs,
+            store: std::sync::Arc::new(store),
+            vfs: std::sync::Arc::new(vfs),
         };
         let line = "m d C --under-hypotheses --walk --eye 0,0,0 --look 1,0,0 --play-run s --play-out o --play-input i --timeline-cast";
         let args: Vec<String> = line.split_whitespace().map(String::from).collect();

@@ -3,12 +3,13 @@
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
-    cell::Cell,
     fs::{File, Metadata},
     io::{Read, Seek},
     path::{Path, PathBuf},
-    rc::Rc,
-    sync::Mutex,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        Arc, Mutex,
+    },
 };
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -197,12 +198,44 @@ impl AllocationKind {
         "publication",
     ];
 }
+/// One count of a budget tree. The accounts of a tree may be held on
+/// several threads (a store opened once and shared read-only keeps its
+/// accounts while other threads hold it), so the counts are atomic; each
+/// count is read and written as a `Cell` would be, one account's charge
+/// checked against the ceiling as before (relaxed order: the ceiling is a
+/// bound of credits, not a lock between threads).
+struct Count(AtomicU64);
+impl Count {
+    fn new(v: u64) -> Self {
+        Count(AtomicU64::new(v))
+    }
+    fn get(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+    fn set(&self, v: u64) {
+        self.0.store(v, Ordering::Relaxed);
+    }
+    fn replace(&self, v: u64) -> u64 {
+        self.0.swap(v, Ordering::Relaxed)
+    }
+}
 struct Meter {
-    current: Cell<usize>,
-    live: [Cell<u64>; 8],
-    charged: [Cell<u64>; 8],
-    peak: Cell<u64>,
-    rejected: Cell<Option<(usize, u64)>>,
+    current: Count,
+    live: [Count; 8],
+    charged: [Count; 8],
+    peak: Count,
+    rejected: Mutex<Option<(usize, u64)>>,
+}
+impl Meter {
+    fn current(&self) -> usize {
+        usize::try_from(self.current.get()).unwrap_or(0)
+    }
+    fn rejected(&self) -> Option<(usize, u64)> {
+        *self.rejected.lock().unwrap_or_else(|e| e.into_inner())
+    }
+    fn reject(&self, size: u64) {
+        *self.rejected.lock().unwrap_or_else(|e| e.into_inner()) = Some((self.current(), size));
+    }
 }
 #[derive(Debug, Serialize)]
 pub struct AllocationStats {
@@ -220,7 +253,7 @@ pub struct AllocationCategory {
 }
 struct MeterScope<'a> {
     meter: &'a Meter,
-    previous: usize,
+    previous: u64,
 }
 impl Drop for MeterScope<'_> {
     fn drop(&mut self) {
@@ -239,15 +272,15 @@ impl Drop for MeterScope<'_> {
 /// nothing.
 pub struct Budget {
     max: u64,
-    shared: Rc<Cell<u64>>,
-    local: Cell<u64>,
-    meter: Option<Rc<Meter>>,
-    categories: [Cell<u64>; 8],
+    shared: Arc<Count>,
+    local: Count,
+    meter: Option<Arc<Meter>>,
+    categories: [Count; 8],
     /// Ceiling of each child scope (the child and its descendants).
     scope_max: u64,
     /// Credits of each enclosing child scope, outermost first; this
     /// account's own scope last. Empty for a root.
-    scopes: Vec<Rc<Cell<u64>>>,
+    scopes: Vec<Arc<Count>>,
     /// Named in the error when the root ceiling, not a scope, is exceeded.
     name: Option<&'static str>,
 }
@@ -255,10 +288,10 @@ impl Budget {
     pub fn new(max: u64) -> Self {
         Self {
             max,
-            shared: Rc::new(Cell::new(0)),
-            local: Cell::new(0),
+            shared: Arc::new(Count::new(0)),
+            local: Count::new(0),
             meter: None,
-            categories: std::array::from_fn(|_| Cell::new(0)),
+            categories: std::array::from_fn(|_| Count::new(0)),
             scope_max: max,
             scopes: Vec::new(),
             name: None,
@@ -313,18 +346,18 @@ impl Budget {
     /// Optional telemetry of conservative credits; this is not resident memory.
     pub fn metered(max: u64) -> Self {
         let mut b = Self::new(max);
-        b.meter = Some(Rc::new(Meter {
-            current: Cell::new(0),
-            live: std::array::from_fn(|_| Cell::new(0)),
-            charged: std::array::from_fn(|_| Cell::new(0)),
-            peak: Cell::new(0),
-            rejected: Cell::new(None),
+        b.meter = Some(Arc::new(Meter {
+            current: Count::new(0),
+            live: std::array::from_fn(|_| Count::new(0)),
+            charged: std::array::from_fn(|_| Count::new(0)),
+            peak: Count::new(0),
+            rejected: Mutex::new(None),
         }));
         b
     }
     pub fn measure<T>(&self, kind: AllocationKind, f: impl FnOnce() -> T) -> T {
         let _scope = self.meter.as_ref().map(|meter| {
-            let previous = meter.current.replace(kind as usize);
+            let previous = meter.current.replace(kind as u64);
             MeterScope { meter, previous }
         });
         f()
@@ -338,8 +371,8 @@ impl Budget {
                 live_credits: m.live[i].get(),
                 cumulative_charged: m.charged[i].get(),
             }),
-            rejected_category: m.rejected.get().map(|(i, _)| AllocationKind::NAMES[i]),
-            rejected_requested_bytes: m.rejected.get().map(|(_, n)| n),
+            rejected_category: m.rejected().map(|(i, _)| AllocationKind::NAMES[i]),
+            rejected_requested_bytes: m.rejected().map(|(_, n)| n),
         })
     }
     /// A scoped allocation account sharing the aggregate ceiling. Drop releases its charges.
@@ -349,13 +382,13 @@ impl Budget {
     pub fn child(&self) -> Self {
         let mut scopes = Vec::with_capacity(self.scopes.len() + 1);
         scopes.extend(self.scopes.iter().cloned());
-        scopes.push(Rc::new(Cell::new(0)));
+        scopes.push(Arc::new(Count::new(0)));
         Self {
             max: self.max,
-            shared: Rc::clone(&self.shared),
-            local: Cell::new(0),
+            shared: Arc::clone(&self.shared),
+            local: Count::new(0),
             meter: self.meter.clone(),
-            categories: std::array::from_fn(|_| Cell::new(0)),
+            categories: std::array::from_fn(|_| Count::new(0)),
             scope_max: self.scope_max,
             scopes,
             name: self.name,
@@ -369,10 +402,10 @@ impl Budget {
     pub fn account(&self) -> Self {
         Self {
             max: self.max,
-            shared: Rc::clone(&self.shared),
-            local: Cell::new(0),
+            shared: Arc::clone(&self.shared),
+            local: Count::new(0),
             meter: self.meter.clone(),
-            categories: std::array::from_fn(|_| Cell::new(0)),
+            categories: std::array::from_fn(|_| Count::new(0)),
             scope_max: self.scope_max,
             scopes: self.scopes.clone(),
             name: self.name,
@@ -383,13 +416,13 @@ impl Budget {
     /// Fails unless `self` is a direct child of `parent`; its charges are
     /// then released as when it drops.
     pub fn commit(self, parent: &Budget) -> Result<()> {
-        let direct = Rc::ptr_eq(&self.shared, &parent.shared)
+        let direct = Arc::ptr_eq(&self.shared, &parent.shared)
             && self.scopes.len() == parent.scopes.len() + 1
             && self
                 .scopes
                 .iter()
                 .zip(&parent.scopes)
-                .all(|(a, b)| Rc::ptr_eq(a, b));
+                .all(|(a, b)| Arc::ptr_eq(a, b));
         if !direct {
             return Err(Error::new(
                 "BudgetNotAChild",
@@ -417,7 +450,7 @@ impl Budget {
         let next = add(self.shared.get(), size, file, offset)?;
         let reject = || {
             if let Some(m) = &self.meter {
-                m.rejected.set(Some((m.current.get(), size)));
+                m.reject(size);
             }
         };
         if next > self.max {
@@ -448,7 +481,7 @@ impl Budget {
         }
         let local = add(self.local.get(), size, file, offset)?;
         if let Some(m) = &self.meter {
-            let i = m.current.get();
+            let i = m.current();
             let own = add(self.categories[i].get(), size, file, offset)?;
             let live = add(m.live[i].get(), size, file, offset)?;
             let charged = add(m.charged[i].get(), size, file, offset)?;
@@ -528,7 +561,9 @@ impl Drop for Budget {
         }
     }
 }
-pub trait ReadAt {
+/// Bytes read at an offset. Sources are `Send + Sync`: a store or an archive
+/// index opened once may be shared read-only between threads (`Arc`).
+pub trait ReadAt: Send + Sync {
     fn check_stable(&self) -> Result<()> {
         Ok(())
     }
