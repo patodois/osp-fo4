@@ -37,23 +37,59 @@ pub struct Reg {
     pub since: f64,
 }
 
-/// The run's distance registrations as [`Reg`]s, read without changing the
-/// run.
-pub fn registrations(w: &World) -> Vec<Reg> {
-    let key = |o: usize| {
-        w.objects
-            .get(o)
-            .and_then(|x| x.key.as_deref())
-            .and_then(fo4_vm::data::key_record)
+/// One side of a registration as the run holds it now: the player, a
+/// placed record, or neither known (an alias the run has not filled, an
+/// opaque handle).
+#[derive(Debug, Clone, PartialEq)]
+enum Side {
+    Player,
+    Record(FormKey),
+    Unknown,
+}
+
+/// What object `o` of the run stands for, read without changing the run:
+/// an alias handle (`QUEST#alias:N`) by what the alias holds now
+/// (`fo4_vm::quest::Quests::alias_holds` with the quest record the run has
+/// read), else the object's own record.
+fn side(w: &World, o: usize) -> Side {
+    if Some(o) == w.player {
+        return Side::Player;
+    }
+    let Some(key) = w.objects.get(o).and_then(|x| x.key.as_deref()) else {
+        return Side::Unknown;
     };
+    if let Some((q, id)) = key.split_once("#alias:") {
+        let (Some(info), Ok(id)) = (w.quests.infos.get(q).cloned().flatten(), id.parse::<u32>())
+        else {
+            return Side::Unknown;
+        };
+        return match w.quests.alias_holds(w, &info, id) {
+            Ok(Some(fo4_vm::quest::Fill::Record(k))) => Side::Record(k),
+            Ok(Some(fo4_vm::quest::Fill::Player)) => Side::Player,
+            _ => Side::Unknown,
+        };
+    }
+    fo4_vm::data::key_record(key).map_or(Side::Unknown, Side::Record)
+}
+
+/// The run's distance registrations as [`Reg`]s, read without changing the
+/// run (an alias side by what it holds now).
+pub fn registrations(w: &World) -> Vec<Reg> {
     w.place
         .registrations
         .iter()
         .map(|r| {
-            let (pa, pb) = (Some(r.a) == w.player, Some(r.b) == w.player);
+            let (a, b) = (side(w, r.a), side(w, r.b));
+            let (player, other) = match (&a, &b) {
+                (Side::Player, Side::Record(k)) | (Side::Record(k), Side::Player) => {
+                    (true, Some(k.clone()))
+                }
+                (Side::Record(k), _) => (false, Some(k.clone())),
+                _ => (false, None),
+            };
             Reg {
-                player: pa != pb,
-                other: if pa { key(r.b) } else { key(r.a) },
+                player,
+                other,
                 threshold: r.threshold,
                 less: r.less,
                 fired: r.fired,

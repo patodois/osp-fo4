@@ -1638,6 +1638,8 @@ mod enabled {
         /// `--play-objective-distance`
         /// (`play_objective_distance_registration_v1`).
         distance: bool,
+        /// The last report line of the distance waits.
+        distance_said: String,
         lists: BTreeMap<(FormKey, i32), Vec<Vec<fo4_plugin::condition::Condition>>>,
         /// The manifest file the rows' process reads
         /// ([`waits_rows_in_a_process`]).
@@ -2205,6 +2207,18 @@ mod enabled {
             Aim::Target(p) => format!("objective: {}", words(*p)),
             Aim::Door(p) => format!("objective: door {}", words(*p)),
             Aim::Elsewhere => "objective: elsewhere".to_string(),
+        }
+    }
+
+    /// The asked-again cue's words with what it sends the walker into (viewer
+    /// policy, the fortieth round: the 38th B read `Go back: 134 units
+    /// behind you` in the house without knowing for what): the place is a
+    /// volume the run waits for the walker to walk into, said as the waits'
+    /// line says it, `the marked area`.
+    pub fn cue_into(line: &str) -> String {
+        match line.strip_prefix("Go back: ") {
+            Some(rest) => format!("Go back into the marked area: {rest}"),
+            None => line.to_string(),
         }
     }
 
@@ -3491,7 +3505,7 @@ mod enabled {
                                         ),
                                     },
                                 };
-                                line.0 + CUE_AGAIN + &cue_tag(&key) + "\t" + &line.1
+                                cue_into(&line.0) + CUE_AGAIN + &cue_tag(&key) + "\t" + &line.1
                             })
                     }
                     _ => None,
@@ -3554,6 +3568,7 @@ mod enabled {
                         conditions,
                         lists,
                         distance: _,
+                        distance_said: _,
                     } = &mut *a;
                     let cells = cells.get_or_insert_with(|| fo4_vm::track::Cells::read(store));
                     let ids = targets.entry((q.clone(), o)).or_insert_with(|| {
@@ -4172,16 +4187,38 @@ mod enabled {
                         .get_or_insert_with(|| fo4_vm::track::Cells::read(store));
                     let places = &mut a.places;
                     let regs = fo4_play::step::registrations(&run.vm.world);
-                    fo4_play::step::waited(&regs, &space, |k| {
+                    let waited = fo4_play::step::waited(&regs, &space, |k| {
                         places
                             .entry(k.clone())
                             .or_insert_with(|| {
                                 fo4_play::objective::place_of(store, cells, k, &b).ok()
                             })
                             .clone()
-                    })
-                    .and_then(|w| step_line(feet, heading, &w))
-                    .or(line)
+                    });
+                    let report = format!(
+                        "{} registrations, {} with the player not raised; waited {}",
+                        regs.len(),
+                        regs.iter().filter(|r| r.player && !r.fired).count(),
+                        match &waited {
+                            Some(w) => format!(
+                                "{} within {:.0} at {:.0},{:.0},{:.0}",
+                                fo4_scene::timeline::key_text(&w.reference),
+                                w.within,
+                                w.at[0],
+                                w.at[1],
+                                w.at[2]
+                            ),
+                            None => "none".into(),
+                        }
+                    );
+                    if a.distance_said != report {
+                        println!(
+                            "play: objective distance at {:.3} s of the run: {report}",
+                            run.now()
+                        );
+                        a.distance_said = report;
+                    }
+                    waited.and_then(|w| step_line(feet, heading, &w)).or(line)
                 }
                 _ => line,
             };
@@ -5084,6 +5121,16 @@ mod enabled {
                 _ => panic!("the new cell's cast"),
             }
             assert!(queue.is_empty());
+        }
+
+        /// The asked-again cue says what it sends the walker into.
+        #[test]
+        fn the_go_back_cue_names_the_marked_area() {
+            assert_eq!(
+                cue_into(&cue_line([0.0; 3], Some(0.0), [-134.0, 0.0, 0.0])),
+                "Go back into the marked area: 134 units behind you"
+            );
+            assert_eq!(cue_into("platform ready"), "platform ready");
         }
 
         /// The 38th A's searches round refused places ended on a way of
