@@ -958,6 +958,9 @@ pub struct Walker {
     /// `--play-build-ahead`: the thread building the square the walker
     /// nears, started at the first need.
     ahead: Option<crate::ahead::Ahead<AheadKey, crate::world::Built>>,
+    /// The squares beyond the nearest edge asked since the last crossing,
+    /// for play.txt's count ([`Log::ahead`]).
+    ahead_counted: Vec<AheadKey>,
     /// Told when a walking world is about to be built about a cell
     /// (`Some`) and when it is built (`None`): a window that draws what the
     /// walker walks in can start loading that cell at once.
@@ -1102,6 +1105,7 @@ impl Walker {
             })),
             kept: [None, None],
             ahead: None,
+            ahead_counted: Vec::new(),
             on_load: None,
             opens: Vec::new(),
             persons: Vec::new(),
@@ -2676,6 +2680,7 @@ impl Walker {
             return Ok(());
         }
         let started = std::time::Instant::now();
+        self.ahead_counted.clear();
         let (m, _) = run.sources;
         let b = Budget::new(m.limits.max_memory);
         let space = space.clone();
@@ -2786,16 +2791,19 @@ impl Walker {
                 },
             )?);
         }
-        // play.txt counts the squares beyond the nearest edge asked, as
-        // before the corners were asked too: the count stays the run's.
-        let first = ahead_square(feet, sq);
+        // play.txt counts the squares beyond the nearest edge asked since
+        // the last crossing, as before the corners were asked too: the
+        // count stays the run's, whatever the thread's pace.
+        if let Some(first) = ahead_square(feet, sq).filter(|f| wanted.contains(f)) {
+            let k = (space.clone(), first, options);
+            if !self.ahead_counted.contains(&k) {
+                self.ahead_counted.push(k);
+                self.log.borrow_mut().ahead += 1;
+            }
+        }
         if let Some(a) = self.ahead.as_mut() {
             for next in wanted {
-                let before = a.counts[0];
                 a.ask((space.clone(), next, options));
-                if Some(next) == first {
-                    self.log.borrow_mut().ahead += a.counts[0] - before;
-                }
             }
         }
         Ok(())
