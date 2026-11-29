@@ -3665,11 +3665,32 @@ mod enabled {
 
     impl Driver for Paced {
         fn next(&mut self, run: &View<'_, '_>) -> Next {
+            // Measurement only: the window's own part of a slice on the
+            // run's thread, said when it stands the play clock.
+            let mut phases: Vec<(&'static str, f64)> = Vec::new();
+            let mut lap = std::time::Instant::now();
+            let mut mark = |phases: &mut Vec<(&'static str, f64)>, name: &'static str| {
+                phases.push((name, lap.elapsed().as_secs_f64()));
+                lap = std::time::Instant::now();
+            };
             self.publish_timeline(run);
+            mark(&mut phases, "timeline");
             self.publish_aim(run);
+            mark(&mut phases, "aim");
             self.publish_confirm(run);
+            mark(&mut phases, "confirm");
             self.publish_cue(run);
+            mark(&mut phases, "cue");
             self.publish_objective_aim(run);
+            mark(&mut phases, "objective aid");
+            let own: f64 = phases.iter().map(|p| p.1).sum();
+            if own > fo4_play::walker::SLOW_SLICE {
+                eprintln!(
+                    "play: slow slice at {:.3} s: the window's status {own:.2} s ({})",
+                    run.now(),
+                    fo4_play::walker::phases_line(&phases)
+                );
+            }
             let mut n = self.walker.next(run);
             // What kind of thing holds the walker (`--play-held-cue`).
             if self.walker.held().is_some() {

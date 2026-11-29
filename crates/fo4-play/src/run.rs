@@ -46,7 +46,18 @@ impl Stepper for Play {
                         .iter()
                         .map(|a| (a.at, a.action, a.reference.clone()))
                         .collect();
+                    let started = std::time::Instant::now();
+                    let from = run.now();
                     run.advance_to(s.until, &s.points, &actions)?;
+                    // Measurement only: a slice whose run (scripts, scenes,
+                    // the timeline) stood the window's play clock.
+                    let took = started.elapsed().as_secs_f64();
+                    if took > crate::walker::SLOW_SLICE {
+                        eprintln!(
+                            "play: slow slice at {from:.3} s: the run's scripts and scenes {took:.2} s to {:.3} s",
+                            s.until
+                        );
+                    }
                 }
                 Next::Finish => run.finish_input()?,
                 Next::Stop => run.stop(),

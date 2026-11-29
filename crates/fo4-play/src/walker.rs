@@ -955,6 +955,9 @@ pub struct Walker {
     /// the walker just left is the kept one ([`Walker::load`]): the same
     /// build of the same records, so the same world.
     kept: [Option<(FormKey, crate::world::Options, crate::world::Built)>; 2],
+    /// Wall seconds spent waiting for arriving commands (measurement only:
+    /// a slow slice's own work is its wall time less this).
+    waited: f64,
     /// `--play-build-ahead`: the thread building the square the walker
     /// nears, started at the first need.
     ahead: Option<crate::ahead::Ahead<AheadKey, crate::world::Built>>,
@@ -1104,6 +1107,7 @@ impl Walker {
                 ..Log::default()
             })),
             kept: [None, None],
+            waited: 0.0,
             ahead: None,
             ahead_counted: Vec::new(),
             on_load: None,
@@ -1287,9 +1291,10 @@ impl Walker {
             if held_cue {
                 source.held(held);
             }
-            let (events, horizon) = source
-                .wait(until, self.t, feet)
-                .ok_or_else(|| SOURCE_CLOSED.to_string())?;
+            let asked = std::time::Instant::now();
+            let got = source.wait(until, self.t, feet);
+            self.waited += asked.elapsed().as_secs_f64();
+            let (events, horizon) = got.ok_or_else(|| SOURCE_CLOSED.to_string())?;
             for e in events {
                 let last = self.script.events.last().map_or(f64::NEG_INFINITY, |l| l.t);
                 if !(e.t.is_finite() && e.t > self.known && e.t >= last) {
@@ -2954,20 +2959,53 @@ impl Walker {
     }
 }
 
+/// Wall seconds above which the walker's part of a slice is said on the
+/// error stream with its phases (`play: slow slice ...`; measurement only:
+/// a slice this long stands the window's play clock).
+pub const SLOW_SLICE: f64 = 0.25;
+
+/// The phases of one slice of the walker and their wall seconds, the
+/// longest first, as one line.
+pub fn phases_line(phases: &[(&str, f64)]) -> String {
+    let mut p: Vec<&(&str, f64)> = phases.iter().filter(|(_, s)| *s >= 0.005).collect();
+    p.sort_by(|a, b| b.1.total_cmp(&a.1));
+    p.iter()
+        .map(|(n, s)| format!("{n} {s:.2} s"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 impl Driver for Walker {
     fn next(&mut self, run: &View<'_, '_>) -> Next {
+        let started = std::time::Instant::now();
+        let waited0 = self.waited;
+        let mut phases: Vec<(&'static str, f64)> = Vec::new();
+        let mut lap = std::time::Instant::now();
+        let mut mark = |phases: &mut Vec<(&'static str, f64)>, name: &'static str| {
+            phases.push((name, lap.elapsed().as_secs_f64()));
+            lap = std::time::Instant::now();
+        };
         let _ = self.visibility.update(run.vm);
-        let followed = self
-            .build_elevators(run)
-            .and_then(|()| self.follow_grid(run))
-            .and_then(|()| self.follow(run.vm));
+        mark(&mut phases, "visibility");
+        let mut followed = self.build_elevators(run);
+        mark(&mut phases, "platforms built");
+        if followed.is_ok() {
+            followed = self.follow_grid(run);
+        }
+        mark(&mut phases, "follow grid");
+        if followed.is_ok() {
+            followed = self.follow(run.vm);
+        }
+        mark(&mut phases, "live world");
         if followed.is_ok() {
             self.follow_elevators(run);
+            mark(&mut phases, "platforms followed");
             self.arrive();
             self.follow_player_places(run);
             if self.opts.pick_actors {
                 self.follow_actor_places(run);
             }
+            mark(&mut phases, "places");
         }
         let next = match self.door.take() {
             Some((door, to)) => Some((door, to, crate::rules::LOAD_DOOR)),
@@ -2978,12 +3016,26 @@ impl Driver for Walker {
             (Ok(()), Some((door, to, rule))) => Some(self.cross(run, door, to, rule)),
             (Ok(()), None) => None,
         };
+        mark(&mut phases, "crossing");
+        let t0 = self.t;
+        let slow = |phases: &[(&str, f64)], waited: f64| {
+            let all = started.elapsed().as_secs_f64() - waited;
+            if all > SLOW_SLICE {
+                eprintln!(
+                    "play: slow slice at {t0:.3} s: the walker {all:.2} s ({}; waits for commands left out)",
+                    phases_line(phases)
+                );
+            }
+        };
         let stats = self.live.stats.clone();
         if self.live.follows() {
             self.log.borrow_mut().live = Some(stats);
         }
         match crossed {
-            Some(Ok(n)) => return n,
+            Some(Ok(n)) => {
+                slow(&phases, self.waited - waited0);
+                return n;
+            }
             Some(Err(why)) => {
                 self.log.borrow_mut().activations.push((
                     self.t,
@@ -3002,7 +3054,14 @@ impl Driver for Walker {
             .track
             .as_ref()
             .and_then(|t| t.points.first());
-        match self.step(run.now(), first) {
+        let waited1 = self.waited;
+        let stepped = self.step(run.now(), first);
+        mark(&mut phases, "steps");
+        if let Some(p) = phases.last_mut() {
+            p.1 -= self.waited - waited1;
+        }
+        slow(&phases, self.waited - waited0);
+        match stepped {
             Ok(n) => n,
             Err(why) => {
                 self.log.borrow_mut().activations.push((
@@ -3020,6 +3079,16 @@ impl Driver for Walker {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_slow_slice_names_its_phases_longest_first() {
+        let line = phases_line(&[
+            ("visibility", 0.001),
+            ("follow grid", 0.4),
+            ("live world", 0.7),
+        ]);
+        assert_eq!(line, "live world 0.70 s, follow grid 0.40 s");
+    }
 
     #[test]
     fn the_closed_at_load_reading_keeps_the_doors_the_person_opens() {
