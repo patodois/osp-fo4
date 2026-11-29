@@ -1596,6 +1596,10 @@ mod enabled {
         names: BTreeMap<FormKey, Option<String>>,
         /// Searches again since the last request from a new place.
         retries: usize,
+        /// The ways of this request the check refused, with their checks,
+        /// for a choice among them when the searches run out
+        /// (`fo4_play::walker::best_refused`).
+        tried: Vec<(fo4_play::route::Way, fo4_play::walker::WayCheck)>,
         way_check: Option<fo4_play::walker::WayCheck>,
         /// The shown way's check being walked, a step a slice
         /// ([`ROUTE_CHECK_STEP`]), and how far it may go now.
@@ -1848,19 +1852,52 @@ mod enabled {
             return line;
         };
         let words = match (&c.refused, c.whole) {
-            (Some((at, _, _)), _) => match way.and_then(|w| w.as_ref().ok()) {
-                Some(w) => match pass_side(&w.points, *at, c.wall) {
-                    Some(side) => format!("held {:.0} units ahead, pass it {side}", c.checked),
-                    None => format!("held {:.0} units ahead", c.checked),
-                },
-                None => format!("held {:.0} units ahead", c.checked),
-            },
+            (Some((at, _, _)), _) => {
+                // Counted along the way from the feet as they move; said
+                // only near enough to act on, with a side only where a
+                // walk round it found room.
+                let left = match way.and_then(|w| w.as_ref().ok()) {
+                    Some(w) => fo4_play::route::along(&w.points, feet, *at),
+                    None => c.checked,
+                };
+                if left > HOLD_SAID_WITHIN {
+                    return line;
+                }
+                use fo4_play::walker::Room;
+                match c.room {
+                    Some(Room::Left) => format!("held {left:.0} units ahead, pass it on the left"),
+                    Some(Room::Right) => {
+                        format!("held {left:.0} units ahead, pass it on the right")
+                    }
+                    Some(Room::Neither) => format!("held {left:.0} units ahead, turn back"),
+                    None => format!("held {left:.0} units ahead"),
+                }
+            }
             (None, true) => "checked".to_string(),
             (None, false) => format!("checked {:.0} units ahead", c.checked),
         };
         match line.strip_suffix(')') {
             Some(head) if head.contains("(way ") => format!("{head}, {words})"),
             _ => line,
+        }
+    }
+
+    /// How near along the way (game units) a place the way's check was
+    /// held at is said (viewer policy, the thirty-ninth round: the 37th
+    /// session's `held 4318 units ahead` was too far to mean anything).
+    pub const HOLD_SAID_WITHIN: f64 = 600.0;
+
+    /// The side [`pass_side`] suggests as a [`fo4_play::walker::Room`], for
+    /// the walk round the held place to try first.
+    pub fn room_first(
+        points: &[[f64; 3]],
+        at: [f64; 3],
+        wall: Option<[f64; 3]>,
+    ) -> Option<fo4_play::walker::Room> {
+        use fo4_play::walker::Room;
+        match pass_side(points, at, wall)? {
+            "on the left" => Some(Room::Left),
+            _ => Some(Room::Right),
         }
     }
 
@@ -1914,6 +1951,34 @@ mod enabled {
     /// the aimed point may move for an answer to still stand for it.
     pub const ROUTE_RENEW: f64 = 256.0;
     pub const ROUTE_SAME_GOAL: f64 = 32.0;
+    /// How far (game units, in three dimensions) the feet must move for a
+    /// way asked where the search found none to be asked again (viewer
+    /// policy, the thirty-ninth round: the 37th A's walker rode the lift up
+    /// from where no stored mesh lay and the line kept `no stored way` at
+    /// the top, the ask's place on the ground unchanged).
+    pub const ROUTE_RENEW_AFTER_NONE: f64 = 64.0;
+
+    /// Whether the way is asked for again: no ask yet, another space or
+    /// goal, the feet [`ROUTE_RENEW`] from where it was asked in three
+    /// dimensions (a lift moves the feet up, not along the ground), or
+    /// [`ROUTE_RENEW_AFTER_NONE`] when the answer was that there is none.
+    pub fn route_renew(
+        asked: Option<(&FormKey, [f64; 3], [f64; 3])>,
+        none: bool,
+        space: &FormKey,
+        to: [f64; 3],
+        feet: [f64; 3],
+    ) -> bool {
+        let ground = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        let Some((s, from, goal)) = asked else {
+            return true;
+        };
+        let moved = ground(from, feet).hypot(from[2] - feet[2]);
+        s != space
+            || ground(goal, to) > ROUTE_SAME_GOAL
+            || moved > ROUTE_RENEW
+            || (none && moved > ROUTE_RENEW_AFTER_NONE)
+    }
 
     /// The objective aid's words with the way over the stored meshes
     /// (`--play-objective-route`, `play_objective_route_navmesh_v1`): the
@@ -3349,6 +3414,7 @@ mod enabled {
                         avoid,
                         names,
                         retries,
+                        tried,
                         way_check,
                         way_walk,
                         dry,
@@ -3709,6 +3775,9 @@ mod enabled {
                                     };
                                     let check = walk.as_ref().map(|k| k.0.out.clone());
                                     let refused = check.as_ref().and_then(|c| c.refused.clone());
+                                    if let (Ok(w), Some(c), Some(_)) = (&got, &check, &refused) {
+                                        tried.push((w.clone(), c.clone()));
+                                    }
                                     match refused {
                                         Some((at, why, by)) if *retries < ROUTE_AVOID_MOST => {
                                             println!(
@@ -3734,9 +3803,40 @@ mod enabled {
                                             *asked = Some(q);
                                         }
                                         _ => {
-                                            *way = Some((ask, got));
-                                            *way_check = check;
-                                            *way_walk = walk.take();
+                                            // Out of searches with every way
+                                            // refused: the one that gets
+                                            // nearest the goal before its hold.
+                                            let (got, check, walk) = match (got, refused) {
+                                                (Ok(_), Some(_)) => {
+                                                    match fo4_play::walker::best_refused(tried) {
+                                                        Some((w, c)) => (Ok(w), Some(c), None),
+                                                        None => (Err("no way".into()), None, None),
+                                                    }
+                                                }
+                                                (g, _) => (g, check, walk.take()),
+                                            };
+                                            // A person half way along a leg is
+                                            // not sent back while it walks.
+                                            let keep = match (way.as_ref(), &got) {
+                                                (Some((q, Ok(old))), Ok(new))
+                                                    if q.space == ask.space
+                                                        && ground(q.to, ask.to)
+                                                            <= ROUTE_SAME_GOAL =>
+                                                {
+                                                    self.walker.keeps_leg(&old.points, &new.points)
+                                                }
+                                                _ => false,
+                                            };
+                                            if keep {
+                                                println!(
+                                                    "play: objective route at {:.3} s of the run: the shown leg kept (the newer way turns back while it walks)",
+                                                    run.now()
+                                                );
+                                            } else {
+                                                *way = Some((ask, got));
+                                                *way_check = check;
+                                                *way_walk = walk;
+                                            }
                                         }
                                     }
                                 }
@@ -3759,6 +3859,10 @@ mod enabled {
                                     _ => None,
                                 };
                                 if let Some((ask, c)) = on {
+                                    if let (Some((_, Ok(w))), Some(_)) = (way.as_ref(), &c.refused)
+                                    {
+                                        tried.push((w.clone(), c.clone()));
+                                    }
                                     match c.refused.clone() {
                                         Some((at, why, by)) if *retries < ROUTE_AVOID_MOST => {
                                             println!(
@@ -3795,16 +3899,17 @@ mod enabled {
                                 }) {
                                     avoid.clear();
                                 }
-                                let renew = match asked.as_ref() {
-                                    None => true,
-                                    Some(q) => {
-                                        q.space != space
-                                            || ground(q.to, to) > ROUTE_SAME_GOAL
-                                            || ground(q.from, feet) > ROUTE_RENEW
-                                    }
-                                };
+                                let none = matches!(way.as_ref(), Some((_, Err(_))));
+                                let renew = route_renew(
+                                    asked.as_ref().map(|q| (&q.space, q.from, q.to)),
+                                    none,
+                                    &space,
+                                    to,
+                                    feet,
+                                );
                                 if renew {
                                     *retries = 0;
+                                    tried.clear();
                                     let q = fo4_play::route::Ask {
                                         space: space.clone(),
                                         from: feet,
@@ -3823,6 +3928,20 @@ mod enabled {
                             let answer = way.as_ref().filter(|(q, _)| {
                                 q.space == space && ground(q.to, to) <= ROUTE_SAME_GOAL
                             });
+                            // Where the shown way's check was held near
+                            // enough to be said, a walk round the place
+                            // looks for room on either side (once).
+                            if let (Some((_, Ok(w))), Some(c)) = (answer, way_check.as_mut()) {
+                                if let (Some((at, _, _)), None) = (c.refused.clone(), c.room) {
+                                    if fo4_play::route::along(&w.points, feet, at)
+                                        <= HOLD_SAID_WITHIN
+                                    {
+                                        let first = room_first(&w.points, at, c.wall);
+                                        c.room =
+                                            Some(self.walker.room_beside(&w.points, at, first));
+                                    }
+                                }
+                            }
                             let check = answer.and(way_check.as_ref());
                             aim.map(|x| {
                                 route_line_checked(feet, heading, &x, answer.map(|w| &w.1), check)
@@ -5036,6 +5155,29 @@ mod enabled {
             );
         }
 
+        /// The 37th A's lift: the way was asked at the foot of the shaft,
+        /// where no stored mesh lies, and not again at the top (the feet
+        /// had not moved on the ground). A ride up asks again; so does a
+        /// short walk after an answer of no way.
+        #[test]
+        fn the_way_is_asked_again_after_a_ride_and_after_no_way() {
+            let space = FormKey {
+                plugin: "a.esm".into(),
+                object_id: 1,
+            };
+            let to = [5000.0, 0.0, 0.0];
+            let from = [0.0, 0.0, 0.0];
+            let asked = Some((&space, from, to));
+            assert!(route_renew(None, false, &space, to, from));
+            assert!(!route_renew(asked, false, &space, to, [100.0, 0.0, 0.0]));
+            // Up the lift: 1000 units, nothing on the ground.
+            assert!(route_renew(asked, false, &space, to, [0.0, 0.0, 1000.0]));
+            // No way found: 80 units on asks again, 40 do not.
+            assert!(route_renew(asked, true, &space, to, [80.0, 0.0, 0.0]));
+            assert!(!route_renew(asked, true, &space, to, [40.0, 0.0, 0.0]));
+            assert!(!route_renew(asked, false, &space, to, [80.0, 0.0, 0.0]));
+        }
+
         /// The way's check against the walking world is said in its
         /// brackets: walked whole, as far as the walking world goes, or
         /// held where it was refused.
@@ -5062,6 +5204,7 @@ mod enabled {
                 whole: false,
                 refused: None,
                 wall: None,
+                room: None,
             };
             assert_eq!(
                 line(part.clone()),
@@ -5075,24 +5218,63 @@ mod enabled {
             assert!(line(WayCheck {
                 refused: Some(([0.0, 300.0, 0.0], None, None)),
                 checked: 300.0,
-                ..part
+                ..part.clone()
             })
             .ends_with("(way 1800, held 300 units ahead)"));
-            // The 36th's `held` said not what to do: the side to pass. The
-            // way goes +Y there; a solid at -X (its contact's normal +X)
-            // stands at the way's left, passed on the right.
-            let held = |n: [f64; 3]| {
+            // The 37th's sides: said only where a walk round the place
+            // found room, else turn back; the contact's normal alone says
+            // no side.
+            use fo4_play::walker::Room;
+            let held = |room: Option<Room>| {
                 line(WayCheck {
                     refused: Some(([0.0, 300.0, 0.0], None, None)),
                     checked: 300.0,
-                    wall: Some(n),
+                    wall: Some([1.0, 0.0, 0.0]),
+                    room,
                     ..part.clone()
                 })
             };
-            assert!(held([1.0, 0.0, 0.0])
+            assert!(held(None).ends_with("(way 1800, held 300 units ahead)"));
+            assert!(held(Some(Room::Right))
                 .ends_with("(way 1800, held 300 units ahead, pass it on the right)"));
-            assert!(held([-1.0, 0.2, 0.0]).ends_with("held 300 units ahead, pass it on the left)"));
-            assert!(held([0.0, -1.0, 0.0]).ends_with("(way 1800, held 300 units ahead)"));
+            assert!(held(Some(Room::Left)).ends_with("held 300 units ahead, pass it on the left)"));
+            assert!(held(Some(Room::Neither)).ends_with("held 300 units ahead, turn back)"));
+            // The 37th's `held 4318 units ahead`: too far to say; and the
+            // held place counts down as the walker walks toward it (B's
+            // `held 57` stayed 57).
+            let far = WayCheck {
+                refused: Some(([700.0, 400.0, 0.0], None, None)),
+                checked: 1100.0,
+                ..part.clone()
+            };
+            assert_eq!(
+                line(far.clone()),
+                "objective: 1000 units - next turn 400 units to the left (way 1800)"
+            );
+            let near = route_line_checked(
+                [0.0, 400.0, 0.0],
+                Some(0.0),
+                &Aim::Target(to),
+                Some(&w),
+                Some(&far),
+            );
+            assert!(!near.contains("held"), "{near}");
+            let nearer = route_line_checked(
+                [300.0, 400.0, 0.0],
+                Some(0.0),
+                &Aim::Target(to),
+                Some(&w),
+                Some(&far),
+            );
+            assert!(nearer.ends_with("held 400 units ahead)"), "{nearer}");
+            // A side from the contact's normal is what the walk tries
+            // first.
+            let pts = [[0.0, 0.0, 0.0], [0.0, 400.0, 0.0]];
+            assert_eq!(
+                room_first(&pts, [0.0, 300.0, 0.0], Some([1.0, 0.0, 0.0])),
+                Some(Room::Right)
+            );
+            assert_eq!(room_first(&pts, [0.0, 300.0, 0.0], None), None);
             // No way: no check said.
             let none: Result<Way, String> = Err("no stored way joins them".into());
             assert_eq!(

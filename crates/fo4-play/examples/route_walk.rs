@@ -7,6 +7,12 @@
 //! (`route::Ask::avoid`) and over dry ground (`route::WATER_WEIGHT`), the
 //! walker steered `toward` the next turn each time it changes.
 //!
+//! `FO4_ROUTE_WALK_PERSON=1` follows the line as a person does instead
+//! (`Person`: late, off in aim and in where it stops, the line renewed as
+//! the window renews it; `FO4_ROUTE_WALK_SEED` picks the errors);
+//! `FO4_ROUTE_WALK_DUMP=1` writes each way's points; each hold met is a
+//! line of its own.
+//!
 //! ```text
 //! route_walk MANIFEST INPUT OUT_DIR AFTER X Y Z UNTIL [play options] -- [new-game switches...]
 //! ```
@@ -43,10 +49,74 @@ struct Follow {
     /// sampled (`Walker::crowded_units`).
     shown: Rc<RefCell<Vec<(f64, f64)>>>,
     unsettled: bool,
+    /// The way shown now (after the searches round refused places).
+    way: Option<Vec<[f64; 3]>>,
+    /// `FO4_ROUTE_WALK_DUMP=1`: every way's points after its line.
+    dump: bool,
+    /// `FO4_ROUTE_WALK_PERSON=1`: a person who reads the line (see
+    /// [`Person`]) instead of the autopilot.
+    person: Option<Person>,
+    /// The hold being met (its start) and every hold met: second, feet,
+    /// seconds held.
+    hold: Option<(f64, [f64; 3])>,
+    /// `FO4_ROUTE_WALK_ROUND38=1`: round 38's choices (the last refused
+    /// way shown, no shown leg kept), for a comparison.
+    last_refused: bool,
+    no_keep: bool,
+}
+
+/// A person following the line as the 37th session's did, with a person's
+/// error: after the line names a turn the person, [`Person::LATE`] seconds
+/// later, faces the point it names within [`Person::AIM`] degrees (an even
+/// spread from a fixed seed) and walks the distance it gives, stopping
+/// within [`Person::STOP`] units of it, or earlier when held for a second
+/// or when the line names another turn; then reads the line again.
+struct Person {
+    seed: u64,
+    phase: Phase,
+}
+
+enum Phase {
+    Reading {
+        ready: f64,
+    },
+    Walking {
+        from: [f64; 3],
+        length: f64,
+        turn: [f64; 3],
+    },
+}
+
+impl Person {
+    const LATE: f64 = 0.5;
+    const AIM: f64 = 20.0;
+    const STOP: f64 = 60.0;
+    /// An even draw in [-1, 1] (xorshift; measurement only).
+    fn draw(&mut self) -> f64 {
+        let mut x = self.seed;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.seed = x;
+        (x >> 11) as f64 / (1u64 << 53) as f64 * 2.0 - 1.0
+    }
 }
 
 fn ground(a: [f64; 3], b: [f64; 3]) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+/// The ground distance from `p` to the segment `s[0]`-`s[1]`.
+fn seg_dist(p: [f64; 3], s: &[[f64; 3]]) -> f64 {
+    let (a, b) = (s[0], s[1]);
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let l2 = d[0] * d[0] + d[1] * d[1];
+    let u = if l2 > 0.0 {
+        (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l2).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    (p[0] - a[0] - u * d[0]).hypot(p[1] - a[1] - u * d[1])
 }
 
 impl Follow {
@@ -57,11 +127,26 @@ impl Follow {
         if t < self.after || self.arrived {
             return;
         }
-        let mut out = self.lines.borrow_mut();
+        // Holds met (`--play-held-cue`).
+        match (self.walker.held(), self.hold) {
+            (Some(h), None) => self.hold = Some((h.since, h.at)),
+            (None, Some((since, at))) => {
+                let _ = writeln!(
+                    self.lines.borrow_mut(),
+                    "{since:.3}\thold at {:.0},{:.0},{:.0} for {:.1} s",
+                    at[0],
+                    at[1],
+                    at[2],
+                    t - since
+                );
+                self.hold = None;
+            }
+            _ => {}
+        }
         if ground(feet, self.to) <= ARRIVED {
             self.arrived = true;
             let _ = writeln!(
-                out,
+                self.lines.borrow_mut(),
                 "{t:.3}\tarrived at {:.0},{:.0},{:.0}, {:.0} units from the point",
                 feet[0],
                 feet[1],
@@ -70,7 +155,7 @@ impl Follow {
             );
             self.walker.push_command(Event {
                 t,
-                command: Command::Toward(feet[0], feet[1]),
+                command: Command::Key(fo4_play::input::Key::Forward, false),
             });
             return;
         }
@@ -78,16 +163,130 @@ impl Follow {
             .turn
             .is_some_and(|p| ground(feet, p) < 2.0 * route::ARRIVE);
         let held = self.walker.held().is_some_and(|h| t - h.since > 1.0);
-        let renew = self.asked_from.is_none_or(|f| ground(f, feet) > 256.0)
-            || near_turn
-            || (held && self.asked_from.is_none_or(|f| ground(f, feet) > 1.0));
-        if !renew {
+        // The person's line is renewed as the window renews it (every
+        // ROUTE_RENEW units walked); the autopilot's also at a turn and
+        // when held.
+        let renew = if self.person.is_some() {
+            self.asked_from.is_none_or(|f| ground(f, feet) > 256.0)
+        } else {
+            self.asked_from.is_none_or(|f| ground(f, feet) > 256.0)
+                || near_turn
+                || (held && self.asked_from.is_none_or(|f| ground(f, feet) > 1.0))
+        };
+        if renew {
+            self.search(run, feet, &space, t);
+        }
+        if self.person.is_some() {
+            self.person_step(feet, t);
             return;
         }
+        let turn = self
+            .way
+            .as_ref()
+            .and_then(|w| route::next_turn(w, feet))
+            .map(|x| x.at);
+        if let Some(p) = turn {
+            if self.turn != Some(p) {
+                let _ = writeln!(
+                    self.lines.borrow_mut(),
+                    "{t:.3}\tnext turn {:.0},{:.0}",
+                    p[0],
+                    p[1]
+                );
+                self.turn = Some(p);
+                self.walker.push_command(Event {
+                    t,
+                    command: Command::Toward(p[0], p[1]),
+                });
+            }
+        }
+    }
+
+    /// The person reads the line, turns, walks a leg, stops, reads again.
+    fn person_step(&mut self, feet: [f64; 3], t: f64) {
+        let shown = self
+            .way
+            .as_ref()
+            .and_then(|w| route::next_turn(w, feet))
+            .map(|x| x.at);
+        let held = self.walker.held().is_some_and(|h| t - h.since > 1.0);
+        let Some(p) = self.person.as_mut() else {
+            return;
+        };
+        let mut out = self.lines.borrow_mut();
+        let stop = match &p.phase {
+            Phase::Walking { from, length, turn } => {
+                let walked = ground(*from, feet);
+                let other = shown.is_some_and(|s| ground(s, *turn) > route::ARRIVE);
+                (walked >= *length || held || other).then(|| {
+                    let why = if walked >= *length {
+                        "walked it"
+                    } else if held {
+                        "held"
+                    } else {
+                        "the line names another turn"
+                    };
+                    (walked, why)
+                })
+            }
+            Phase::Reading { .. } => None,
+        };
+        if let Some((walked, why)) = stop {
+            let _ = writeln!(
+                out,
+                "{t:.3}\tperson stops after {walked:.0} units ({why}) at {:.0},{:.0},{:.0}",
+                feet[0], feet[1], feet[2]
+            );
+            p.phase = Phase::Reading {
+                ready: t + Person::LATE,
+            };
+            self.walker.push_command(Event {
+                t,
+                command: Command::Key(fo4_play::input::Key::Forward, false),
+            });
+            return;
+        }
+        let Phase::Reading { ready } = p.phase else {
+            return;
+        };
+        let Some(at) = shown else {
+            return;
+        };
+        if t < ready {
+            return;
+        }
+        let d = ground(feet, at);
+        let bearing = (at[1] - feet[1]).atan2(at[0] - feet[0]).to_degrees();
+        let aim = p.draw() * Person::AIM;
+        let length = (d + p.draw() * Person::STOP).max(16.0);
+        let _ = writeln!(
+            out,
+            "{t:.3}\tperson reads: next turn {d:.0} units at {:.0},{:.0}; faces it {aim:+.0} degrees off, walks {length:.0}",
+            at[0], at[1]
+        );
+        p.phase = Phase::Walking {
+            from: feet,
+            length,
+            turn: at,
+        };
+        self.walker.push_command(Event {
+            t,
+            command: Command::Face(bearing + aim),
+        });
+        self.walker.push_command(Event {
+            t,
+            command: Command::Key(fo4_play::input::Key::Forward, true),
+        });
+    }
+
+    /// The search, the settling and the check as the window does them,
+    /// searched again round refused places; the way shown kept.
+    fn search(&mut self, run: &View<'_, '_>, feet: [f64; 3], space: &fo4_plugin::FormKey, t: f64) {
+        let mut out = self.lines.borrow_mut();
         self.asked_from = Some(feet);
         let b = Budget::new(run.store.limits.max_memory);
-        let mut turn = None;
         let mut retries = 0;
+        let mut tried = Vec::new();
         for _ in 0..=4 {
             let ask = route::Ask {
                 space: space.clone(),
@@ -114,10 +313,11 @@ impl Follow {
                     let said = match &check {
                         Some(c) => match &c.refused {
                             Some((at, why, by)) => format!(
-                                "refused {:.0} units on at {:.0},{:.0} ({why:?}, {})",
+                                "refused {:.0} units on at {:.0},{:.0},{:.0} ({why:?}, {})",
                                 c.checked,
                                 at[0],
                                 at[1],
+                                at[2],
                                 by.as_ref()
                                     .map_or("-".into(), fo4_scene::timeline::key_text)
                             ),
@@ -138,10 +338,46 @@ impl Follow {
                         settled.crowded,
                         settled.loops
                     );
+                    if self.dump {
+                        for p in &w.points {
+                            let _ = writeln!(out, "\tpoint {:.0} {:.0} {:.0}", p[0], p[1], p[2]);
+                        }
+                        // A leg refused as too far: the copy traced on from
+                        // where it stopped toward the next corner.
+                        if let Some((at, Some(fo4_walk::controller::ProbeStop::TooFar), _)) =
+                            check.as_ref().and_then(|c| c.refused.clone())
+                        {
+                            // The corner ending the leg nearest the place.
+                            let next = w
+                                .points
+                                .windows(2)
+                                .min_by(|a, b| seg_dist(at, a).total_cmp(&seg_dist(at, b)))
+                                .map(|s| s[1]);
+                            if let Some(to) =
+                                next.and_then(|n| self.walker.trace_leg(at, n, 120).map(|t| (n, t)))
+                            {
+                                let (n, tr) = to;
+                                let _ = writeln!(
+                                    out,
+                                    "\ttrace toward {:.0},{:.0},{:.0}",
+                                    n[0], n[1], n[2]
+                                );
+                                for (k, (f, g, bl)) in
+                                    tr.iter().enumerate().filter(|(k, _)| k % 6 == 0)
+                                {
+                                    let _ = writeln!(out, "\t  tick {k} feet {:.1},{:.1},{:.1} grounded {g} blocked {bl}", f[0], f[1], f[2]);
+                                }
+                            }
+                        }
+                    }
                     if check.as_ref().is_some_and(|c| c.refused.is_none()) {
                         self.shown.borrow_mut().push((near, all));
                     }
+                    let mut shown = w.points.clone();
                     if let Some((at, _, _)) = check.as_ref().and_then(|c| c.refused.clone()) {
+                        if let Some(c) = &check {
+                            tried.push((w.clone(), c.clone()));
+                        }
                         if retries < 4 {
                             retries += 1;
                             self.avoid.push(at);
@@ -150,8 +386,32 @@ impl Follow {
                             }
                             continue;
                         }
+                        // Out of searches, every way refused: as the
+                        // window, the one held nearest the goal.
+                        if !self.last_refused {
+                            if let Some((b, c)) = walker::best_refused(&mut tried) {
+                                let _ = writeln!(
+                                    out,
+                                    "{t:.3}\tshown: of the refused ways the one of {:.0} units held {:.0} units on",
+                                    b.length, c.checked
+                                );
+                                shown = b.points;
+                            }
+                        }
                     }
-                    turn = route::next_turn(&w.points, feet).map(|x| x.at);
+                    // As the window: a newer way that turns back while the
+                    // shown leg walks is not taken.
+                    if !self.no_keep
+                        && self
+                            .way
+                            .as_ref()
+                            .is_some_and(|old| self.walker.keeps_leg(old, &shown))
+                    {
+                        let _ =
+                            writeln!(out, "{t:.3}\tthe shown leg kept (the newer way turns back)");
+                    } else {
+                        self.way = Some(shown);
+                    }
                 }
                 Err(e) => {
                     let _ = writeln!(
@@ -159,19 +419,10 @@ impl Follow {
                         "{t:.3}\tfeet {:.0},{:.0}\tno way: {e}",
                         feet[0], feet[1]
                     );
+                    self.way = None;
                 }
             }
             break;
-        }
-        if let Some(p) = turn {
-            if self.turn != Some(p) {
-                let _ = writeln!(out, "{t:.3}\tnext turn {:.0},{:.0}", p[0], p[1]);
-                self.turn = Some(p);
-                self.walker.push_command(Event {
-                    t,
-                    command: Command::Toward(p[0], p[1]),
-                });
-            }
         }
     }
 }
@@ -231,6 +482,20 @@ fn run() -> Result<(), E> {
         arrived: false,
         shown: shown.clone(),
         unsettled: std::env::var("FO4_ROUTE_WALK_UNSETTLED").is_ok_and(|v| v == "1"),
+        way: None,
+        dump: std::env::var("FO4_ROUTE_WALK_DUMP").is_ok_and(|v| v == "1"),
+        person: std::env::var("FO4_ROUTE_WALK_PERSON")
+            .is_ok_and(|v| v == "1")
+            .then(|| Person {
+                seed: std::env::var("FO4_ROUTE_WALK_SEED")
+                    .ok()
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0x9E37_79B9_7F4A_7C15),
+                phase: Phase::Reading { ready: 0.0 },
+            }),
+        hold: None,
+        last_refused: std::env::var("FO4_ROUTE_WALK_ROUND38").is_ok_and(|v| v == "1"),
+        no_keep: std::env::var("FO4_ROUTE_WALK_ROUND38").is_ok_and(|v| v == "1"),
     };
     let (_, counts) = fo4_play::new_game_with(args, Some(Box::new(follow)), play.run_options())?;
     for (k, v) in &counts {

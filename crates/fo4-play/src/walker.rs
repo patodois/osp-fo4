@@ -430,7 +430,45 @@ pub struct WayCheck {
     /// that held the copy where it was refused, when one was recorded: the
     /// side the solid stands on, for a window's words.
     pub wall: Option<[f64; 3]>,
+    /// Where a walk round the place it was refused found room
+    /// ([`Walker::room_beside`]); `None` until looked.
+    pub room: Option<Room>,
 }
+
+/// Of the ways a request's searches found and the check refused, the one
+/// whose way left past its held place is shortest (a viewer's policy, the
+/// thirty-ninth round: the 37th A's yard showed the last of five searches,
+/// which led back past the booth with its hold 4318 units on); `None` when
+/// there is none. Takes them.
+pub fn best_refused(
+    tried: &mut Vec<(crate::route::Way, WayCheck)>,
+) -> Option<(crate::route::Way, WayCheck)> {
+    let left = |x: &(crate::route::Way, WayCheck)| x.0.length - x.1.checked;
+    let i = (0..tried.len()).min_by(|&a, &b| left(&tried[a]).total_cmp(&left(&tried[b])))?;
+    let out = tried.swap_remove(i);
+    tried.clear();
+    Some(out)
+}
+
+/// The side of a held way a walk round the place found room on (a
+/// viewer's words: `pass it on the left`, `on the right`, or turn back).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Room {
+    Left,
+    Right,
+    Neither,
+}
+
+/// The angle (degrees, seen from the feet) between the shown way's next
+/// turn and a newer answer's beyond which the newer one is a reversal
+/// ([`Walker::keeps_leg`]).
+pub const KEEP_LEG_TURN: f64 = 90.0;
+
+/// How far to the side (units on the ground) a walk round a held place
+/// steps before it walks on past it ([`Walker::room_beside`]; a viewer's
+/// policy), and how far past it walks.
+pub const ROOM_ASIDE: [f64; 3] = [48.0, 96.0, 160.0];
+pub const ROOM_PAST: f64 = 160.0;
 
 /// A check of a way being walked ([`Walker::check_way_start`],
 /// [`Walker::check_way_more`]): the walker's copy, the next corner, what
@@ -1899,6 +1937,7 @@ impl Walker {
                 whole: false,
                 refused: None,
                 wall: None,
+                room: None,
             },
             done: false,
         })
@@ -1948,6 +1987,145 @@ impl Walker {
         walk.out.whole = true;
         walk.done = true;
         true
+    }
+
+    /// Whether a copy of the walker's character set down at `from` walks
+    /// the legs to each of `points` in turn (a slide of
+    /// [`CHECK_SLIDE_RADII`] radii allowed); `None` before the walker
+    /// stands. Reading only.
+    pub fn walks_path_from(&self, from: [f64; 3], points: &[[f64; 3]]) -> Option<bool> {
+        let mut c = self.character.as_ref()?.clone();
+        c.feet = from;
+        c.velocity = [0.0; 3];
+        c.grounded = true;
+        let world = self.live.space();
+        let slide = CHECK_SLIDE_RADII * c.params.radius;
+        for p in points {
+            if !self.loaded_at(*p) || !c.walk_toward_within(world, *p, slide).reached {
+                return Some(false);
+            }
+        }
+        Some(true)
+    }
+
+    /// Measurement only: a copy of the walker's character set down at
+    /// `from` and run `ticks` probe ticks toward `to` as a walk probe runs
+    /// them; each tick's feet and whether it stood on ground and was
+    /// blocked. `None` before the walker stands.
+    pub fn trace_leg(
+        &self,
+        from: [f64; 3],
+        to: [f64; 3],
+        ticks: usize,
+    ) -> Option<Vec<([f64; 3], bool, bool)>> {
+        let mut c = self.character.as_ref()?.clone();
+        c.feet = from;
+        c.velocity = [0.0; 3];
+        c.grounded = true;
+        let speed = c.params.run_speed.max(c.params.walk_speed);
+        c.settings.tick = fo4_walk::controller::WALK_PROBE_TICK.min(0.5 * c.params.radius / speed);
+        let world = self.live.space();
+        let mut out = Vec::new();
+        for _ in 0..ticks {
+            let heading = (to[1] - c.feet[1]).atan2(to[0] - c.feet[0]);
+            let s = c.tick(
+                world,
+                fo4_walk::Input {
+                    forward: 1.0,
+                    right: 0.0,
+                    heading,
+                    run: true,
+                },
+            );
+            out.push((s.feet, s.grounded, s.blocked));
+        }
+        Some(out)
+    }
+
+    /// Whether a way shown (`shown`) is kept over a newer answer (`new`)
+    /// for the same goal (a viewer's policy, the thirty-ninth round): the
+    /// newer way's next turn lies more than [`KEEP_LEG_TURN`] degrees from
+    /// the shown way's next turn as seen from the feet (a reversal), and
+    /// the walker's copy walks the leg to the shown next turn. A person
+    /// half way along a leg is not sent back while the leg is walkable;
+    /// at its end the next answer is taken on the same terms.
+    pub fn keeps_leg(&self, shown: &[[f64; 3]], new: &[[f64; 3]]) -> bool {
+        let Some(c) = self.character.as_ref() else {
+            return false;
+        };
+        let feet = c.feet;
+        let (Some(o), Some(n)) = (
+            crate::route::next_turn(shown, feet),
+            crate::route::next_turn(new, feet),
+        ) else {
+            return false;
+        };
+        let (a, b) = (
+            [o.at[0] - feet[0], o.at[1] - feet[1]],
+            [n.at[0] - feet[0], n.at[1] - feet[1]],
+        );
+        let (la, lb) = (a[0].hypot(a[1]), b[0].hypot(b[1]));
+        if la < 1e-6 || lb < 1e-6 {
+            return false;
+        }
+        let cos = (a[0] * b[0] + a[1] * b[1]) / (la * lb);
+        cos < KEEP_LEG_TURN.to_radians().cos() && self.walks_path_from(feet, &[o.at]) == Some(true)
+    }
+
+    /// Where a way held at `at` (the check's feet when refused) has room
+    /// to be passed: from a radius back along the way's leg there, a step
+    /// of [`ROOM_ASIDE`] units to one side, then [`ROOM_PAST`] units and as
+    /// far again as the step on along the leg, each side walked by a copy
+    /// ([`Walker::walks_path_from`]), `first` (the side the contact's
+    /// normal suggests, when known) tried first. [`Room::Neither`] when no
+    /// walk passes, or before the walker stands. A viewer's words, nothing
+    /// the game says.
+    pub fn room_beside(&self, points: &[[f64; 3]], at: [f64; 3], first: Option<Room>) -> Room {
+        let Some(c) = self.character.as_ref() else {
+            return Room::Neither;
+        };
+        let r = c.params.radius;
+        // The way's leg nearest the held place, as a unit direction.
+        let mut best = (f64::INFINITY, [0.0, 0.0]);
+        for w in points.windows(2) {
+            let d = [w[1][0] - w[0][0], w[1][1] - w[0][1]];
+            let len2 = d[0] * d[0] + d[1] * d[1];
+            if len2 <= 1e-9 {
+                continue;
+            }
+            let u = (((at[0] - w[0][0]) * d[0] + (at[1] - w[0][1]) * d[1]) / len2).clamp(0.0, 1.0);
+            let dist = (at[0] - w[0][0] - d[0] * u).hypot(at[1] - w[0][1] - d[1] * u);
+            if dist < best.0 {
+                let l = len2.sqrt();
+                best = (dist, [d[0] / l, d[1] / l]);
+            }
+        }
+        let d = best.1;
+        if !best.0.is_finite() {
+            return Room::Neither;
+        }
+        let back = [at[0] - d[0] * r, at[1] - d[1] * r, at[2]];
+        let order = match first {
+            Some(Room::Right) => [Room::Right, Room::Left],
+            _ => [Room::Left, Room::Right],
+        };
+        for side in order {
+            // Left of the leg's direction is the direction turned a
+            // quarter counter-clockwise.
+            let s = match side {
+                Room::Left => [-d[1], d[0]],
+                _ => [d[1], -d[0]],
+            };
+            for o in ROOM_ASIDE {
+                let p1 = [back[0] + s[0] * o, back[1] + s[1] * o, back[2]];
+                let on = ROOM_PAST + o;
+                let p2 = [p1[0] + d[0] * on, p1[1] + d[1] * on, p1[2]];
+                if self.walks_path_from(back, &[p1, p2]) == Some(true) {
+                    return side;
+                }
+            }
+        }
+        Room::Neither
     }
 
     /// The horizontal push away from the steep solids (walls, posts, not
@@ -4510,6 +4688,131 @@ mod tests {
         );
         let mut straight = vec![[0.0, 0.0, 0.0], [500.0, 0.0, 0.0], [500.0, 400.0, 0.0]];
         assert_eq!(cut_loops(&mut straight), 0);
+    }
+
+    /// A flat ground with a wall across +X at x 980..1020 spanning y from
+    /// `y0` to `y1`, and a walker standing at (500, 0).
+    fn walled(y0: f64, y1: f64) -> Walker {
+        let b = Budget::new(1 << 24);
+        let mut world = World::new();
+        world
+            .add_triangles(
+                &[
+                    [
+                        [0.0, -2000.0, 0.0],
+                        [8000.0, -2000.0, 0.0],
+                        [8000.0, 2000.0, 0.0],
+                    ],
+                    [
+                        [0.0, -2000.0, 0.0],
+                        [8000.0, 2000.0, 0.0],
+                        [0.0, 2000.0, 0.0],
+                    ],
+                ],
+                "ground",
+                &b,
+            )
+            .unwrap();
+        world
+            .add_hull(
+                &(0..8)
+                    .map(|i| {
+                        [
+                            if i & 1 == 0 { 980.0 } else { 1020.0 },
+                            if i & 2 == 0 { y0 } else { y1 },
+                            if i & 4 == 0 { 0.0 } else { 200.0 },
+                        ]
+                    })
+                    .collect::<Vec<_>>(),
+                0.0,
+                "wall",
+                &b,
+            )
+            .unwrap();
+        world.rebuild(256.0, &b).unwrap();
+        let land: std::collections::BTreeSet<[i32; 2]> = [[0, 0], [0, -1]].into_iter().collect();
+        let start = Point {
+            t: 0.0,
+            space: key(1),
+            pos: [500.0, 0.0, 5.0],
+            facing: None,
+        };
+        let mut w = Walker::new(
+            world,
+            vec![None, None],
+            Script::parse("0 face 0\n2 end\n").unwrap(),
+            Options::default(),
+        )
+        .unwrap()
+        .with_land(Some(land));
+        let _ = w.step(0.0, Some(&start)).unwrap();
+        w
+    }
+
+    /// The 37th session's `pass it on the left` at the yard's boulder gave
+    /// no passage: a side is now said where a walk round the held place
+    /// finds room, else none (turn back).
+    #[test]
+    fn a_held_place_has_room_only_on_the_side_a_walk_round_it_passes() {
+        let way = [[500.0, 0.0, 0.0], [2000.0, 0.0, 0.0]];
+        let at = [1000.0 - 17.0, 0.0, 0.0];
+        // The wall ends at y 100: room on the left (+Y) only.
+        let w = walled(-2000.0, 100.0);
+        assert_eq!(w.room_beside(&way, at, None), Room::Left);
+        assert_eq!(w.room_beside(&way, at, Some(Room::Right)), Room::Left);
+        // Ends at y -100: room on the right only, whatever is tried first.
+        let w = walled(-100.0, 2000.0);
+        assert_eq!(w.room_beside(&way, at, Some(Room::Left)), Room::Right);
+        // Across the whole ground: no room.
+        let w = walled(-2000.0, 2000.0);
+        assert_eq!(w.room_beside(&way, at, None), Room::Neither);
+    }
+
+    /// The 37th A's return flipped back while the person stood on a leg
+    /// still open: a newer way that turns back is not taken while the leg
+    /// to the shown way's next turn walks; one that does not turn back,
+    /// or a shown leg that is shut, is.
+    #[test]
+    fn a_way_that_turns_back_does_not_replace_a_leg_that_walks() {
+        let shown = [[500.0, 0.0, 0.0], [1500.0, 0.0, 0.0], [2000.0, 0.0, 0.0]];
+        let back = [[500.0, 0.0, 0.0], [100.0, 0.0, 0.0], [100.0, 900.0, 0.0]];
+        let aside = [[500.0, 0.0, 0.0], [900.0, 300.0, 0.0], [2000.0, 300.0, 0.0]];
+        let open = walled(1500.0, 1600.0);
+        assert!(open.keeps_leg(&shown, &back));
+        assert!(!open.keeps_leg(&shown, &aside));
+        let shut = walled(-2000.0, 2000.0);
+        assert!(!shut.keeps_leg(&shown, &back));
+    }
+
+    /// When every search's way is refused, the one that gets nearest the
+    /// goal past its held place is shown, not the last searched.
+    #[test]
+    fn of_refused_ways_the_one_held_nearest_the_goal_is_shown() {
+        let way = |length: f64| crate::route::Way {
+            points: vec![[0.0; 3], [length, 0.0, 0.0]],
+            length,
+            cells: 1,
+            meshes: 1,
+            triangles: 1,
+            expanded: 1,
+            snapped: [0.0; 2],
+        };
+        let check = |checked: f64| WayCheck {
+            checked,
+            whole: false,
+            refused: Some(([checked, 0.0, 0.0], None, None)),
+            wall: None,
+            room: None,
+        };
+        // 10,600 held at 1,100 (9,500 left) against 18,430 held at 4,318.
+        let mut tried = vec![
+            (way(10_600.0), check(1_100.0)),
+            (way(18_430.0), check(4_318.0)),
+        ];
+        let (w, c) = best_refused(&mut tried).unwrap();
+        assert_eq!((w.length, c.checked), (10_600.0, 1_100.0));
+        assert!(tried.is_empty());
+        assert!(best_refused(&mut tried).is_none());
     }
 
     /// The 32nd sessions: `blocked - low obstacle` against a barricade's

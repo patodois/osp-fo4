@@ -425,6 +425,43 @@ pub fn next_turn(points: &[[f64; 3]], feet: [f64; 3]) -> Option<Turn> {
     })
 }
 
+/// How far along the way `points` (game units on the ground) the place
+/// `to` lies from the feet `from`: from the feet's nearest point on the
+/// way along it to `to`'s nearest point at or after it; the straight
+/// distance when the way has fewer than two points. A held place said to a
+/// person counts down as the walker walks toward it.
+pub fn along(points: &[[f64; 3]], from: [f64; 3], to: [f64; 3]) -> f64 {
+    if points.len() < 2 {
+        return ground(from, to);
+    }
+    // The nearest point of the way to `p` from segment `first` on: its
+    // segment, its parameter there, its distance.
+    let nearest = |p: [f64; 3], first: usize| {
+        let mut best = (first, 0.0, f64::INFINITY);
+        for i in first..points.len() - 1 {
+            let (q, u) = nearest_on_segment(p, points[i], points[i + 1]);
+            let d = ground(p, q);
+            if d <= best.2 + 1e-9 {
+                best = (i, u, d);
+            }
+        }
+        best
+    };
+    let (i, u, d0) = nearest(from, 0);
+    let (j, v, _) = nearest(to, i);
+    let seg = |k: usize| ground(points[k], points[k + 1]);
+    let total = if j == i {
+        ((v - u) * seg(i)).abs()
+    } else {
+        let mut t = (1.0 - u) * seg(i);
+        for k in i + 1..j {
+            t += seg(k);
+        }
+        t + v * seg(j)
+    };
+    d0 + total
+}
+
 /// A request: the walker's space, its feet and the aimed point.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ask {
@@ -923,6 +960,18 @@ mod tests {
         let neck = [200.0, 950.0, 0.0];
         let w = way_with(vec![&m], |_, _| None, from, to, &[neck], &b).unwrap();
         assert!(w.points.iter().any(|p| p[1] > 800.0));
+    }
+
+    #[test]
+    fn a_place_on_the_way_is_counted_along_it_from_the_feet() {
+        let pts = [[0.0, 0.0, 0.0], [0.0, 400.0, 0.0], [1000.0, 400.0, 0.0]];
+        // Up the first leg 400, along the second to x 300: 700 from the
+        // start, 600 from y 100, 0 once there.
+        assert!((along(&pts, [0.0, 0.0, 0.0], [300.0, 400.0, 0.0]) - 700.0).abs() < 1e-6);
+        assert!((along(&pts, [0.0, 100.0, 0.0], [300.0, 400.0, 0.0]) - 600.0).abs() < 1e-6);
+        assert!(along(&pts, [300.0, 400.0, 0.0], [300.0, 400.0, 0.0]).abs() < 1e-6);
+        // Off the way by 20: the 20 counted.
+        assert!((along(&pts, [20.0, 100.0, 0.0], [300.0, 400.0, 0.0]) - 620.0).abs() < 1e-6);
     }
 
     #[test]
