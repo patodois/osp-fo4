@@ -2133,6 +2133,24 @@ mod enabled {
         way: Option<&Result<fo4_play::route::Way, String>>,
         check: Option<&fo4_play::walker::WayCheck>,
     ) -> String {
+        route_line_door(feet, heading, aim, way, check, false)
+    }
+
+    /// [`route_line_checked`], where `door` says the hold is a shut door
+    /// the person opens with E (a held door of a door record, its box
+    /// standing; [`hold_is_door`]): said as `a door N units ahead, open
+    /// it` instead of `held` (viewer policy since the forty-second round:
+    /// the 40th B read `held 420 units ahead` at the shut front door, the
+    /// way out, as blocked, and walked to the kitchen's back, where no door
+    /// record stands).
+    pub fn route_line_door(
+        feet: [f64; 3],
+        heading: Option<f64>,
+        aim: &fo4_play::objective::Aim,
+        way: Option<&Result<fo4_play::route::Way, String>>,
+        check: Option<&fo4_play::walker::WayCheck>,
+        door: bool,
+    ) -> String {
         let line = route_line(feet, heading, aim, way);
         let Some(c) = check.filter(|_| matches!(way, Some(Ok(_)))) else {
             return line;
@@ -2151,6 +2169,7 @@ mod enabled {
                 }
                 use fo4_play::walker::Room;
                 match c.room {
+                    _ if door => format!("a door {left:.0} units ahead, open it"),
                     Some(Room::Left) => format!("held {left:.0} units ahead, pass it on the left"),
                     Some(Room::Right) => {
                         format!("held {left:.0} units ahead, pass it on the right")
@@ -2168,6 +2187,14 @@ mod enabled {
             Some(head) if head.contains("(way ") => format!("{head}, {words})"),
             _ => line,
         }
+    }
+
+    /// Whether a hold is a shut door the person opens with E: its
+    /// reference's base is a door record and the held doors' reading holds
+    /// its box standing (`shut`: `Some(true)`). A door that reading does not
+    /// hold, or holds open, or any other solid is a plain hold.
+    pub fn hold_is_door(kind: Option<[u8; 4]>, shut: Option<bool>) -> bool {
+        kind == Some(*b"DOOR") && shut == Some(true)
     }
 
     /// A request's places to leave out: the session's refused places of
@@ -4468,14 +4495,24 @@ mod enabled {
                             }
                             let check = answer.and(way_check.as_ref());
                             let kept = hold_kept(hold_said, &space, feet, answer, check);
+                            let said = kept.as_ref().or(check);
+                            let door = said
+                                .and_then(|c| c.refused.as_ref())
+                                .and_then(|r| r.2.as_ref())
+                                .is_some_and(|k| {
+                                    let shut = self
+                                        .walker
+                                        .held_door_states()
+                                        .get(&fo4_scene::timeline::norm(k))
+                                        .copied();
+                                    let kind = fo4_vm::bind::base_of(store, k, &b)
+                                        .ok()
+                                        .flatten()
+                                        .and_then(|base| store.signature(&base));
+                                    hold_is_door(kind, shut)
+                                });
                             aim.map(|x| {
-                                route_line_checked(
-                                    feet,
-                                    heading,
-                                    &x,
-                                    answer.map(|w| &w.1),
-                                    kept.as_ref().or(check),
-                                )
+                                route_line_door(feet, heading, &x, answer.map(|w| &w.1), said, door)
                             })
                         }
                         _ => aim.map(|x| aim_line(feet, heading, &x)),
@@ -5550,6 +5587,61 @@ mod enabled {
             assert!(l.contains("aim 0.8"), "{l}");
             k.add(11.0, &[("aim", 5.0)], 9.0);
             assert_eq!(k.slices, 2);
+        }
+
+        /// The 40th B read `held 420 units ahead` at the shut front door
+        /// (the way out) as blocked: a hold that is a shut door E opens is
+        /// said as a door to open, without a side; any other hold as before.
+        #[test]
+        fn a_hold_at_a_shut_door_is_said_as_a_door_to_open() {
+            use fo4_play::objective::Aim;
+            use fo4_play::route::Way;
+            use fo4_play::walker::{Room, WayCheck};
+            assert!(hold_is_door(Some(*b"DOOR"), Some(true)));
+            assert!(!hold_is_door(Some(*b"DOOR"), Some(false)));
+            assert!(!hold_is_door(Some(*b"DOOR"), None));
+            assert!(!hold_is_door(Some(*b"STAT"), Some(true)));
+            let w = Ok(Way {
+                points: vec![[0.0, 0.0, 0.0], [400.0, 0.0, 0.0], [400.0, 600.0, 0.0]],
+                length: 1000.0,
+                cells: 1,
+                meshes: 1,
+                triangles: 1,
+                expanded: 0,
+                snapped: [0.0, 0.0],
+            });
+            let c = WayCheck {
+                checked: 300.0,
+                whole: false,
+                refused: Some(([300.0, 0.0, 0.0], None, None)),
+                wall: None,
+                room: Some(Room::Left),
+            };
+            let to = [400.0, 600.0, 0.0];
+            let door = route_line_door(
+                [0.0; 3],
+                Some(0.0),
+                &Aim::Target(to),
+                Some(&w),
+                Some(&c),
+                true,
+            );
+            assert!(
+                door.ends_with(", a door 300 units ahead, open it)"),
+                "{door}"
+            );
+            let held = route_line_door(
+                [0.0; 3],
+                Some(0.0),
+                &Aim::Target(to),
+                Some(&w),
+                Some(&c),
+                false,
+            );
+            assert!(
+                held.ends_with(", held 300 units ahead, pass it on the left)"),
+                "{held}"
+            );
         }
 
         /// The 40th later starts: the run's own second stood at its last
