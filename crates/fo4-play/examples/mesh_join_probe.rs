@@ -21,6 +21,9 @@ use std::path::Path;
 
 type E = Box<dyn std::error::Error>;
 
+/// A triangle's component in the kind-0 graph and in the graph of every kind.
+type Components = (Option<u32>, Option<u32>);
+
 fn run() -> Result<(), E> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     let usage = "mesh_join_probe MANIFEST WORLD TRACK T0 T1 STEP X Y Z";
@@ -132,7 +135,7 @@ fn run() -> Result<(), E> {
         }
         out
     };
-    let mut prev: Option<(NodeId, (Option<u32>, Option<u32>))> = None;
+    let mut prev: Option<(NodeId, Components)> = None;
     for (t, p) in &samples {
         match route::snap(&meshes, *p) {
             Some((n, on)) => {
