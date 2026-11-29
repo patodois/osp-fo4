@@ -4271,16 +4271,31 @@ mod enabled {
                                                         && ground(q.to, ask.to)
                                                             <= ROUTE_SAME_GOAL =>
                                                 {
+                                                    // Over a request whose ways were
+                                                    // all refused, only a shown way
+                                                    // its check passes again from
+                                                    // the feet (a step of it).
+                                                    let new_refused = check
+                                                        .as_ref()
+                                                        .is_some_and(|c| c.refused.is_some());
                                                     let stays = shown_fine
                                                         && !held_now
                                                         && fo4_play::route::keeps_shown_over(
                                                             &old.points,
                                                             &new.points,
                                                             feet,
-                                                            check.as_ref().is_some_and(|c| {
-                                                                c.refused.is_some()
-                                                            }),
-                                                        );
+                                                            new_refused,
+                                                        )
+                                                        && (!new_refused
+                                                            || self
+                                                                .walker
+                                                                .check_way(
+                                                                    &old.points,
+                                                                    ROUTE_CHECK_STEP,
+                                                                )
+                                                                .is_some_and(|c| {
+                                                                    c.refused.is_none()
+                                                                }));
                                                     (
                                                         stays
                                                             || self.walker.keeps_leg(

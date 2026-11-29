@@ -847,12 +847,17 @@ impl Follow {
                         && !self.shown_refused
                         && !held_now
                         && self.way.as_ref().is_some_and(|old| {
-                            route::keeps_shown_over(
-                                old,
-                                &shown,
-                                feet,
-                                shown_check.as_ref().is_some_and(|c| c.refused.is_some()),
-                            )
+                            let new_refused =
+                                shown_check.as_ref().is_some_and(|c| c.refused.is_some());
+                            // Over an all-refused request only a shown way
+                            // whose check passes again from the feet (as the
+                            // window, a step of 1500 units).
+                            route::keeps_shown_over(old, &shown, feet, new_refused)
+                                && (!new_refused
+                                    || self
+                                        .walker
+                                        .check_way(old, 1500.0)
+                                        .is_some_and(|c| c.refused.is_none()))
                         });
                     // As the window: a newer way that turns back while the
                     // shown leg walks is not taken.

@@ -619,7 +619,9 @@ pub fn keeps_shown(shown: &[[f64; 3]], new: &[[f64; 3]], feet: [f64; 3]) -> bool
 /// the shown way (a viewer's policy since the forty-first round: in the
 /// headless person walk back from the fork, side cues flipped where a
 /// request's ways were all refused and the best of them replaced a shown
-/// way that walked).
+/// way that walked). The callers keep it then only when its check passes
+/// again from the feet: kept without, it led the door walks into a pocket
+/// past the back yard.
 pub fn keeps_shown_over(
     shown: &[[f64; 3]],
     new: &[[f64; 3]],
