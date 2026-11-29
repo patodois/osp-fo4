@@ -2860,6 +2860,51 @@ follow within two seconds. Viewer policy; what is drawn is unchanged.
 subject with a place in this space by its name or kind with its distance and side (`objective: here - next: enter
 the marked area, 1450 units to the left`), and only without one says what it waits for in general words.
 
+### The target whose stage window holds, the way's holds at the feet, the step on the lift, the stand-in named and a later start (the thirty-eighth-session step)
+
+**Which target.** The evacuation's displayed objective has four targets placed along the road, each stored with two
+stage-done conditions (CTDA function 59 after its QSTA) that open it after one stage and close it after a later one.
+`play_objective_target_nearest_v1` alone pointed at the nearest whatever its conditions: on the approach to the first
+bridge and again on the checkpoint hill the 38th sessions' line said `here` at a target whose window had passed, then,
+500 units on, `turn back` toward it. Under `play_objective_target_conditions_v1` (`--play-objective-target-conditions`,
+pending, in the preset) a target counts only while its list is not false for the run's quest state
+(`fo4_play::objective::target_lists`, `target_holds`: whether a quest runs, its current stage, whether a stage is
+done; anything else undetermined and counted), all of them when none holds (`objective::shown_targets`).
+
+**Holds at the feet and detours.** The way's check refused the trail before the bridge where its copy slid off a post
+33 units from the feet; the searches round it kept the walker's own triangles, so each met the place again, and the
+refused places, kept across requests, led to a way of 19,582 units back round the hills, shown as `turn back` while a
+way of about 4,500 reached the checkpoint. Now a refusal within 64 units of the feet is said as a hold and not
+searched round (`play::search_round`, `ROUTE_REFUSED_AT_FEET`), each request searches round its own refused places
+only, and a way found round them more than twice as long as the shortest refused one is not shown: that one is, its
+hold said (`play::detour_instead`, `ROUTE_DETOUR_MOST`). Viewer policy.
+
+**The side that rejoins.** A side of a held place counts only where the walk round it comes back onto the way past
+the hold (`Walker::room_beside`, `walker::point_along`): the 38th session's `pass it on the right` led beside the hold
+but not back to the deck.
+
+**The step on the lift.** On the first lift's disk the objective had completed and the quest's next stage is set by
+its own script's distance event (a setter on `ondistancelessthan`; the stage-setter table names no act for it), so the
+line was blank for 28 minutes while the person stood about 460 units short of where the run registered them. Under
+`play_objective_distance_registration_v1` (`--play-objective-distance`, pending, in the preset), with no objective to
+point at, the latest distance registration of the run between the player and a placed reference of the walker's space,
+not raised yet, is said as `objective: step N units <side>` toward the reference, N the distance in three dimensions
+less the threshold, rounded up, said down to one unit (`fo4_play::step`, `play::step_line`).
+
+**What the go-back cue sends into.** The asked-again cue says the place it sends the walker into as the waits' line
+does: `Go back into the marked area: 134 units behind you` (`play::cue_into`); in the 38th B's house the person read
+`Go back: 134 units behind you` without knowing for what. The cue still goes straight where no trail leads back.
+
+**The stand-in named.** With `--timeline-quiet-markers` the stand-in post faced within 400 units and 30 degrees is
+named in the prompt's place when nothing usable is in reach: its display name read from the records at run time
+through its base, `(stand-in: no model drawn)` after it (`timeline::CastScene::standins`, `hud::standin_near`).
+Presentation.
+
+**A later start.** `--play-keys-after FILE` with `--play-keys` and `--play-from SECONDS`: the walker takes the
+recorded input's commands up to that second first, the run going there unpaced as `--play-from` does for a scripted
+input, then the person's keys; the window looks where the record last faced (`play::after_events`,
+`play::after_look`) and `--play-record` keeps both, so the session replays whole.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;

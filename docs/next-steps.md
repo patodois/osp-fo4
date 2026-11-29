@@ -3,7 +3,7 @@
 This page is the hand-over point. Everything on `main` builds and passes its tests; anyone (a person or an
 agent) can continue from here. Read `AGENTS.md` first: it holds the rules of evidence and the clean-room rules.
 
-State on 2026-11-29 (vault, cast, light, home, character graph, fight, live window, museum, live world, run library, seen, past-the-museum, faces, third-fight, poses, town-chain, layers, wire, rotate, exit, window, looks, moving, drawn, hands, person, way-out, gate, deck, early, board, gate-box, gate-frame, door-shut, draw-gate, corridor-fall, ninth-session, fourteenth-session, fifteenth-session, sixteenth-session, seventeenth-session, thirty-fifth-session, thirty-sixth-session and thirty-seventh-session steps). Nothing below has been checked against the running game: every behaviour is a pending
+State on 2026-11-29 (vault, cast, light, home, character graph, fight, live window, museum, live world, run library, seen, past-the-museum, faces, third-fight, poses, town-chain, layers, wire, rotate, exit, window, looks, moving, drawn, hands, person, way-out, gate, deck, early, board, gate-box, gate-frame, door-shut, draw-gate, corridor-fall, ninth-session, fourteenth-session, fifteenth-session, sixteenth-session, seventeenth-session, thirty-fifth-session, thirty-sixth-session, thirty-seventh-session and thirty-eighth-session steps). Nothing below has been checked against the running game: every behaviour is a pending
 rule in `spec/hypotheses.tsv`, off by default.
 
 ## Script VM and quests (`crates/fo4-vm`)
@@ -477,6 +477,21 @@ carrying the walker or set moving after its activation. `fo4_core::Budget::refus
 own refusals (collision build, persistent join: a reference's data limit is that reference's failure). Next: why the
 vault table is not seen; the containers' fields (drawing and collision together); a memo of parsed collision models
 for the dream's hold; the player's pod drawn open.
+
+Fortieth-round fixes (the thirty-eighth sessions; `spec/play.md`, the thirty-eighth-session step): the line turned
+back on the approach to the first bridge and on the checkpoint hill because the aid pointed at the nearest of the
+objective's targets whatever their stored conditions; a target whose stage-done conditions are false for the run is
+now passed over (`play_objective_target_conditions_v1`, `--play-objective-target-conditions`). A refusal at the
+walker's feet is said, not searched round, each request searches round its own refused places, and a detour past
+twice the shortest refused way is not shown (`play::search_round`, `play::detour_instead`); a held place's side counts
+only where the walk round rejoins the way (`Walker::room_beside`). With no objective to point at, a distance the run's
+scripts registered with the player is said as the step into it (`play_objective_distance_registration_v1`,
+`--play-objective-distance`; the first lift's disk). With `--timeline-quiet-markers` the stand-in faced near is named
+from the records. `--play-keys-after FILE --play-from SECONDS` starts a person's session later in the story.
+`route_walk` follows the status line's objective (`FO4_ROUTE_WALK_OBJECTIVE`) and counts reversals. Next: the
+barricades before the checkpoint (the stored meshes run through gaps their collision closes: a headless person
+following the line is held there), the first house's repeated activation cue, the house interior's cues round
+furniture, the window's load peaks (5.11 GB on the 37th A's record), and round 34's leftovers.
 
 Thirty-ninth-round fixes (the thirty-seventh sessions; `spec/play.md`, the thirty-seventh-session step): the way's
 check refused legs the walker walks for its own tick budget (`controller::WALK_PROBE_LEG_TIMES`,
