@@ -506,6 +506,11 @@ impl Follow {
     fn search(&mut self, run: &View<'_, '_>, feet: [f64; 3], space: &fo4_plugin::FormKey, t: f64) {
         let mut out = self.lines.borrow_mut();
         self.asked_from = Some(feet);
+        // As the window since the fortieth round: each request searches
+        // round its own refused places.
+        if !self.no_keep {
+            self.avoid.clear();
+        }
         let b = Budget::new(run.store.limits.max_memory);
         let mut retries = 0;
         let mut tried = Vec::new();
@@ -596,11 +601,33 @@ impl Follow {
                         self.shown.borrow_mut().push((near, all));
                     }
                     let mut shown = w.points.clone();
+                    // As the window (`play::detour_instead`): a way round
+                    // refused places more than twice the shortest refused
+                    // one is not shown; that one is.
+                    if !self.no_keep && check.as_ref().is_some_and(|c| c.refused.is_none()) {
+                        if let Some((i, s)) = tried
+                            .iter()
+                            .enumerate()
+                            .map(|(i, x): (usize, &(route::Way, walker::WayCheck))| (i, x.0.length))
+                            .min_by(|a, b| a.1.total_cmp(&b.1))
+                        {
+                            if w.length > 2.0 * s {
+                                let _ = writeln!(
+                                    out,
+                                    "{t:.3}\tthe way round, {:.0} units, is more than twice the refused one of {s:.0}: that one shown",
+                                    w.length
+                                );
+                                shown = tried[i].0.points.clone();
+                            }
+                        }
+                    }
                     if let Some((at, _, _)) = check.as_ref().and_then(|c| c.refused.clone()) {
                         if let Some(c) = &check {
                             tried.push((w.clone(), c.clone()));
                         }
-                        if retries < 4 {
+                        // As the window (`play::ROUTE_REFUSED_AT_FEET`): a
+                        // hold at the feet is said, not searched round.
+                        if retries < 4 && check.as_ref().is_some_and(|c| c.checked > 64.0) {
                             retries += 1;
                             self.avoid.push(at);
                             if self.avoid.len() > 16 {

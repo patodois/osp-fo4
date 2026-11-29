@@ -245,6 +245,38 @@ pub struct Shown {
     /// (`crate::play::aim_line`), on the status line when nothing above
     /// holds it.
     pub objective_aim: Option<String>,
+    /// With `--timeline-quiet-markers`: the display name of the stand-in
+    /// the walker faces near ([`standin_near`]), in the prompt's place when
+    /// nothing usable is in reach.
+    pub standin: Option<String>,
+}
+
+/// How near (units on the ground) and how far off the heading (degrees
+/// either side) a stand-in must stand for the line to name it (viewer
+/// policy, the fortieth round: the 38th session's person read the slim
+/// post as a bollard).
+pub const STANDIN_NEAR: f64 = 400.0;
+pub const STANDIN_FACING: f64 = 30.0;
+
+/// The words for the nearest stand-in of `standins` (place, display name)
+/// within [`STANDIN_NEAR`] of `feet` and [`STANDIN_FACING`] of `heading`:
+/// `<name> (stand-in: no model drawn)`; `None` when none is.
+pub fn standin_near(
+    feet: [f64; 3],
+    heading: Option<f64>,
+    standins: &[([f64; 3], String)],
+) -> Option<String> {
+    let h = heading?;
+    standins
+        .iter()
+        .filter_map(|(p, name)| {
+            let (dx, dy) = (p[0] - feet[0], p[1] - feet[1]);
+            let d = dx.hypot(dy);
+            let off = (dy.atan2(dx).to_degrees() - h + 180.0).rem_euclid(360.0) - 180.0;
+            (d <= STANDIN_NEAR && (d < 1.0 || off.abs() <= STANDIN_FACING)).then_some((d, name))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, n)| format!("{n} (stand-in: no model drawn)"))
 }
 
 /// A named platform as the status line reads it: the boxes of its moving
@@ -500,9 +532,10 @@ impl Shown {
     pub fn lines(&self, slot: Slot, columns: usize) -> Option<Vec<String>> {
         let t = match slot {
             Slot::Crosshair => return Some(vec![String::new()]),
-            Slot::Prompt => match &self.confirm {
-                Some(c) => format!("E  {c}"),
-                None => format!("E  {}", self.prompt.as_ref()?),
+            Slot::Prompt => match (&self.confirm, &self.prompt) {
+                (Some(c), _) => format!("E  {c}"),
+                (None, Some(p)) => format!("E  {p}"),
+                (None, None) => self.standin.clone()?,
             },
             Slot::Subtitle => {
                 let l = wrap(&ascii(self.subtitle.as_ref()?), columns, SUBTITLE_LINES);
@@ -1093,5 +1126,39 @@ mod tests {
             Some("objective: 2400 units to the left (updating)")
         );
         assert_eq!(Shown::default().text(Slot::Status, 80), None);
+    }
+
+    /// The 38th session's person read the slim post as a bollard: the
+    /// stand-in faced within 400 units is named under the crosshair when
+    /// nothing usable is in reach, the nearest of two, and not when it
+    /// stands behind, too far, or when a prompt holds the slot.
+    #[test]
+    fn a_stand_in_faced_near_is_named_where_the_prompt_goes() {
+        let s = [
+            ([300.0, 0.0, 0.0], "Ann".to_string()),
+            ([200.0, 20.0, 0.0], "Bo".to_string()),
+            ([-100.0, 0.0, 0.0], "Cy".to_string()),
+        ];
+        let at = |h: f64| standin_near([0.0; 3], Some(h), &s);
+        assert_eq!(at(0.0).as_deref(), Some("Bo (stand-in: no model drawn)"));
+        assert_eq!(at(180.0).as_deref(), Some("Cy (stand-in: no model drawn)"));
+        assert_eq!(at(90.0), None);
+        assert_eq!(standin_near([-900.0, 0.0, 0.0], Some(0.0), &s[..1]), None);
+        let shown = Shown {
+            standin: at(0.0),
+            ..Shown::default()
+        };
+        assert_eq!(
+            shown.text(Slot::Prompt, 80).as_deref(),
+            Some("Bo (stand-in: no model drawn)")
+        );
+        let prompted = Shown {
+            prompt: Some("use Box".into()),
+            ..shown
+        };
+        assert_eq!(
+            prompted.text(Slot::Prompt, 80).as_deref(),
+            Some("E  use Box")
+        );
     }
 }

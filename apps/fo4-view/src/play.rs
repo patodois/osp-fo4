@@ -151,6 +151,10 @@ mod enabled {
         /// `--play-keys-from`: the synthetic person's events and the
         /// walking speed it steers at (taken by the window).
         pub synthetic: Option<(Vec<crate::person::Timed>, f64)>,
+        /// `--play-keys-after FILE`: the heading and pitch the recorded
+        /// input last gave by `--play-from`'s second, the window's look at
+        /// the hand-over ([`after_look`]).
+        pub after_look: Option<(f64, f64)>,
         /// The pad read with the keys: the synthetic person's `pad` lines
         /// or `--play-pad` (taken by the window, `crate::pad`).
         pub pad: Option<crate::pad::Wanted>,
@@ -563,6 +567,21 @@ mod enabled {
         let args = p.switches.run_args(args);
         let sw = &p.switches;
         let mut pad = p.pad.map(|reset| crate::pad::Wanted::Device { reset });
+        let after_look = match &p.input {
+            Some(crate::cli::Input::Keys(crate::cli::Keys { after: Some(a), .. })) => {
+                let (file, at) = &**a;
+                let text = std::fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
+                let script =
+                    fo4_play::input::Script::parse(&text).map_err(|e| format!("{file}: {e}"))?;
+                let events = after_events(&script, *at);
+                println!(
+                    "play: --play-keys-after {file}: {} commands up to {at:.3} s of the run, then the person's keys",
+                    events.len()
+                );
+                after_look(&events)
+            }
+            _ => None,
+        };
         let synthetic = match &p.input {
             Some(crate::cli::Input::Keys(crate::cli::Keys {
                 synthetic: Some(file),
@@ -728,6 +747,7 @@ mod enabled {
             applied: None,
             scripted,
             synthetic,
+            after_look,
             pad,
             hud: p.hud,
         })
@@ -1893,6 +1913,40 @@ mod enabled {
     /// on the run's thread).
     pub const ROUTE_CHECK_STEP: f64 = 1500.0;
     pub const ROUTE_AVOID_MOST: usize = 4;
+    /// How near the walker (game units along the way) a place the way's
+    /// check is refused at is said as a hold and not searched round
+    /// (viewer policy, the fortieth round: the 38th A stood beside a post
+    /// on the trail before the first bridge; the check slid off it 33
+    /// units on, the searches round it each time met it again, the walker's
+    /// own triangles kept, and the fifth way, 19,582 units back round the
+    /// hills, was shown as `turn back`).
+    pub const ROUTE_REFUSED_AT_FEET: f64 = 64.0;
+
+    /// How much longer (times) than the shortest way the check refused for a
+    /// request a way found round the refused places may be and still be
+    /// shown (viewer policy, the fortieth round): beyond it the refused way
+    /// is shown with its hold said.
+    pub const ROUTE_DETOUR_MOST: f64 = 2.0;
+
+    /// The refused way (index into `tried`, their lengths) to show instead
+    /// of a way of `length` found round them: the shortest, when `length`
+    /// is more than [`ROUTE_DETOUR_MOST`] times it.
+    pub fn detour_instead(length: f64, tried: &[f64]) -> Option<usize> {
+        let (i, s) = tried
+            .iter()
+            .copied()
+            .enumerate()
+            .min_by(|a, b| a.1.total_cmp(&b.1))?;
+        (length > ROUTE_DETOUR_MOST * s).then_some(i)
+    }
+
+    /// Whether a way the check refused `checked` units on is searched again
+    /// round the place: while fewer than [`ROUTE_AVOID_MOST`] searches were
+    /// made for the request, and not for a hold within
+    /// [`ROUTE_REFUSED_AT_FEET`] of the walker.
+    pub fn search_round(retries: usize, checked: Option<f64>) -> bool {
+        retries < ROUTE_AVOID_MOST && checked.is_none_or(|c| c > ROUTE_REFUSED_AT_FEET)
+    }
     /// The most refused places kept for a goal's searches (the oldest
     /// go first).
     pub const ROUTE_AVOID_KEPT: usize = 16;
@@ -3892,8 +3946,13 @@ mod enabled {
                                     if let (Ok(w), Some(c), Some(_)) = (&got, &check, &refused) {
                                         tried.push((w.clone(), c.clone()));
                                     }
+                                    // A hold at the walker's own feet is
+                                    // said (a step aside passes it), not
+                                    // searched round.
+                                    let round =
+                                        search_round(*retries, check.as_ref().map(|c| c.checked));
                                     match refused {
-                                        Some((at, why, by)) if *retries < ROUTE_AVOID_MOST => {
+                                        Some((at, why, by)) if round => {
                                             println!(
                                                 "play: objective route at {:.3} s of the run: the walking world refuses the way {:.0} units on at {:.0},{:.0} ({why:?}{}); searched again without it",
                                                 run.now(),
@@ -3927,6 +3986,30 @@ mod enabled {
                                                         None => (Err("no way".into()), None, None),
                                                     }
                                                 }
+                                                // A way round the refused places
+                                                // much longer than the shortest
+                                                // refused one: that one, its hold
+                                                // said.
+                                                (Ok(w), None) => match detour_instead(
+                                                    w.length,
+                                                    &tried
+                                                        .iter()
+                                                        .map(|x| x.0.length)
+                                                        .collect::<Vec<_>>(),
+                                                ) {
+                                                    Some(i) => {
+                                                        let round = w.length;
+                                                        let (w, c) = tried.swap_remove(i);
+                                                        println!(
+                                                            "play: objective route at {:.3} s of the run: the way round the refused places is {round:.0} units, more than {ROUTE_DETOUR_MOST} times the refused one of {:.0}: that one shown, its hold said",
+                                                            run.now(),
+                                                            w.length
+                                                        );
+                                                        tried.clear();
+                                                        (Ok(w), Some(c), None)
+                                                    }
+                                                    None => (Ok(w), check, walk.take()),
+                                                },
                                                 (g, _) => (g, check, walk.take()),
                                             };
                                             // A person half way along a leg is
@@ -4029,6 +4112,11 @@ mod enabled {
                                 if renew {
                                     *retries = 0;
                                     tried.clear();
+                                    // Each request searches round its own
+                                    // refused places (since the fortieth
+                                    // round: kept across requests they led
+                                    // the 38th A's way 19,582 units back).
+                                    avoid.clear();
                                     let q = fo4_play::route::Ask {
                                         space: space.clone(),
                                         from: feet,
@@ -4204,6 +4292,41 @@ mod enabled {
         log: Rc<RefCell<fo4_play::walker::Log>>,
         record: Option<std::fs::File>,
         received: u64,
+        /// `--play-keys-after`: the recorded commands still to give before
+        /// the person's own ([`after_events`]).
+        prefix: std::collections::VecDeque<fo4_play::input::Event>,
+    }
+
+    /// `--play-keys-after FILE --play-from SECONDS`: the recorded input's
+    /// commands up to that second, its end left out (the person goes on
+    /// from there).
+    pub fn after_events(script: &fo4_play::input::Script, at: f64) -> Vec<fo4_play::input::Event> {
+        script
+            .events
+            .iter()
+            .filter(|e| e.t <= at && !matches!(e.command, fo4_play::input::Command::End))
+            .cloned()
+            .collect()
+    }
+
+    /// The heading and pitch (degrees) the last `face` and `pitch`
+    /// commands of `events` leave: where the window looks when the person
+    /// takes over (`None` without a `face`).
+    pub fn after_look(events: &[fo4_play::input::Event]) -> Option<(f64, f64)> {
+        use fo4_play::input::Command;
+        let heading = events.iter().rev().find_map(|e| match e.command {
+            Command::Face(h) => Some(h),
+            _ => None,
+        })?;
+        let pitch = events
+            .iter()
+            .rev()
+            .find_map(|e| match e.command {
+                Command::Pitch(p) => Some(p),
+                _ => None,
+            })
+            .unwrap_or(0.0);
+        Some((heading, pitch))
     }
 
     impl fo4_play::walker::Arrivals for Person {
@@ -4220,7 +4343,13 @@ mod enabled {
                 s.feet = Some(f);
                 s.t = s.t.max(at);
             }
-            let (events, horizon) = self.gate.take_until(until)?;
+            let (person, horizon) = self.gate.take_until(until)?;
+            // The recorded commands first, as far as the horizon goes.
+            let mut events = Vec::new();
+            while self.prefix.front().is_some_and(|e| e.t <= horizon) {
+                events.extend(self.prefix.pop_front());
+            }
+            events.extend(person);
             if let Some(f) = self.record.as_mut() {
                 use std::io::Write as _;
                 for e in &events {
@@ -4348,6 +4477,16 @@ mod enabled {
                 log: log.clone(),
                 record,
                 received: 0,
+                prefix: match input {
+                    crate::cli::Input::Keys(crate::cli::Keys { after: Some(a), .. }) => {
+                        after_events(
+                            &fo4_play::input::Script::parse(&std::fs::read_to_string(&a.0)?)?,
+                            a.1,
+                        )
+                        .into()
+                    }
+                    _ => Default::default(),
+                },
             }))?;
         }
         let (feed, from_walker) = channel();
@@ -4945,6 +5084,45 @@ mod enabled {
                 _ => panic!("the new cell's cast"),
             }
             assert!(queue.is_empty());
+        }
+
+        /// The 38th A's searches round refused places ended on a way of
+        /// 19,582 units for a goal a refused way of about 4,500 reached:
+        /// beyond twice the shortest refused way, that one is shown.
+        #[test]
+        fn a_detour_twice_the_refused_way_is_not_shown() {
+            assert_eq!(detour_instead(19_582.0, &[5_550.0, 4_507.0]), Some(1));
+            assert_eq!(detour_instead(8_000.0, &[4_507.0, 6_000.0]), None);
+            assert_eq!(detour_instead(8_000.0, &[]), None);
+        }
+
+        /// The 38th A's check slid off a post 33 units from the feet and
+        /// the searches round it ended on a 19,582-unit detour said as
+        /// `turn back`: a hold at the feet is not searched round, one
+        /// farther on is, up to the searches a request has.
+        #[test]
+        fn a_hold_at_the_feet_is_not_searched_round() {
+            assert!(!search_round(0, Some(33.0)));
+            assert!(search_round(0, Some(500.0)));
+            assert!(!search_round(ROUTE_AVOID_MOST, Some(500.0)));
+        }
+
+        /// A person's session started later in the story: the record's
+        /// commands up to the second (its end left out) go first, and the
+        /// window looks where the record last faced.
+        #[test]
+        fn a_later_start_takes_the_record_to_its_second_and_its_last_look() {
+            let script = fo4_play::input::Script::parse(
+                "0 face 10\n1 forward on\n2 pitch -5\n3 face 200\n5 face 300\n6 end\n",
+            )
+            .unwrap();
+            let events = after_events(&script, 4.0);
+            assert_eq!(events.len(), 4);
+            assert_eq!(after_look(&events), Some((200.0, -5.0)));
+            assert!(after_events(&script, 9.0)
+                .iter()
+                .all(|e| !matches!(e.command, fo4_play::input::Command::End)));
+            assert_eq!(after_look(&events[1..2]), None);
         }
 
         #[test]

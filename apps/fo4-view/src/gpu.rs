@@ -2104,11 +2104,12 @@ pub fn window(
         // --play-keys: the person's keys and mouse, read after the free-fly
         // system and turned into commands by the scripted window's system.
         if p.keys() {
-            let person = crate::person::Person::new(
-                start.yaw.to_degrees(),
-                start.pitch.to_degrees(),
-                settings.radians_per_pixel.to_degrees(),
-            );
+            // `--play-keys-after`: the look the record leaves at the hand-over.
+            let (yaw, pitch) = p
+                .after_look
+                .unwrap_or((start.yaw.to_degrees(), start.pitch.to_degrees()));
+            let person =
+                crate::person::Person::new(yaw, pitch, settings.radians_per_pixel.to_degrees());
             let synthetic = p.synthetic.take();
             let with_synthetic = synthetic.is_some();
             app.insert_resource(PersonInput {
@@ -2421,6 +2422,9 @@ fn hud_update(
         ending: person.as_ref().is_some_and(|x| x.person.ended),
         platform,
         objective_aim: seen.objective_aim.clone(),
+        standin: seen
+            .feet
+            .and_then(|f| crate::hud::standin_near(f, seen.heading, &drawn.standins)),
     };
     // The log names what holds the status line each time it changes
     // (measurement only: what a person saw as "loading").
@@ -2517,6 +2521,9 @@ fn hud_update(
 #[cfg(feature = "script-event")]
 #[derive(Default)]
 struct PlayDrawn {
+    /// With `--timeline-quiet-markers`: the cast's stand-ins, each place
+    /// and display name (`crate::timeline::CastScene::standins`).
+    standins: Vec<([f64; 3], String)>,
     /// `--draw-cast-on-platforms`: each actor's place, the height its
     /// feet were last drawn at and, with `--draw-cast-keeps-its-part`, the
     /// part it stood on ([`ride_cast`]).
@@ -4483,6 +4490,7 @@ fn play_scripted(
         for d in &c.details {
             println!("play: cast: {d}");
         }
+        drawn.standins = c.standins;
         commands.insert_resource(PendingCast(c.gpu, None, std::time::Instant::now()));
         if let Some(h) = drawn.held.as_mut() {
             h.3 = true;

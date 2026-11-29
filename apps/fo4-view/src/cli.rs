@@ -708,6 +708,8 @@ fn texture_side(text: &str) -> Result<u32, String> {
         .ok_or_else(|| format!("ExpectedTextureSide 4 to 16384: {text}"))
 }
 
+// One command is read per process: its size is no cost worth boxing for.
+#[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum Command {
     Window {
@@ -814,6 +816,11 @@ pub struct Keys {
     /// events, injected where a real key press arrives (test and
     /// measurement only).
     pub synthetic: Option<String>,
+    /// `--play-keys-after FILE` (with `--play-from SECONDS`): a recorded
+    /// input whose commands up to that second the walker takes first, the
+    /// run going there unpaced, before the person's keys (a person's
+    /// session started later in the story), and that second.
+    pub after: Option<Box<(String, f64)>>,
 }
 
 /// Measurement aids of the window (`--frame-log`, `--script-path`,
@@ -1053,6 +1060,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     let mut play_pad: Option<bool> = None;
     let mut play_hud = false;
     let mut play_from: Option<f64> = None;
+    let mut play_keys_after: Option<String> = None;
     let mut shots_between: Vec<[f64; 3]> = Vec::new();
     let mut drawing = Drawing::default();
     let mut rest = args[3..].iter();
@@ -1110,6 +1118,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             "--play-from" => play_from = Some(not_negative(value()?)?),
             "--play-record" => play_record = Some(value()?.clone()),
             "--play-keys-from" => play_keys_from = Some(value()?.clone()),
+            "--play-keys-after" => play_keys_after = Some(value()?.clone()),
             "--play-pad" | "--play-pad-no-reset" => {
                 let reset = arg.as_str() == "--play-pad";
                 if play_pad.is_some_and(|r| r != reset) {
@@ -1265,7 +1274,13 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     if play_pad.is_some() && !cfg!(feature = "pad") {
         return Err("--play-pad needs a viewer built with --features pad".into());
     }
-    if play_from.is_some() && play_input.is_none() {
+    if play_keys_after.is_some() && (!play_keys || play_from.is_none()) {
+        return Err(
+            "--play-keys-after FILE starts the person later: it needs --play-keys and --play-from SECONDS"
+                .into(),
+        );
+    }
+    if play_from.is_some() && play_input.is_none() && play_keys_after.is_none() {
         return Err(
             "--play-from SECONDS runs a scripted input ahead: it needs --play-input".into(),
         );
@@ -1275,6 +1290,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         (None, true) => Some(Input::Keys(Keys {
             record: play_record,
             synthetic: play_keys_from,
+            after: play_keys_after.zip(play_from).map(Box::new),
         })),
         (None, false) => None,
     };
@@ -1914,6 +1930,7 @@ mod tests {
             Some(Input::Keys(Keys {
                 record: Some("r.input".into()),
                 synthetic: Some("k.txt".into()),
+                after: None,
             }))
         );
         assert_eq!(p.switches.stand, Some(0.1));
@@ -2239,6 +2256,24 @@ mod tests {
         assert_eq!(p.from, Some(700.0));
         assert!(parse(&args(
             "m d C --under-hypotheses --walk --eye 1,2,3 --look 4,5,6 --play-run s.txt --play-out o --play-keys --play-stand 0.1 --play-reach 150 --play-from 700"
+        ))
+        .is_err());
+        // A person's session started later: the record to the second, then
+        // the keys; the record alone, or without the keys, is refused.
+        let later = parse(&args(
+            "m d C --under-hypotheses --walk --eye 1,2,3 --look 4,5,6 --play-run s.txt --play-out o --play-keys --play-stand 0.1 --play-reach 150 --play-from 700 --play-keys-after r.input",
+        ))
+        .unwrap();
+        let Command::Window { play: Some(p), .. } = later else {
+            panic!("{later:?}")
+        };
+        assert_eq!(p.from, Some(700.0));
+        assert!(matches!(
+            &p.input,
+            Some(Input::Keys(Keys { after: Some(a), .. })) if a.0 == "r.input" && a.1 == 700.0
+        ));
+        assert!(parse(&args(
+            "m d C --under-hypotheses --walk --eye 1,2,3 --look 4,5,6 --play-run s.txt --play-out o --play-keys --play-stand 0.1 --play-reach 150 --play-keys-after r.input"
         ))
         .is_err());
         assert!(scene.play_platforms.is_empty());

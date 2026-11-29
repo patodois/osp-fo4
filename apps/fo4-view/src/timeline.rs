@@ -299,6 +299,11 @@ pub struct CastScene {
     /// One line per actor drawn as a marker and per character drawn
     /// without its head: the reference and why (for the log).
     pub details: Vec<String>,
+    /// With `--timeline-quiet-markers`: each actor drawn as a marker, its
+    /// place and its display name read from the records at run time
+    /// (through its base), for the status line's stand-in words
+    /// (`crate::hud::standin_near`; presentation, the fortieth round).
+    pub standins: Vec<([f64; 3], String)>,
 }
 
 /// The run's actors of `cell` at `second` of the run's own `timeline`, for
@@ -693,6 +698,27 @@ fn cast_with(
             .map(|(k, why)| format!("head left out {}: {why}", key(*k))),
     );
     details.push(face_census(&cast.actors.actors));
+    // The stand-ins' names, read now (string tables loaded once here).
+    let standins = if a.quiet_markers && !d.fallback.is_empty() {
+        let b = &budget;
+        let mut texts = fo4_play::state::Texts::new(&sources.vfs, &sources.manifest.language, b);
+        d.fallback
+            .iter()
+            .filter_map(|(k, _, _)| {
+                let m = cast.markers.get(*k)?;
+                let base = fo4_vm::bind::base_of(&sources.store, &m.reference, b)
+                    .ok()
+                    .flatten();
+                let name = base
+                    .as_ref()
+                    .and_then(|x| texts.display_name(&sources.store, x))
+                    .or_else(|| texts.display_name(&sources.store, &m.reference))?;
+                Some((m.pos, name))
+            })
+            .collect()
+    } else {
+        Vec::new()
+    };
     let skinned = tl::ride::report_skinned(&cast, &d.extras);
     if !skinned.is_empty() {
         details.push(skinned.trim_end().replace('\n', "; "));
@@ -706,7 +732,12 @@ fn cast_with(
             fo4_scene::hypotheses::ACTOR_EFFECT_STORED
         ));
     }
-    Ok(Some(CastScene { gpu, line, details }))
+    Ok(Some(CastScene {
+        gpu,
+        line,
+        details,
+        standins,
+    }))
 }
 
 #[cfg(all(test, feature = "script-event"))]
