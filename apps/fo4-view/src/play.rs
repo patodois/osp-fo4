@@ -4688,6 +4688,9 @@ mod enabled {
                 Next::Finish => ToRun::Finish,
                 Next::Stop => ToRun::Stop,
             });
+            // Behind a later start's curtain the window shows no text of
+            // the run's timeline (since the forty-second round).
+            self.link.set_quiet(seeking);
             self.link.next(run)
         }
     }
