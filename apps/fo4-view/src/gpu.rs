@@ -2537,6 +2537,8 @@ struct PlayDrawn {
     /// (`None` since a new scene was spawned): until then the eye stays
     /// over a carrying part's stored top (`crate::scene::eye_over_parts`).
     followed_space: Option<fo4_plugin::FormKey>,
+    /// The walker's space and the run's second it was first seen in.
+    space_since: Option<(fo4_plugin::FormKey, f64)>,
     /// With `--timeline-quiet-markers`: the cast's stand-ins, each place
     /// and display name (`crate::timeline::CastScene::standins`).
     standins: Vec<([f64; 3], String)>,
@@ -4451,11 +4453,21 @@ fn play_scripted(
             })
         };
         let unfollowed = drawn.followed_space.is_none() || drawn.followed_space != seen.space;
+        if let Some(sp) = seen.space.as_ref() {
+            if drawn.space_since.as_ref().is_none_or(|x| &x.0 != sp) {
+                drawn.space_since = Some((sp.clone(), seen.t));
+            }
+        }
+        let crossed = drawn
+            .space_since
+            .as_ref()
+            .is_some_and(|x| seen.t - x.1 <= crate::scene::EYE_OVER_CROSSING);
         let eye_z = crate::scene::eye_over_parts(
             feet[2] + eye_h,
             eye_h,
             feet,
             unfollowed,
+            crossed,
             seen.platforms
                 .iter()
                 .filter(|pl| here(&pl.space))

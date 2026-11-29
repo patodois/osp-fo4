@@ -293,6 +293,10 @@ pub fn platform_part(
 pub const EYE_OVER_PART_MOST: f64 = 512.0;
 #[cfg(feature = "script-event")]
 pub const EYE_OVER_LAGGING: f64 = 200.0;
+/// Run seconds after a change of space during which any part counts as
+/// [`eye_over_parts`]'s carrying one.
+#[cfg(feature = "script-event")]
+pub const EYE_OVER_CROSSING: f64 = 1.0;
 
 /// The eye's height over the platforms' parts as they are drawn (viewer
 /// policy since the forty-first round: at the lower end of the first lift
@@ -302,14 +306,20 @@ pub const EYE_OVER_LAGGING: f64 = 200.0;
 /// `eye_h` above the top of a part as drawn whose box holds the feet on the
 /// ground, when that top lies above the feet by at most
 /// [`EYE_OVER_PART_MOST`] for a part carrying the walker or
-/// [`EYE_OVER_LAGGING`] for another. `unfollowed`: the drawn shapes have
-/// not yet followed their parts, so they stand at their stored boxes.
+/// [`EYE_OVER_LAGGING`] for another, [`EYE_OVER_PART_MOST`] for any part
+/// within [`EYE_OVER_CROSSING`] run seconds of a change of space
+/// (`crossed`: the window replay of the 39th B showed the new space's disk
+/// over the eye for half a second after the crossing, the walker's feet
+/// 224 units under its top, not carried by it). `unfollowed`: the drawn
+/// shapes have not yet followed their parts, so they stand at their
+/// stored boxes.
 #[cfg(feature = "script-event")]
 pub fn eye_over_parts<'a>(
     eye_z: f64,
     eye_h: f64,
     feet: [f64; 3],
     unfollowed: bool,
+    crossed: bool,
     parts: impl IntoIterator<Item = &'a fo4_play::elevator::PartMotion>,
 ) -> f64 {
     let mut z = eye_z;
@@ -323,7 +333,7 @@ pub fn eye_over_parts<'a>(
             continue;
         };
         let inside = (lo[0]..=hi[0]).contains(&feet[0]) && (lo[1]..=hi[1]).contains(&feet[1]);
-        let most = if part.carries {
+        let most = if part.carries || crossed {
             EYE_OVER_PART_MOST
         } else {
             EYE_OVER_LAGGING
@@ -1948,21 +1958,31 @@ mod tests {
         let feet = [0.0, 0.0, 1284.0];
         // The 39th B's lower end: feet at 1284, the eye at 1404 under the
         // disk drawn at 1449: put over it.
-        let z = eye_over_parts(1404.0, 120.0, feet, false, &[part(true, 1449.0)]);
+        let z = eye_over_parts(1404.0, 120.0, feet, false, false, &[part(true, 1449.0)]);
         assert_eq!(z, 1449.0 + 120.0);
         // A part not said to carry the walker but drawn just over the
         // feet: the same; one 300 units up (a roof): not.
         assert_eq!(
-            eye_over_parts(1404.0, 120.0, feet, false, &[part(false, 1449.0)]),
+            eye_over_parts(1404.0, 120.0, feet, false, false, &[part(false, 1449.0)]),
             1569.0
         );
         assert_eq!(
-            eye_over_parts(1404.0, 120.0, feet, false, &[part(false, 1584.0)]),
+            eye_over_parts(1404.0, 120.0, feet, false, false, &[part(false, 1584.0)]),
+            1404.0
+        );
+        // Just after a change of space: any part up to 512 above, the
+        // replay's disk 224 units over the feet, not carrying them.
+        assert_eq!(
+            eye_over_parts(1404.0, 120.0, feet, false, true, &[part(false, 1508.0)]),
+            1628.0
+        );
+        assert_eq!(
+            eye_over_parts(1404.0, 120.0, feet, false, false, &[part(false, 1508.0)]),
             1404.0
         );
         // Unfollowed: its stored box.
         assert_eq!(
-            eye_over_parts(1404.0, 120.0, feet, true, &[part(true, 1508.0)]),
+            eye_over_parts(1404.0, 120.0, feet, true, false, &[part(true, 1508.0)]),
             1628.0
         );
         // Not one beside the feet, nor a top far above, nor one below.
@@ -1971,6 +1991,7 @@ mod tests {
                 1404.0,
                 120.0,
                 [500.0, 0.0, 1284.0],
+                false,
                 false,
                 &[part(true, 1449.0)]
             ),
@@ -1982,12 +2003,13 @@ mod tests {
                 120.0,
                 [0.0, 0.0, 500.0],
                 false,
+                false,
                 &[part(true, 1449.0)]
             ),
             620.0_f64.max(1404.0)
         );
         assert_eq!(
-            eye_over_parts(1404.0, 120.0, feet, false, &[part(true, 1280.0)]),
+            eye_over_parts(1404.0, 120.0, feet, false, false, &[part(true, 1280.0)]),
             1404.0
         );
     }
