@@ -2905,6 +2905,51 @@ recorded input's commands up to that second first, the run going there unpaced a
 input, then the person's keys; the window looks where the record last faced (`play::after_events`,
 `play::after_look`) and `--play-record` keeps both, so the session replays whole.
 
+### Refused legs kept, the shown way kept, holds said until passed, a later start behind a curtain, a person shape (the thirty-ninth-session step)
+
+**Refused legs kept for the session.** Read along the 39th B's own path from the house door (`route_walk` with
+`FO4_ROUTE_WALK_RECORD=1`), every request near the fenced back yard was refused at the same five places (fixed
+pieces and a shrub, one a slide) and searched round them again, because each request searched
+round its own refused places only (the fortieth round's choice): the line came back to the same refused legs, the
+person went in and back. Now a place the way's check refuses is kept for the session in its space
+(`fo4_play::route::Refused`, at most 48 a space, the oldest first out) and every later request leaves it out
+(`play::with_session`), unless the reference that held the check is a door, which the run may open
+(`route::refused_kept`); a slide at the feet is still said, not searched round, and not kept. When no way is left
+round the kept places the search falls back to the meshes' own way, as before. Viewer policy.
+
+**No `turn back` at a hold.** A hold with no side found by the walk round it is said alone, `held N units ahead`,
+never `turn back` while the way is checked up to it (the 39th B's open checkpoint gate, `held 282 units ahead, turn
+back` with the objective 316 units ahead).
+
+**The shown way kept; short legs folded.** A newer answer asked only because the walker walked on (256 units) does not
+replace the shown way while the feet stay within 96 units of it and the newer way is not shorter by more than 128
+units (`route::keeps_shown`): the 39th F's person turned as `343 units to the left` said, walked on, and the way
+asked again from there named another corner, `341 units to the right`. Not when the shown way's check was refused or
+the walker is held. The next turn folds a corner whose leg on is shorter than 128 units into the next one while each
+folded corner lies within 64 units of the straight line from the feet (`route::next_turn`, `FOLD_LEG`, `FOLD_OFF`);
+the way's check starts from the turn so named. Viewer policy.
+
+**A held place said until passed.** A hold said is kept (`route::HoldSaid`) and said again on a newer way whose check
+passes it, its units counted along that way, while the way runs within 96 units of it and its place lies ahead of the
+feet (`route::ahead_along`, `play::hold_kept`); it goes once the feet pass it.
+
+**A later start.** Until the window stands ready at `--play-from`'s second it draws an opaque curtain and only
+`preparing: S of T s` on the status line and in the title (`hud::Slot::Curtain`, `play::FromStage`); there the clock
+is held until the person's first key (a look alone is not one), with `ready - press any key` (`play::from_released`,
+`play::has_key`); a recorded input (`--play-input`) waits for nothing. While the run goes to the second, the cast's
+timeline, the crosshair's aim and the objective aid, which only the window reads, are not computed; the run's outputs
+are the same. The seek's costs on the run's thread are said once at the second (`play::SeekCost`).
+
+**The lower end of the first lift ride (not settled).** In window replays of the 39th B the frame about half a second
+after the change of space shows the disk's underside over the eye (feet about 1284, eye 1404). Raising the eye over
+the platform parts' boxes as the run publishes them changed it by 4 units at most there (tried and taken back): what
+places the drawn disk above the eye in that frame is not found yet.
+
+**A person shape for the stand-in.** With `--timeline-quiet-markers` the stand-in is a slate-grey person shape of our
+own boxes (legs apart, trunk, arms, shoulders, neck, a pale head; 124 units tall), scaled by the placement's stored
+scale and turned by its stored rotation (`fo4_render::timeline::figure_boxes`, `append_markers_placed`).
+Presentation: no model or texture of the game's.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;

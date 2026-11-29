@@ -478,6 +478,20 @@ own refusals (collision build, persistent join: a reference's data limit is that
 vault table is not seen; the containers' fields (drawing and collision together); a memo of parsed collision models
 for the dream's hold; the player's pod drawn open.
 
+Forty-first-round fixes (the thirty-ninth sessions; `spec/play.md`, the thirty-ninth-session step): read along the
+39th B's own path, every request by the fenced back yard was refused at the same places and searched round only its
+own, so the line led back into the yard; the session now keeps the refused places of a space and leaves them out of
+every later request (`route::Refused`, not a door's), a hold with no side is never said with `turn back`, the shown way
+stays over a newer answer that is not shorter (`route::keeps_shown`), short legs fold into the next turn
+(`route::next_turn`), and a held place is said until passed (`route::HoldSaid`, `play::hold_kept`). A later start
+draws only `preparing: S of T s` until the hand-over and holds the clock there until a key, the window-only work waits
+for the second (`play::FromStage`, `play::SeekCost`). The quiet stand-in is a person shape of our own boxes, scaled by
+the placement (`fo4_render::timeline::figure_boxes`). `route_walk` counts side cues that flip after being obeyed and reads the line along a
+record (`FO4_ROUTE_WALK_RECORD`). Next: the lower end of the first lift ride (the disk drawn over the eye half a second after the change of space, not
+explained by the published parts' boxes), a person to play the yard and the fork's return with these, the first house's
+repeated activation cue, the vault landing cue into an upright, the house cue round furniture, the lower-town load
+peaks (about 4.8 to 4.9 GB in the 39th sessions), and round 34's leftovers.
+
 Fortieth-round fixes (the thirty-eighth sessions; `spec/play.md`, the thirty-eighth-session step): the line turned
 back on the approach to the first bridge and on the checkpoint hill because the aid pointed at the nearest of the
 objective's targets whatever their stored conditions; a target whose stage-done conditions are false for the run is
