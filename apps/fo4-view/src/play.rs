@@ -1677,6 +1677,8 @@ mod enabled {
     /// the link), against the wall seconds since the first slice.
     pub struct SeekCost {
         pub until: f64,
+        /// The window's aid started (said once, [`seek_waits`]).
+        aid: bool,
         started: Option<std::time::Instant>,
         slices: u64,
         walker: f64,
@@ -1688,6 +1690,7 @@ mod enabled {
         pub fn new(until: f64) -> Self {
             SeekCost {
                 until,
+                aid: false,
                 started: None,
                 slices: 0,
                 walker: 0.0,
@@ -2463,6 +2466,25 @@ mod enabled {
     /// ever seen and no use cue came).
     pub fn cue_clock(run_now: f64, input_until: f64) -> f64 {
         run_now.max(input_until)
+    }
+
+    /// How far short of a later start's second the input handed to the run
+    /// may end for the seek to count as over (viewer policy since the
+    /// forty-second round): the walker's last slice before the second may
+    /// end short of it by up to a slice (the 40th F: 3205.904 of 3206) and
+    /// then waits there for the person's first key.
+    pub const SEEK_SHORT: f64 = 0.5;
+
+    /// Whether what only the window reads (the cast's timeline, the aim,
+    /// the objective aid) still waits for a later start's second `until`
+    /// (`None`: no later start): judged by the input's clock ([`cue_clock`]:
+    /// the end of the last slice handed to the run), never by the run's own
+    /// second alone, which stands at its last event while nothing is due
+    /// (the 40th F and L sessions: the person stood or walked where nothing
+    /// was due, the run's second stayed short of the start's, and the
+    /// objective line, the E prompt and the cast never came back).
+    pub fn seek_waits(until: Option<f64>, run_now: f64, input_until: f64) -> bool {
+        until.is_some_and(|u| cue_clock(run_now, input_until) < u - SEEK_SHORT)
     }
 
     /// The farthest place the cue names (game units on the ground, to the
@@ -4559,8 +4581,18 @@ mod enabled {
             // draws only its preparing line; what only the window reads
             // (the cast's timeline, the aim, the objective aid) waits for
             // the second (since the forty-first round; the run's own
-            // outputs are the same).
-            let seeking = self.seek.as_ref().is_some_and(|k| run.now() < k.until);
+            // outputs are the same), judged by the input's clock since the
+            // forty-second round ([`seek_waits`]).
+            let seeking = seek_waits(self.seek.as_ref().map(|k| k.until), run.now(), self.clock);
+            if let Some(k) = self.seek.as_mut().filter(|k| !seeking && !k.aid) {
+                k.aid = true;
+                println!(
+                    "play: --play-from {:.3}: the window's aid starts with the input at {:.3} s (the run's last event at {:.3} s)",
+                    k.until,
+                    self.clock,
+                    run.now()
+                );
+            }
             if !seeking {
                 self.publish_timeline(run);
             }
@@ -5518,6 +5550,26 @@ mod enabled {
             assert!(l.contains("aim 0.8"), "{l}");
             k.add(11.0, &[("aim", 5.0)], 9.0);
             assert_eq!(k.slices, 2);
+        }
+
+        /// The 40th later starts: the run's own second stood at its last
+        /// event (3205.904 s at the fork) while the person stood or walked
+        /// where nothing was due, so the window's aid waited for ever; it
+        /// starts once the input handed to the run reaches the second, the
+        /// run's second wherever it stands (forty-second round).
+        #[test]
+        fn a_later_start_s_aid_starts_with_the_input_while_the_run_has_nothing_due() {
+            // Seeking: the run and the input still far from the second.
+            assert!(seek_waits(Some(3206.0), 812.7, 812.7));
+            // The last slice before the first key ends just short of it.
+            assert!(!seek_waits(Some(3206.0), 3205.904, 3205.904));
+            // After the key the input goes on; the run's second stays at
+            // its last event (nothing due where the person stands).
+            assert!(!seek_waits(Some(3206.0), 3205.904, 3206.25));
+            assert!(!seek_waits(Some(3206.0), 3205.904, 3449.4));
+            assert!(!seek_waits(Some(1766.0), 1765.7, 2015.9));
+            // No later start: nothing waits.
+            assert!(!seek_waits(None, 0.0, 0.0));
         }
 
         /// The 39th later starts: the seek drawn as `preparing: S of T s`,
