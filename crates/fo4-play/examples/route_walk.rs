@@ -844,13 +844,16 @@ impl Follow {
                     // answer asked as the walker walked on, not shorter,
                     // leaves the shown way (when its check passed).
                     let stays = !self.round40
-                        && retries == 0
                         && !self.shown_refused
                         && !held_now
-                        && self
-                            .way
-                            .as_ref()
-                            .is_some_and(|old| route::keeps_shown(old, &shown, feet));
+                        && self.way.as_ref().is_some_and(|old| {
+                            route::keeps_shown_over(
+                                old,
+                                &shown,
+                                feet,
+                                shown_check.as_ref().is_some_and(|c| c.refused.is_some()),
+                            )
+                        });
                     // As the window: a newer way that turns back while the
                     // shown leg walks is not taken.
                     if stays {

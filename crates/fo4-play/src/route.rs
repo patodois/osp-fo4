@@ -614,6 +614,25 @@ pub fn keeps_shown(shown: &[[f64; 3]], new: &[[f64; 3]], feet: [f64; 3]) -> bool
     off_way(shown, feet) <= KEEP_OFF_WAY && n.left + KEEP_SHORTER >= o.left
 }
 
+/// [`keeps_shown`], and also over a newer answer the check refused
+/// (`new_refused`: every way of the request held) while the feet are on
+/// the shown way (a viewer's policy since the forty-first round: in the
+/// headless person walk back from the fork, side cues flipped where a
+/// request's ways were all refused and the best of them replaced a shown
+/// way that walked).
+pub fn keeps_shown_over(
+    shown: &[[f64; 3]],
+    new: &[[f64; 3]],
+    feet: [f64; 3],
+    new_refused: bool,
+) -> bool {
+    if new_refused {
+        off_way(shown, feet) <= KEEP_OFF_WAY && next_turn(shown, feet).is_some()
+    } else {
+        keeps_shown(shown, new, feet)
+    }
+}
+
 /// How far along the way `points` (game units on the ground) the place
 /// `at` lies ahead of the feet: `None` once the feet are past it (its
 /// nearest point on the way lies behind theirs) or when it lies more than
@@ -1216,6 +1235,11 @@ mod tests {
         let off = [350.0, -100.0, 0.0];
         assert!(off_way(&shown, off) > KEEP_OFF_WAY);
         assert!(!keeps_shown(&shown, &other, off));
+        // A newer answer the check refused: the shown way stays even
+        // against a shorter one, while the feet are on it.
+        assert!(keeps_shown_over(&shown, &short, feet, true));
+        assert!(!keeps_shown_over(&shown, &short, feet, false));
+        assert!(!keeps_shown_over(&shown, &short, off, true));
     }
 
     /// A held place counts down along the way and is gone once passed or

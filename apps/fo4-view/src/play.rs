@@ -4273,10 +4273,13 @@ mod enabled {
                                                 {
                                                     let stays = shown_fine
                                                         && !held_now
-                                                        && fo4_play::route::keeps_shown(
+                                                        && fo4_play::route::keeps_shown_over(
                                                             &old.points,
                                                             &new.points,
                                                             feet,
+                                                            check.as_ref().is_some_and(|c| {
+                                                                c.refused.is_some()
+                                                            }),
                                                         );
                                                     (
                                                         stays
