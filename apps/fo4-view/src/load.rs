@@ -668,8 +668,11 @@ pub const KEPT_ASSETS_MAX: u64 = 768 << 20;
 /// already filled it, and each next square read most of its files again
 /// (the fifteenth sessions: 960 of them at the first crossing); at 1 GiB
 /// the headless replay of those loads reads about 140 files a load from
-/// the archives, the process's peak 2.5 GB against 2.4.
-pub const KEPT_FILES_MAX: u64 = 1024 << 20;
+/// the archives, the process's peak 2.5 GB against 2.4. 640 MiB since the
+/// thirty-eighth round, with the age ([`KEPT_LOADS`]): over the 36th A in
+/// the window the aged files sat at 450 to 750 MiB after the first squares
+/// and the loads read at most about a hundred files again.
+pub const KEPT_FILES_MAX: u64 = 640 << 20;
 
 /// [`KEPT_FILES_MAX`], or `FO4_VIEW_KEPT_FILES_MIB` mebibytes when set
 /// (measurement only).
@@ -683,8 +686,9 @@ pub fn kept_files_max() -> u64 {
 /// The most the kept assets keep of the models they parsed for the next
 /// read of the same model (`fo4_scene::Assets::keep_models`; viewer
 /// policy): each model's file bytes and its parse's credits. Not counted
-/// in [`KEPT_ASSETS_MAX`]'s measure.
-pub const KEPT_MODELS_MAX: u64 = 256 << 20;
+/// in [`KEPT_ASSETS_MAX`]'s measure. 192 MiB since the thirty-eighth
+/// round (256 before), with the age ([`KEPT_LOADS`]).
+pub const KEPT_MODELS_MAX: u64 = 192 << 20;
 
 /// [`KEPT_MODELS_MAX`], or `FO4_VIEW_MODEL_MEMO_MIB` mebibytes when set
 /// (`0`: no model kept; measurement only).
