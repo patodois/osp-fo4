@@ -36,10 +36,14 @@ pub enum Slot {
     Status,
     /// The top left corner: the objective the run shows.
     Objective,
+    /// The whole window, opaque: a later start's seek drawn as nothing but
+    /// its status line (`crate::play::FromStage::Preparing`).
+    Curtain,
 }
 
 impl Slot {
-    pub const ALL: [Slot; 5] = [
+    pub const ALL: [Slot; 6] = [
+        Slot::Curtain,
         Slot::Crosshair,
         Slot::Prompt,
         Slot::Subtitle,
@@ -249,6 +253,11 @@ pub struct Shown {
     /// the walker faces near ([`standin_near`]), in the prompt's place when
     /// nothing usable is in reach.
     pub standin: Option<String>,
+    /// `--play-from`: the later start's words (`crate::play::from_words`)
+    /// on the status line before anything else, and whether the seek is
+    /// drawn as the curtain alone (every other slot hidden).
+    pub from: Option<String>,
+    pub curtain: bool,
 }
 
 /// How near (units on the ground) and how far off the heading (degrees
@@ -530,7 +539,16 @@ impl Shown {
     /// [`SUBTITLE_LINES`] lines, and the status line, wrapped to
     /// [`STATUS_LINES`].
     pub fn lines(&self, slot: Slot, columns: usize) -> Option<Vec<String>> {
+        // A later start's seek: the curtain and its status line alone.
+        match slot {
+            Slot::Curtain => return self.curtain.then(|| vec![String::new()]),
+            Slot::Status => {}
+            _ if self.curtain => return None,
+            _ => {}
+        }
         let t = match slot {
+            Slot::Curtain => return None,
+            Slot::Status if self.from.is_some() => self.from.clone()?,
             Slot::Crosshair => return Some(vec![String::new()]),
             Slot::Prompt => match (&self.confirm, &self.prompt) {
                 (Some(c), _) => format!("E  {c}"),
@@ -590,7 +608,7 @@ pub fn place_sized(slot: Slot, size: [f32; 2], k: f32, raster: [u32; 2]) -> [f32
     let line = (HEIGHT + 2 * MARGIN) as f32 * k;
     let [rw, rh] = [raster[0] as f32 * k, raster[1] as f32 * k];
     match slot {
-        Slot::Crosshair => [0.0, 0.0],
+        Slot::Crosshair | Slot::Curtain => [0.0, 0.0],
         Slot::Prompt => [0.0, -(2.0 * line)],
         Slot::Subtitle => [0.0, -size[1] / 2.0 + 1.5 * line + rh / 2.0],
         // A row below the objective's (whose box takes the row from one
@@ -615,6 +633,53 @@ pub fn columns(width: f32, k: f32) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The 39th later starts showed other scenes during the seek: the
+    /// curtain hides every slot but the status line, which says the seek's
+    /// progress; at the hand-over the status line says to press a key.
+    #[test]
+    fn a_later_start_draws_only_its_preparing_line_until_the_hand_over() {
+        let seek = Shown {
+            curtain: true,
+            from: Some("preparing: 812 of 3206 s".into()),
+            objective: Some("an objective".into()),
+            prompt: Some("use something".into()),
+            objective_aim: Some("objective: 300 units ahead".into()),
+            ..Shown::default()
+        };
+        assert_eq!(seek.lines(Slot::Curtain, 80), Some(vec![String::new()]));
+        assert_eq!(
+            seek.text(Slot::Status, 80).as_deref(),
+            Some("preparing: 812 of 3206 s")
+        );
+        for slot in [
+            Slot::Crosshair,
+            Slot::Prompt,
+            Slot::Subtitle,
+            Slot::Objective,
+        ] {
+            assert_eq!(seek.lines(slot, 80), None, "{slot:?}");
+        }
+        let ready = Shown {
+            curtain: false,
+            from: Some("ready - press any key".into()),
+            ..seek.clone()
+        };
+        assert_eq!(ready.lines(Slot::Curtain, 80), None);
+        assert_eq!(
+            ready.text(Slot::Status, 80).as_deref(),
+            Some("ready - press any key")
+        );
+        assert!(ready.lines(Slot::Objective, 80).is_some());
+        let play = Shown {
+            from: None,
+            ..ready
+        };
+        assert_eq!(
+            play.text(Slot::Status, 80).as_deref(),
+            Some("objective: 300 units ahead")
+        );
+    }
 
     #[test]
     fn every_printable_code_has_a_glyph_and_text_is_drawn_in_it() {

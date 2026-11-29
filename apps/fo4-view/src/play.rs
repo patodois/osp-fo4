@@ -171,6 +171,47 @@ mod enabled {
         opened: bool,
         ready_since: Option<std::time::Instant>,
         done: bool,
+        /// The window stood ready at the second (the hand-over), and the
+        /// person has given a key since (the clock is held till then).
+        there: bool,
+        keyed: bool,
+    }
+
+    /// Where a later start stands (`--play-from`, viewer policy since the
+    /// forty-first round): the run going to its second, the window drawing
+    /// only `preparing: S of T s`; or there, the clock held until the
+    /// person's first key, `ready - press any key` on the status line.
+    #[derive(Debug, Clone, Copy, PartialEq)]
+    pub enum FromStage {
+        Preparing { now: f64, at: f64 },
+        Ready,
+    }
+
+    /// The status line's words for a later start's stage.
+    pub fn from_words(stage: FromStage) -> String {
+        match stage {
+            FromStage::Preparing { now, at } => {
+                format!("preparing: {:.0} of {:.0} s", now.min(at).floor(), at)
+            }
+            FromStage::Ready => "ready - press any key".to_string(),
+        }
+    }
+
+    /// Whether a later start's clock runs at the hand-over: the window has
+    /// stood ready there [`FROM_SETTLE_SECONDS`] (`ready_for` wall
+    /// seconds) and the person has given a key (`keyed`); the 39th F's run
+    /// went on 237 s before the person looked.
+    pub fn from_released(ready_for: f64, keyed: bool) -> bool {
+        ready_for >= FROM_SETTLE_SECONDS && keyed
+    }
+
+    /// Whether a frame's commands hold a key of the person's (not only a
+    /// look): what ends a later start's hold at the hand-over.
+    pub fn has_key(commands: &[fo4_play::input::Command]) -> bool {
+        use fo4_play::input::Command;
+        commands
+            .iter()
+            .any(|c| !matches!(c, Command::Face(_) | Command::Pitch(_)))
     }
 
     /// Wall seconds the window holds the play clock at `--play-from`'s
@@ -716,6 +757,8 @@ mod enabled {
                         opened: false,
                         ready_since: None,
                         done: false,
+                        there: false,
+                        keyed: false,
                     }),
                     cast,
                     keys,
@@ -878,8 +921,10 @@ mod enabled {
         /// `--play-from`: whether the window holds the play clock this
         /// frame. The first call opens the gate to the second (the run goes
         /// there as fast as it computes); the clock is held until the run
-        /// is there, the window is `ready` (its cell drawn) and
-        /// [`FROM_SETTLE_SECONDS`] have passed, then never again.
+        /// is there, the window is `ready` (its cell drawn),
+        /// [`FROM_SETTLE_SECONDS`] have passed and (since the forty-first
+        /// round) the person has given a key ([`PlayRun::play_from_key`]),
+        /// then never again.
         pub fn play_from_holds(&mut self, t: f64, ready: bool) -> bool {
             let Some(s) = self.scripted.as_mut() else {
                 return false;
@@ -905,8 +950,16 @@ mod enabled {
                 f.ready_since = None;
                 return true;
             }
+            if !f.there {
+                f.there = true;
+                println!(
+                    "play: --play-from {:.3}: the window stands ready there; the clock waits for the person's first key",
+                    f.at
+                );
+            }
             let since = *f.ready_since.get_or_insert_with(std::time::Instant::now);
-            if since.elapsed().as_secs_f64() < FROM_SETTLE_SECONDS {
+            // A recorded input (`--play-input`) has no person to wait for.
+            if !from_released(since.elapsed().as_secs_f64(), f.keyed || !s.keys) {
                 return true;
             }
             f.done = true;
@@ -915,6 +968,27 @@ mod enabled {
                 f.at
             );
             false
+        }
+
+        /// `--play-from`: the person gave a key (counted once the window
+        /// stands ready at the second; one given before is kept by the
+        /// gate and counts too).
+        pub fn play_from_key(&mut self) {
+            if let Some(f) = self.scripted.as_mut().and_then(|s| s.from.as_mut()) {
+                f.keyed = true;
+            }
+        }
+
+        /// `--play-from`'s stage while the window has not taken over
+        /// ([`FromStage`]); `now`: the run's second.
+        pub fn play_from_stage(&self, now: f64) -> Option<FromStage> {
+            let s = self.scripted.as_ref()?;
+            let f = s.from.as_ref()?;
+            match (f.done, f.there) {
+                (true, _) => None,
+                (false, false) => Some(FromStage::Preparing { now, at: f.at }),
+                (false, true) => s.keys.then_some(FromStage::Ready),
+            }
         }
 
         /// `--play-from`'s second while the window has not taken over: no
@@ -1587,6 +1661,76 @@ mod enabled {
         /// `--play-objective-aim`: what the objective aid has read so far
         /// ([`Paced::publish_objective_aim`]).
         aim: Option<ObjectiveAim>,
+        /// `--play-from` with `--play-keys-after`: the seek's second and
+        /// where its time went on the run's thread ([`SeekCost`]).
+        seek: Option<SeekCost>,
+    }
+
+    /// Where a later start's seek spends the run thread's time
+    /// (measurement only, said once at the second): slices, the walker's
+    /// part, the window's status phases and the rest (the run's scripts and
+    /// the link), against the wall seconds since the first slice.
+    pub struct SeekCost {
+        pub until: f64,
+        started: Option<std::time::Instant>,
+        slices: u64,
+        walker: f64,
+        phases: BTreeMap<&'static str, f64>,
+        said: bool,
+    }
+
+    impl SeekCost {
+        pub fn new(until: f64) -> Self {
+            SeekCost {
+                until,
+                started: None,
+                slices: 0,
+                walker: 0.0,
+                phases: BTreeMap::new(),
+                said: false,
+            }
+        }
+
+        /// One slice's costs at the run's second `now`; at the second the
+        /// line is printed once.
+        pub fn add(&mut self, now: f64, phases: &[(&'static str, f64)], walker: f64) {
+            let started = *self.started.get_or_insert_with(std::time::Instant::now);
+            if self.said {
+                return;
+            }
+            if now >= self.until {
+                self.said = true;
+                println!(
+                    "play: --play-from {:.3}: {}",
+                    self.until,
+                    self.line(started.elapsed().as_secs_f64())
+                );
+                return;
+            }
+            self.slices += 1;
+            self.walker += walker;
+            for (k, v) in phases {
+                *self.phases.entry(k).or_default() += v;
+            }
+        }
+
+        /// The seek's line for `wall` seconds.
+        pub fn line(&self, wall: f64) -> String {
+            let status: f64 = self.phases.values().sum();
+            let parts: Vec<String> = self
+                .phases
+                .iter()
+                .filter(|x| *x.1 >= 0.05)
+                .map(|(k, v)| format!("{k} {v:.1}"))
+                .collect();
+            format!(
+                "the seek took {wall:.1} wall s on the run's thread: {} slices, the walker {:.1} s, the window's status {status:.1} s ({}), the run's scripts, scenes and link {:.1} s",
+                self.slices,
+                self.walker,
+                if parts.is_empty() { "-".to_string() } else { parts.join(", ") },
+                (wall - self.walker - status).max(0.0)
+            )
+        }
     }
 
     /// What the objective aid reads once and keeps (`--play-objective-aim`):
@@ -1612,6 +1756,12 @@ mod enabled {
         /// point (`Walker::check_way`), left out of the next searches, and
         /// what the check of the way shown found.
         avoid: Vec<[f64; 3]>,
+        /// The places refused in this session, per space, left out of every
+        /// later search there (`fo4_play::route::Refused`, since the
+        /// forty-first round), and the held place last said, said again
+        /// until passed (`fo4_play::route::HoldSaid`).
+        refused: fo4_play::route::Refused,
+        hold_said: Option<fo4_play::route::HoldSaid>,
         /// The waits' subjects' display names, read once each.
         names: BTreeMap<FormKey, Option<String>>,
         /// Searches again since the last request from a new place.
@@ -1995,8 +2145,10 @@ mod enabled {
                     Some(Room::Right) => {
                         format!("held {left:.0} units ahead, pass it on the right")
                     }
-                    Some(Room::Neither) => format!("held {left:.0} units ahead, turn back"),
-                    None => format!("held {left:.0} units ahead"),
+                    // No side found: the hold said alone, never `turn
+                    // back` while the way ahead is checked up to it
+                    // (since the forty-first round).
+                    Some(Room::Neither) | None => format!("held {left:.0} units ahead"),
                 }
             }
             (None, true) => "checked".to_string(),
@@ -2005,6 +2157,62 @@ mod enabled {
         match line.strip_suffix(')') {
             Some(head) if head.contains("(way ") => format!("{head}, {words})"),
             _ => line,
+        }
+    }
+
+    /// A request's places to leave out: the session's refused places of
+    /// `space` (`fo4_play::route::Refused`) and the request's own.
+    pub fn with_session(
+        refused: &fo4_play::route::Refused,
+        space: &FormKey,
+        own: &[[f64; 3]],
+    ) -> Vec<[f64; 3]> {
+        let mut v = refused.of(space);
+        v.extend_from_slice(own);
+        v
+    }
+
+    /// The check to say with the shown way (viewer policy since the
+    /// forty-first round): a hold the shown way's check found near enough
+    /// to be said is kept as the place said (`fo4_play::route::HoldSaid`);
+    /// while no such hold is found, the place said last is said again,
+    /// counted along the shown way, until the feet pass it or the way runs
+    /// elsewhere ([`fo4_play::route::HoldSaid::left`]). `None`: the shown
+    /// way's own check.
+    pub fn hold_kept(
+        said: &mut Option<fo4_play::route::HoldSaid>,
+        space: &FormKey,
+        feet: [f64; 3],
+        answer: Option<&(fo4_play::route::Ask, Result<fo4_play::route::Way, String>)>,
+        check: Option<&fo4_play::walker::WayCheck>,
+    ) -> Option<fo4_play::walker::WayCheck> {
+        let Some((_, Ok(w))) = answer else {
+            *said = None;
+            return None;
+        };
+        if let Some((at, _, _)) = check.and_then(|c| c.refused.clone()) {
+            if fo4_play::route::along(&w.points, feet, at) <= HOLD_SAID_WITHIN {
+                *said = Some(fo4_play::route::HoldSaid {
+                    space: space.clone(),
+                    at,
+                    side: check.and_then(|c| c.room),
+                });
+            }
+            return None;
+        }
+        let h = said.as_ref()?;
+        match h.left(space, &w.points, feet) {
+            Some(left) if left <= HOLD_SAID_WITHIN => Some(fo4_play::walker::WayCheck {
+                checked: left,
+                whole: false,
+                refused: Some((h.at, None, None)),
+                wall: None,
+                room: h.side.or(Some(fo4_play::walker::Room::Neither)),
+            }),
+            _ => {
+                *said = None;
+                None
+            }
         }
     }
 
@@ -3561,6 +3769,8 @@ mod enabled {
                         way,
                         route_said,
                         avoid,
+                        refused,
+                        hold_said,
                         names,
                         retries,
                         tried,
@@ -3965,8 +4175,8 @@ mod enabled {
                                         _ => None,
                                     };
                                     let check = walk.as_ref().map(|k| k.0.out.clone());
-                                    let refused = check.as_ref().and_then(|c| c.refused.clone());
-                                    if let (Ok(w), Some(c), Some(_)) = (&got, &check, &refused) {
+                                    let refusal = check.as_ref().and_then(|c| c.refused.clone());
+                                    if let (Ok(w), Some(c), Some(_)) = (&got, &check, &refusal) {
                                         tried.push((w.clone(), c.clone()));
                                     }
                                     // A hold at the walker's own feet is
@@ -3975,9 +4185,9 @@ mod enabled {
                                     let round = search_round(
                                         *retries,
                                         check.as_ref().map(|c| c.checked),
-                                        refused.as_ref().and_then(|r| r.1),
+                                        refusal.as_ref().and_then(|r| r.1),
                                     );
-                                    match refused {
+                                    match refusal {
                                         Some((at, why, by)) if round => {
                                             println!(
                                                 "play: objective route at {:.3} s of the run: the walking world refuses the way {:.0} units on at {:.0},{:.0} ({why:?}{}); searched again without it",
@@ -3993,9 +4203,12 @@ mod enabled {
                                             if avoid.len() > ROUTE_AVOID_KEPT {
                                                 avoid.remove(0);
                                             }
+                                            if fo4_play::route::refused_kept(store, by.as_ref()) {
+                                                refused.remember(&ask.space, at);
+                                            }
                                             *retries += 1;
                                             let q = fo4_play::route::Ask {
-                                                avoid: avoid.clone(),
+                                                avoid: with_session(refused, &ask.space, avoid),
                                                 ..ask
                                             };
                                             r.ask(q.clone());
@@ -4005,7 +4218,7 @@ mod enabled {
                                             // Out of searches with every way
                                             // refused: the one that gets
                                             // nearest the goal before its hold.
-                                            let (got, check, walk) = match (got, refused) {
+                                            let (got, check, walk) = match (got, refusal) {
                                                 (Ok(_), Some(_)) => {
                                                     match fo4_play::walker::best_refused(tried) {
                                                         Some((w, c)) => (Ok(w), Some(c), None),
@@ -4040,17 +4253,38 @@ mod enabled {
                                             };
                                             // A person half way along a leg is
                                             // not sent back while it walks.
-                                            let keep = match (way.as_ref(), &got) {
+                                            let shown_fine = way_check
+                                                .as_ref()
+                                                .is_none_or(|c| c.refused.is_none());
+                                            let held_now = self.walker.held().is_some();
+                                            let (keep, stays) = match (way.as_ref(), &got) {
                                                 (Some((q, Ok(old))), Ok(new))
                                                     if q.space == ask.space
                                                         && ground(q.to, ask.to)
                                                             <= ROUTE_SAME_GOAL =>
                                                 {
-                                                    self.walker.keeps_leg(&old.points, &new.points)
+                                                    let stays = shown_fine
+                                                        && !held_now
+                                                        && fo4_play::route::keeps_shown(
+                                                            &old.points,
+                                                            &new.points,
+                                                            feet,
+                                                        );
+                                                    (
+                                                        stays
+                                                            || self.walker.keeps_leg(
+                                                                &old.points,
+                                                                &new.points,
+                                                            ),
+                                                        stays,
+                                                    )
                                                 }
-                                                _ => false,
+                                                _ => (false, false),
                                             };
-                                            if keep {
+                                            if stays {
+                                                // Quiet: most answers asked
+                                                // again as the walker walks on.
+                                            } else if keep {
                                                 println!(
                                                     "play: objective route at {:.3} s of the run: the shown leg kept (the newer way turns back while it walks)",
                                                     run.now()
@@ -4102,9 +4336,12 @@ mod enabled {
                                             if avoid.len() > ROUTE_AVOID_KEPT {
                                                 avoid.remove(0);
                                             }
+                                            if fo4_play::route::refused_kept(store, by.as_ref()) {
+                                                refused.remember(&ask.space, at);
+                                            }
                                             *retries += 1;
                                             let q = fo4_play::route::Ask {
-                                                avoid: avoid.clone(),
+                                                avoid: with_session(refused, &ask.space, avoid),
                                                 ..ask
                                             };
                                             r.ask(q.clone());
@@ -4147,7 +4384,7 @@ mod enabled {
                                         space: space.clone(),
                                         from: feet,
                                         to,
-                                        avoid: avoid.clone(),
+                                        avoid: with_session(refused, &space, avoid),
                                         wet: if *dry {
                                             fo4_play::route::WATER_WEIGHT
                                         } else {
@@ -4176,8 +4413,15 @@ mod enabled {
                                 }
                             }
                             let check = answer.and(way_check.as_ref());
+                            let kept = hold_kept(hold_said, &space, feet, answer, check);
                             aim.map(|x| {
-                                route_line_checked(feet, heading, &x, answer.map(|w| &w.1), check)
+                                route_line_checked(
+                                    feet,
+                                    heading,
+                                    &x,
+                                    answer.map(|w| &w.1),
+                                    kept.as_ref().or(check),
+                                )
                             })
                         }
                         _ => aim.map(|x| aim_line(feet, heading, &x)),
@@ -4279,15 +4523,27 @@ mod enabled {
                 phases.push((name, lap.elapsed().as_secs_f64()));
                 lap = std::time::Instant::now();
             };
-            self.publish_timeline(run);
+            // `--play-from`: while the run goes to the second, the window
+            // draws only its preparing line; what only the window reads
+            // (the cast's timeline, the aim, the objective aid) waits for
+            // the second (since the forty-first round; the run's own
+            // outputs are the same).
+            let seeking = self.seek.as_ref().is_some_and(|k| run.now() < k.until);
+            if !seeking {
+                self.publish_timeline(run);
+            }
             mark(&mut phases, "timeline");
-            self.publish_aim(run);
+            if !seeking {
+                self.publish_aim(run);
+            }
             mark(&mut phases, "aim");
             self.publish_confirm(run);
             mark(&mut phases, "confirm");
             self.publish_cue(run);
             mark(&mut phases, "cue");
-            self.publish_objective_aim(run);
+            if !seeking {
+                self.publish_objective_aim(run);
+            }
             mark(&mut phases, "objective aid");
             let own: f64 = phases.iter().map(|p| p.1).sum();
             if own > fo4_play::walker::SLOW_SLICE {
@@ -4297,7 +4553,11 @@ mod enabled {
                     fo4_play::walker::phases_line(&phases)
                 );
             }
+            let walked = std::time::Instant::now();
             let mut n = self.walker.next(run);
+            if let Some(k) = self.seek.as_mut() {
+                k.add(run.now(), &phases, walked.elapsed().as_secs_f64());
+            }
             // What kind of thing holds the walker (`--play-held-cue`).
             if self.walker.held().is_some() {
                 let b = fo4_core::Budget::new(1 << 20);
@@ -4577,6 +4837,12 @@ mod enabled {
             use_why: String::new(),
             stall_said: -1.0,
             clock: 0.0,
+            seek: match input {
+                crate::cli::Input::Keys(crate::cli::Keys { after: Some(a), .. }) => {
+                    Some(SeekCost::new(a.1))
+                }
+                _ => None,
+            },
             aim: switches.objective_aim.then(|| ObjectiveAim {
                 route: switches.objective_route,
                 dry: switches.objective_route_dry,
@@ -5203,6 +5469,38 @@ mod enabled {
             assert_eq!(after_look(&events[1..2]), None);
         }
 
+        /// The 39th later starts: the seek drawn as `preparing: S of T s`,
+        /// the clock held at the hand-over until a key, a look alone not
+        /// one (forty-first round).
+        #[test]
+        fn a_later_start_waits_for_the_first_key_and_says_so() {
+            use fo4_play::input::{Command, Key};
+            assert!(!from_released(FROM_SETTLE_SECONDS + 600.0, false));
+            assert!(!from_released(1.0, true));
+            assert!(from_released(FROM_SETTLE_SECONDS, true));
+            assert!(!has_key(&[Command::Face(90.0), Command::Pitch(-5.0)]));
+            assert!(has_key(&[
+                Command::Face(90.0),
+                Command::Key(Key::Forward, true)
+            ]));
+            assert!(has_key(&[Command::Activate]));
+            assert_eq!(
+                from_words(FromStage::Preparing {
+                    now: 812.7,
+                    at: 3206.0
+                }),
+                "preparing: 812 of 3206 s"
+            );
+            assert_eq!(
+                from_words(FromStage::Preparing {
+                    now: 3206.4,
+                    at: 3206.0
+                }),
+                "preparing: 3206 of 3206 s"
+            );
+            assert_eq!(from_words(FromStage::Ready), "ready - press any key");
+        }
+
         #[test]
         fn play_from_opens_the_gate_to_its_second_and_never_lowers_it() {
             let gate = Gate::default();
@@ -5677,6 +5975,130 @@ mod enabled {
             ));
         }
 
+        /// The 39th F's `held 186 units ahead`, gone after 85 units toward
+        /// it: a hold said is said again on a newer way whose check passes
+        /// it, counting down, until the feet pass it (forty-first round).
+        #[test]
+        fn a_hold_said_stays_until_passed_and_counts_down() {
+            use fo4_play::route::{Ask, Way};
+            use fo4_play::walker::{Room, WayCheck};
+            let space = FormKey {
+                plugin: "a.esm".into(),
+                object_id: 0x3c,
+            };
+            let way = |points: Vec<[f64; 3]>| {
+                (
+                    Ask {
+                        space: space.clone(),
+                        from: points[0],
+                        to: points[points.len() - 1],
+                        avoid: Vec::new(),
+                        wet: 1.0,
+                    },
+                    Ok(Way {
+                        length: 0.0,
+                        points,
+                        cells: 1,
+                        meshes: 1,
+                        triangles: 1,
+                        expanded: 1,
+                        snapped: [0.0; 2],
+                    }),
+                )
+            };
+            let first = way(vec![[0.0, 0.0, 0.0], [1000.0, 0.0, 0.0]]);
+            let held = WayCheck {
+                checked: 186.0,
+                whole: false,
+                refused: Some(([186.0, 0.0, 0.0], None, None)),
+                wall: None,
+                room: Some(Room::Right),
+            };
+            let mut said = None;
+            // The shown way's own check holds: said as it is, and kept.
+            assert!(hold_kept(&mut said, &space, [0.0; 3], Some(&first), Some(&held)).is_none());
+            assert!(said.is_some());
+            // 85 units on, a newer way from there whose check passes the
+            // place 40 units beside it: the hold still said, 94 left along it.
+            let newer = way(vec![
+                [85.0, 0.0, 0.0],
+                [186.0, -40.0, 0.0],
+                [1000.0, 0.0, 0.0],
+            ]);
+            let passes = WayCheck {
+                checked: 900.0,
+                whole: true,
+                refused: None,
+                wall: None,
+                room: None,
+            };
+            let k = hold_kept(
+                &mut said,
+                &space,
+                [85.0, 0.0, 0.0],
+                Some(&newer),
+                Some(&passes),
+            )
+            .expect("the hold still said");
+            assert_eq!(k.room, Some(Room::Right));
+            let left = |k: &WayCheck| {
+                fo4_play::route::along(
+                    match &newer.1 {
+                        Ok(w) => &w.points,
+                        Err(_) => unreachable!(),
+                    },
+                    [85.0, 0.0, 0.0],
+                    k.refused.as_ref().unwrap().0,
+                )
+            };
+            assert!((left(&k) - 94.0).abs() < 5.0, "{}", left(&k));
+            // Past it: gone.
+            assert!(hold_kept(
+                &mut said,
+                &space,
+                [300.0, 0.0, 0.0],
+                Some(&newer),
+                Some(&passes)
+            )
+            .is_none());
+            assert!(said.is_none());
+            // A way that runs elsewhere lets it go too.
+            let mut said = Some(fo4_play::route::HoldSaid {
+                space: space.clone(),
+                at: [186.0, 0.0, 0.0],
+                side: None,
+            });
+            let away = way(vec![[85.0, 0.0, 0.0], [85.0, 900.0, 0.0]]);
+            assert!(hold_kept(
+                &mut said,
+                &space,
+                [85.0, 0.0, 0.0],
+                Some(&away),
+                Some(&passes)
+            )
+            .is_none());
+            assert!(said.is_none());
+        }
+
+        /// The session's refused places go with every later request in
+        /// their space, before the request's own (forty-first round).
+        #[test]
+        fn a_request_leaves_out_the_sessions_refused_places() {
+            let key = |object_id: u32| FormKey {
+                plugin: "a.esm".into(),
+                object_id,
+            };
+            let (a, b) = (key(0x3c), key(0x3d));
+            let mut r = fo4_play::route::Refused::default();
+            assert!(r.remember(&a, [10.0, 0.0, 0.0]));
+            assert!(r.remember(&b, [99.0, 0.0, 0.0]));
+            assert_eq!(
+                with_session(&r, &a, &[[5.0, 5.0, 0.0]]),
+                vec![[10.0, 0.0, 0.0], [5.0, 5.0, 0.0]]
+            );
+            assert_eq!(with_session(&r, &b, &[]), vec![[99.0, 0.0, 0.0]]);
+        }
+
         /// The way's check against the walking world is said in its
         /// brackets: walked whole, as far as the walking world goes, or
         /// held where it was refused.
@@ -5737,7 +6159,11 @@ mod enabled {
             assert!(held(Some(Room::Right))
                 .ends_with("(way 1800, held 300 units ahead, pass it on the right)"));
             assert!(held(Some(Room::Left)).ends_with("held 300 units ahead, pass it on the left)"));
-            assert!(held(Some(Room::Neither)).ends_with("held 300 units ahead, turn back)"));
+            // No side found: never `turn back` while the way is checked
+            // up to the hold (the 39th B's open gate, since the
+            // forty-first round).
+            assert!(held(Some(Room::Neither)).ends_with("(way 1800, held 300 units ahead)"));
+            assert!(!held(Some(Room::Neither)).contains("turn back"));
             // The 37th's `held 4318 units ahead`: too far to say; and the
             // held place counts down as the walker walks toward it (B's
             // `held 57` stayed 57).

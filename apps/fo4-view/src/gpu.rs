@@ -2425,6 +2425,11 @@ fn hud_update(
         standin: seen
             .feet
             .and_then(|f| crate::hud::standin_near(f, seen.heading, &drawn.standins)),
+        from: p.play_from_stage(seen.t).map(crate::play::from_words),
+        curtain: matches!(
+            p.play_from_stage(seen.t),
+            Some(crate::play::FromStage::Preparing { .. })
+        ),
     };
     // The log names what holds the status line each time it changes
     // (measurement only: what a person saw as "loading").
@@ -2492,6 +2497,12 @@ fn hud_update(
         let raster = match (&lines, q.slot) {
             (None, _) => None,
             (Some(_), crate::hud::Slot::Crosshair) => Some(crate::hud::crosshair(5)),
+            // One opaque texel stretched over the window, behind the
+            // other slots.
+            (Some(_), crate::hud::Slot::Curtain) => Some(crate::hud::Raster {
+                size: [1, 1],
+                rgba: vec![12, 12, 14, 255],
+            }),
             (Some(l), crate::hud::Slot::Objective) => crate::hud::lines(l, true),
             (Some(l), _) => crate::hud::lines(l, false),
         };
@@ -2506,11 +2517,12 @@ fn hud_update(
         if let Some(mut m) = materials.get_mut(&q.material) {
             m.base_color_texture = Some(q.image.clone());
         }
-        let _ = meshes.insert(
-            &q.mesh,
-            hud_mesh([r.size[0] as f32 * k, r.size[1] as f32 * k]),
-        );
-        t.translation = Vec3::new(at[0], at[1], -10.0);
+        let (quad, z) = match q.slot {
+            crate::hud::Slot::Curtain => ([size[0] + 4.0, size[1] + 4.0], -20.0),
+            _ => ([r.size[0] as f32 * k, r.size[1] as f32 * k], -10.0),
+        };
+        let _ = meshes.insert(&q.mesh, hud_mesh(quad));
+        t.translation = Vec3::new(at[0], at[1], z);
         *v = Visibility::Visible;
     }
 }
@@ -4390,6 +4402,11 @@ fn play_scripted(
             } else {
                 Vec::new()
             };
+            // --play-from: the person's first key lets the clock run at
+            // the hand-over.
+            if crate::play::has_key(&commands) {
+                p.play_from_key();
+            }
             let (title, clock) = p.person_frame(given, time.elapsed_secs_f64(), commands);
             play_clock = clock;
             // The play clock the walker goes by (it stands while a busy
@@ -4403,7 +4420,11 @@ fn play_scripted(
     // The title's second is the play clock's (what the window draws), not
     // the run's last event's.
     let _ = changed;
-    *title = p.title_at(play_clock);
+    *title = match p.play_from_stage(seen.t) {
+        // --play-from: the seek's progress, not the second it goes to.
+        Some(stage @ crate::play::FromStage::Preparing { .. }) => crate::play::from_words(stage),
+        _ => p.title_at(play_clock),
+    };
     if play_clock != drawn.clock.0 || paused || seen.feet.is_none() {
         drawn.clock = (play_clock, None);
     } else if drawn.clock.1.is_none() {
@@ -4547,10 +4568,32 @@ fn play_scripted(
                 shots.written += 1;
             }
         } else if let Some(from) = p.play_from_pending().filter(|_| seen.done.is_none()) {
-            // --play-from: no frame before the window's pace takes over.
+            // --play-from: no frame before the window's pace takes over
+            // (but the hold shots, measurement only: the seek's curtain
+            // and the wait for a key).
             shots.next = p
                 .next_shot(from - 1e-6)
                 .unwrap_or(((from / every).floor() + 1.0) * every);
+            if let Some(period) = hold_shot_every().filter(|_| seen.feet.is_some()) {
+                if shots
+                    .hold_last
+                    .is_none_or(|l| l.elapsed().as_secs_f64() >= period)
+                {
+                    let slot = shots.captured.clone();
+                    commands.spawn(Screenshot::primary_window()).observe(
+                        move |shot: On<ScreenshotCaptured>| {
+                            if let Ok(mut slot) = slot.lock() {
+                                *slot = Some(shot.event().image.clone());
+                            }
+                        },
+                    );
+                    shots.hold_n += 1;
+                    shots.hold_name =
+                        Some(format!("t{:07.1}-h{:03}-from.jpg", seen.t, shots.hold_n));
+                    shots.hold_last = Some(std::time::Instant::now());
+                    shots.asked = Some((seen.t, seen.clone()));
+                }
+            }
         } else if ready
             && seen.feet.is_some()
             && (seen.t >= shots.next || seen.done.is_some() && !shots.last)
