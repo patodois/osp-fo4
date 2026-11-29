@@ -61,35 +61,78 @@ impl MarkerStyle {
     };
 }
 
+/// A box of the person shape: the trunk and shoulders, an arm or a leg,
+/// or the head; each drawn in its own shade ([`figure_texture`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FigurePart {
+    Body,
+    Limb,
+    Head,
+}
+
 /// The boxes of the person shape ([`MarkerStyle::figure`]) for a figure
-/// `h` units tall, each (min, max, whether it is the head): x across the
-/// shoulders, y front to back, z up from the feet. Presentation only: a
-/// generic upright person, nothing measured from any model.
-pub fn figure_boxes(h: f64) -> Vec<([f64; 3], [f64; 3], bool)> {
+/// `h` units tall, each (min, max, part): x across the shoulders, y front
+/// to back, z up from the feet. Presentation only: a generic upright
+/// person in mid stride, nothing measured from any model. Since the
+/// forty-second round the shins stand apart front to back and the arms
+/// swing one forward and one back, in a darker shade than the trunk, so a
+/// side view reads as a person too (the 40th session saw a slab in
+/// profile: legs one behind the other, arms inside the trunk's outline,
+/// one colour).
+pub fn figure_boxes(h: f64) -> Vec<([f64; 3], [f64; 3], FigurePart)> {
+    use FigurePart::{Body, Head, Limb};
     let z = |f: f64| f * h;
     vec![
-        // Legs, apart at the feet.
-        ([-9.0, -4.0, z(0.0)], [-2.0, 4.0, z(0.47)], false),
-        ([2.0, -4.0, z(0.0)], [9.0, 4.0, z(0.47)], false),
+        // Thighs, apart at the hips.
+        ([-9.0, -4.0, z(0.25)], [-2.0, 3.0, z(0.47)], Limb),
+        ([2.0, -3.0, z(0.25)], [9.0, 4.0, z(0.47)], Limb),
+        // Shins in mid stride: one forward, one back, a gap between.
+        ([-9.0, 2.0, z(0.0)], [-2.0, 9.0, z(0.27)], Limb),
+        ([2.0, -9.0, z(0.0)], [9.0, -2.0, z(0.27)], Limb),
         // Trunk and the shoulders' bar.
-        ([-10.0, -5.0, z(0.46)], [10.0, 5.0, z(0.78)], false),
-        ([-15.0, -5.5, z(0.74)], [15.0, 5.5, z(0.82)], false),
-        // Arms hanging beside the trunk.
-        ([-15.0, -3.5, z(0.44)], [-11.0, 3.5, z(0.80)], false),
-        ([11.0, -3.5, z(0.44)], [15.0, 3.5, z(0.80)], false),
+        ([-10.0, -5.0, z(0.46)], [10.0, 5.0, z(0.78)], Body),
+        ([-16.0, -5.5, z(0.74)], [16.0, 5.5, z(0.82)], Body),
+        // Arms clear of the trunk, one swung forward, one back.
+        ([-16.0, 1.0, z(0.44)], [-12.0, 10.0, z(0.76)], Limb),
+        ([12.0, -10.0, z(0.44)], [16.0, -1.0, z(0.76)], Limb),
         // Neck and head.
-        ([-3.0, -3.0, z(0.81)], [3.0, 3.0, z(0.86)], false),
-        ([-6.5, -7.0, z(0.86)], [6.5, 7.0, z(1.0)], true),
+        ([-3.0, -3.0, z(0.81)], [3.0, 3.0, z(0.86)], Body),
+        ([-6.5, -7.0, z(0.86)], [6.5, 7.0, z(1.0)], Head),
     ]
 }
 
-/// The person shape's mesh ([`figure_boxes`]): each box's six faces, the
-/// body on texel 0, the head on texel 1 of a 2 x 1 texture.
+/// The texel (of a 3 x 1 texture) a part of the person shape is drawn on.
+fn figure_u(part: FigurePart) -> f64 {
+    match part {
+        FigurePart::Body => 1.0 / 6.0,
+        FigurePart::Limb => 0.5,
+        FigurePart::Head => 5.0 / 6.0,
+    }
+}
+
+/// How much darker than the trunk the arms and legs are drawn.
+pub const FIGURE_LIMB_SHADE: f32 = 0.62;
+
+/// The person shape's 3 x 1 texture: the trunk in the box's colour, the
+/// limbs darker by [`FIGURE_LIMB_SHADE`], the head in the roof's colour.
+fn figure_texture(style: &MarkerStyle) -> Vec<f32> {
+    let b = style.box_rgba;
+    let limb = [
+        b[0] * FIGURE_LIMB_SHADE,
+        b[1] * FIGURE_LIMB_SHADE,
+        b[2] * FIGURE_LIMB_SHADE,
+        b[3],
+    ];
+    [b, limb, style.roof_rgba].concat()
+}
+
+/// The person shape's mesh ([`figure_boxes`]): each box's six faces on
+/// its part's texel ([`figure_u`]).
 fn figure_mesh(style: &MarkerStyle) -> Mesh {
     let mut vertices = Vec::new();
     let mut triangles: Vec<[u16; 3]> = Vec::new();
-    for (lo, hi, head) in figure_boxes(style.height + style.roof) {
-        let u = if head { 0.75 } else { 0.25 };
+    for (lo, hi, part) in figure_boxes(style.height + style.roof) {
+        let u = figure_u(part);
         let base = vertices.len() as u16;
         for k in 0..8u16 {
             let pick = |bit: u16, axis: usize| if k & bit != 0 { hi[axis] } else { lo[axis] };
@@ -234,9 +277,13 @@ pub fn append_markers_placed(
         &mut list.textures,
         Texture {
             mips: Vec::new(),
-            width: 2,
+            width: if style.figure { 3 } else { 2 },
             height: 1,
-            rgba: [style.box_rgba, style.roof_rgba].concat(),
+            rgba: if style.figure {
+                figure_texture(style)
+            } else {
+                [style.box_rgba, style.roof_rgba].concat()
+            },
             mip: 0,
             srgb: false,
         },
@@ -743,6 +790,61 @@ mod tests {
             .iter()
             .flat_map(|o| &o.causes)
             .any(|e| e.code == "ActorPoseMissing"));
+    }
+
+    /// The 40th session saw the person shape as a slab in profile (137.6
+    /// s): seen from the side (along x) the shins stand apart front to
+    /// back with a gap between, each arm reaches past the trunk's front or
+    /// back, and arms and legs are drawn darker than the trunk.
+    #[test]
+    fn a_quiet_marker_reads_as_a_person_from_the_side() {
+        let h = MarkerStyle::QUIET.height + MarkerStyle::QUIET.roof;
+        let boxes = figure_boxes(h);
+        let trunk = boxes
+            .iter()
+            .find(|b| b.2 == FigurePart::Body)
+            .map(|b| (b.0[1], b.1[1]))
+            .unwrap();
+        // At the feet, seen from the side: two spans of y with a gap.
+        let mut feet: Vec<(f64, f64)> = boxes
+            .iter()
+            .filter(|b| b.0[2] < 1.0)
+            .map(|b| (b.0[1], b.1[1]))
+            .collect();
+        feet.sort_by(|a, b| a.0.total_cmp(&b.0));
+        assert_eq!(feet.len(), 2, "{feet:?}");
+        assert!(feet[1].0 - feet[0].1 >= 2.0, "{feet:?}");
+        // The arms (limbs above the hips) past the trunk's front and back.
+        let arms: Vec<_> = boxes
+            .iter()
+            .filter(|b| b.2 == FigurePart::Limb && b.0[2] > 0.4 * h)
+            .collect();
+        assert_eq!(arms.len(), 2);
+        assert!(arms.iter().any(|a| a.1[1] >= trunk.1 + 3.0));
+        assert!(arms.iter().any(|a| a.0[1] <= trunk.0 - 3.0));
+        // Seen from the front the arms stand clear of the trunk.
+        assert!(arms.iter().all(|a| a.0[0] >= 12.0 || a.1[0] <= -12.0));
+        // The limbs on their own, darker texel.
+        let t = figure_texture(&MarkerStyle::QUIET);
+        assert_eq!(t.len(), 12);
+        let (body, limb) = (&t[0..3], &t[4..7]);
+        assert!(limb.iter().zip(body).all(|(l, b)| l < b), "{t:?}");
+        let mut list = DrawList::default();
+        let b = Budget::new(1 << 20);
+        let at = [Placed {
+            pos: [0., 0., 0.],
+            lying: false,
+            scale: 1.0,
+            heading: 0.0,
+        }];
+        append_markers_placed(&mut list, &at, 0, &MarkerStyle::QUIET, &b).unwrap();
+        assert_eq!(list.textures[0].width, 3);
+        let us: std::collections::BTreeSet<u64> = list.meshes[0]
+            .vertices
+            .iter()
+            .map(|v| (v.uv[0] * 6.0).round() as u64)
+            .collect();
+        assert_eq!(us.into_iter().collect::<Vec<_>>(), vec![1, 3, 5]);
     }
 
     /// The 39th session took the slim grey post for a bollard: the quiet
