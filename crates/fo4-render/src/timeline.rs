@@ -30,6 +30,10 @@ pub struct MarkerStyle {
     pub roof: f64,
     pub box_rgba: [f32; 4],
     pub roof_rgba: [f32; 4],
+    /// Drawn as a plain person shape of boxes ([`figure_mesh`]: legs,
+    /// trunk, arms, shoulders, neck and head, `height + roof` tall, the
+    /// head in the roof's colour) instead of the box and roof.
+    pub figure: bool,
 }
 
 impl MarkerStyle {
@@ -40,23 +44,87 @@ impl MarkerStyle {
         roof: MARKER_ROOF,
         box_rgba: MARKER_BOX_RGBA,
         roof_rgba: MARKER_ROOF_RGBA,
+        figure: false,
     };
-    /// A slim slate-grey post with a pale cap, for a window a person plays
-    /// in (the 37th session took the magenta box, close by, for a missing
-    /// texture filling the view): a sixth as wide, no colour a missing
-    /// texture is drawn in.
+    /// A slate-grey person shape with a pale head, for a window a person
+    /// plays in (the 37th session took the magenta box, close by, for a
+    /// missing texture filling the view; the 39th took the slim grey post
+    /// that followed for a bollard): no colour a missing texture is drawn
+    /// in, our own boxes, no model of the game's.
     pub const QUIET: MarkerStyle = MarkerStyle {
         half_side: 6.0,
-        height: 110.0,
-        roof: 14.0,
+        height: 104.0,
+        roof: 20.0,
         box_rgba: [0.36, 0.40, 0.46, 1.0],
         roof_rgba: [0.78, 0.80, 0.70, 1.0],
+        figure: true,
     };
+}
+
+/// The boxes of the person shape ([`MarkerStyle::figure`]) for a figure
+/// `h` units tall, each (min, max, whether it is the head): x across the
+/// shoulders, y front to back, z up from the feet. Presentation only: a
+/// generic upright person, nothing measured from any model.
+pub fn figure_boxes(h: f64) -> Vec<([f64; 3], [f64; 3], bool)> {
+    let z = |f: f64| f * h;
+    vec![
+        // Legs, apart at the feet.
+        ([-9.0, -4.0, z(0.0)], [-2.0, 4.0, z(0.47)], false),
+        ([2.0, -4.0, z(0.0)], [9.0, 4.0, z(0.47)], false),
+        // Trunk and the shoulders' bar.
+        ([-10.0, -5.0, z(0.46)], [10.0, 5.0, z(0.78)], false),
+        ([-15.0, -5.5, z(0.74)], [15.0, 5.5, z(0.82)], false),
+        // Arms hanging beside the trunk.
+        ([-15.0, -3.5, z(0.44)], [-11.0, 3.5, z(0.80)], false),
+        ([11.0, -3.5, z(0.44)], [15.0, 3.5, z(0.80)], false),
+        // Neck and head.
+        ([-3.0, -3.0, z(0.81)], [3.0, 3.0, z(0.86)], false),
+        ([-6.5, -7.0, z(0.86)], [6.5, 7.0, z(1.0)], true),
+    ]
+}
+
+/// The person shape's mesh ([`figure_boxes`]): each box's six faces, the
+/// body on texel 0, the head on texel 1 of a 2 x 1 texture.
+fn figure_mesh(style: &MarkerStyle) -> Mesh {
+    let mut vertices = Vec::new();
+    let mut triangles: Vec<[u16; 3]> = Vec::new();
+    for (lo, hi, head) in figure_boxes(style.height + style.roof) {
+        let u = if head { 0.75 } else { 0.25 };
+        let base = vertices.len() as u16;
+        for k in 0..8u16 {
+            let pick = |bit: u16, axis: usize| if k & bit != 0 { hi[axis] } else { lo[axis] };
+            vertices.push(Vertex {
+                position: [pick(1, 0), pick(2, 1), pick(4, 2)],
+                uv: [u, 0.5],
+            });
+        }
+        // Corner k: bit 1 = +x, bit 2 = +y, bit 4 = +z.
+        for f in [
+            [0, 2, 3, 1],
+            [4, 5, 7, 6],
+            [0, 1, 5, 4],
+            [2, 6, 7, 3],
+            [0, 4, 6, 2],
+            [1, 3, 7, 5],
+        ] {
+            triangles.push([base + f[0], base + f[1], base + f[2]]);
+            triangles.push([base + f[0], base + f[2], base + f[3]]);
+        }
+    }
+    Mesh {
+        vertex_colors: None,
+        normals: None,
+        vertices,
+        triangles,
+    }
 }
 
 /// The marker's mesh: the box's four sides and bottom on texel 0, the
 /// roof on texel 1 of a 2 x 1 texture.
 fn marker_mesh(style: &MarkerStyle) -> Mesh {
+    if style.figure {
+        return figure_mesh(style);
+    }
     let (s, h, r) = (style.half_side, style.height, style.roof);
     let corners = [[-s, -s], [s, -s], [s, s], [-s, s]];
     let mut vertices = Vec::new();
@@ -124,6 +192,37 @@ pub fn append_markers_styled(
     style: &MarkerStyle,
     b: &Budget,
 ) -> Result<Vec<u32>> {
+    let placed: Vec<Placed> = at
+        .iter()
+        .map(|(p, lying)| Placed {
+            pos: *p,
+            lying: *lying,
+            scale: 1.0,
+            heading: 0.0,
+        })
+        .collect();
+    append_markers_placed(list, &placed, first_tag, style, b)
+}
+
+/// One marker's place, whether it lies, its size (the placement's stored
+/// scale, 1 when none) and its turn about the vertical (radians, the
+/// placement rotation's convention).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Placed {
+    pub pos: [f64; 3],
+    pub lying: bool,
+    pub scale: f64,
+    pub heading: f64,
+}
+
+/// [`append_markers_styled`] with each marker's scale and heading.
+pub fn append_markers_placed(
+    list: &mut DrawList,
+    at: &[Placed],
+    first_tag: u32,
+    style: &MarkerStyle,
+    b: &Budget,
+) -> Result<Vec<u32>> {
     let mut tags = Vec::new();
     if at.is_empty() {
         return Ok(tags);
@@ -143,7 +242,18 @@ pub fn append_markers_styled(
         },
         b,
     )?;
-    for (k, (p, lying)) in at.iter().enumerate() {
+    for (k, m) in at.iter().enumerate() {
+        let (p, lying) = (&m.pos, &m.lying);
+        let scale = if m.scale.is_finite() && m.scale > 0.0 {
+            m.scale
+        } else {
+            1.0
+        };
+        let turn = if m.heading.is_finite() {
+            m.heading
+        } else {
+            0.0
+        };
         let tag = u32::try_from(k)
             .ok()
             .and_then(|k| first_tag.checked_add(k))
@@ -161,12 +271,20 @@ pub fn append_markers_styled(
                 mesh,
                 texture,
                 world: if *lying {
-                    let r = fo4_scene::timeline::lying_rotation([0.; 3]);
+                    let r = fo4_scene::timeline::lying_rotation([0., 0., turn as f32]);
                     Transform {
                         translation: *p,
                         ..fo4_scene::transform::Transform::euler(
                             [0., 0., 0., r[0], r[1], r[2]],
-                            1.,
+                            scale as f32,
+                        )?
+                    }
+                } else if scale != 1.0 || turn != 0.0 {
+                    Transform {
+                        translation: *p,
+                        ..fo4_scene::transform::Transform::euler(
+                            [0., 0., 0., 0., 0., turn as f32],
+                            scale as f32,
                         )?
                     }
                 } else {
@@ -310,17 +428,22 @@ pub fn cast_markers_styled(
         }
     }
     out.first = first_free_tag(build);
-    let at: Vec<([f64; 3], bool)> = refused
+    // A person shape stands as tall as the placement's stored scale says
+    // and faces as its rotation does; the loud box as before.
+    let at: Vec<Placed> = refused
         .iter()
         .map(|(k, _)| {
             let m = &cast.markers[*k];
-            (
-                m.pos,
-                matches!(m.pose, fo4_scene::timeline::Pose::Lying { .. }),
-            )
+            let a = cast.actors.actors.get(*k).filter(|_| style.figure);
+            Placed {
+                pos: m.pos,
+                lying: matches!(m.pose, fo4_scene::timeline::Pose::Lying { .. }),
+                scale: a.and_then(|a| a.scale).map_or(1.0, f64::from),
+                heading: a.and_then(|a| a.transform).map_or(0.0, |t| f64::from(t[5])),
+            }
         })
         .collect();
-    let tags = append_markers_styled(&mut build.list, &at, out.first, style, b)?;
+    let tags = append_markers_placed(&mut build.list, &at, out.first, style, b)?;
     for ((k, why), tag) in refused.into_iter().zip(tags) {
         out.markers.push(cast.markers[k].clone());
         out.fallback.push((k, tag, why));
@@ -622,11 +745,64 @@ mod tests {
             .any(|e| e.code == "ActorPoseMissing"));
     }
 
-    /// The 37th session took the magenta box, close by, for a missing
-    /// texture filling the view: the quiet style is a slim grey post, no
-    /// texel of it magenta, a sixth as wide.
+    /// The 39th session took the slim grey post for a bollard: the quiet
+    /// style is a person shape, two legs apart at the feet, shoulders
+    /// wider than the head, the head on top, as tall as the style says
+    /// and scaled by the placement's scale.
     #[test]
-    fn a_quiet_marker_is_a_slim_grey_post() {
+    fn a_quiet_marker_is_a_person_shape() {
+        let mut list = DrawList::default();
+        let b = Budget::new(1 << 20);
+        let at = [
+            Placed {
+                pos: [0., 0., 0.],
+                lying: false,
+                scale: 1.0,
+                heading: 0.0,
+            },
+            Placed {
+                pos: [300., 0., 0.],
+                lying: false,
+                scale: 1.1,
+                heading: 1.0,
+            },
+        ];
+        append_markers_placed(&mut list, &at, 0, &MarkerStyle::QUIET, &b).unwrap();
+        let m = &list.meshes[0];
+        let q = MarkerStyle::QUIET;
+        let top = m.vertices.iter().map(|v| v.position[2]).fold(0.0, f64::max);
+        assert!((top - (q.height + q.roof)).abs() < 1e-9, "{top}");
+        // At the feet: two legs with a gap at x = 0.
+        let low: Vec<f64> = m
+            .vertices
+            .iter()
+            .filter(|v| v.position[2] < 1.0)
+            .map(|v| v.position[0])
+            .collect();
+        assert!(low.iter().any(|x| *x < -1.0) && low.iter().any(|x| *x > 1.0));
+        assert!(!low.iter().any(|x| x.abs() < 1.0), "{low:?}");
+        // The head (texel 1) narrower than the shoulders, above them.
+        let head: Vec<&Vertex> = m.vertices.iter().filter(|v| v.uv[0] > 0.5).collect();
+        let head_w = head.iter().map(|v| v.position[0].abs()).fold(0.0, f64::max);
+        let body_w = m
+            .vertices
+            .iter()
+            .filter(|v| v.uv[0] < 0.5)
+            .map(|v| v.position[0].abs())
+            .fold(0.0, f64::max);
+        assert!(head_w < body_w, "{head_w} {body_w}");
+        assert!(head.iter().all(|v| v.position[2] >= 0.85 * top));
+        // The second marker scaled and turned by its placement.
+        let w = &list.draws[1].world;
+        assert!((w.scale - 1.1).abs() < 1e-6, "{}", w.scale);
+        assert!((w.rotation[0][0] - 1f64.cos()).abs() < 1e-6);
+        assert_eq!(list.draws[0].world.scale, 1.0);
+    }
+
+    /// The 37th session took the magenta box, close by, for a missing
+    /// texture filling the view: the quiet style has no texel of magenta.
+    #[test]
+    fn a_quiet_marker_is_grey_not_magenta() {
         let mut list = DrawList::default();
         let b = Budget::new(1 << 20);
         append_markers_styled(
@@ -640,12 +816,6 @@ mod tests {
         let t = &list.textures[0];
         let magenta = |c: &[f32]| c[0] > 0.8 && c[1] < 0.3 && c[2] > 0.8;
         assert!(t.rgba.chunks(4).all(|c| !magenta(c)), "{:?}", t.rgba);
-        let w = list.meshes[0]
-            .vertices
-            .iter()
-            .map(|v| v.position[0].abs())
-            .fold(0.0, f64::max);
-        assert!(w <= MARKER_HALF_SIDE / 3.0, "{w}");
         let mut loud = DrawList::default();
         append_markers(&mut loud, &[[0., 0., 0.]], 0, &b).unwrap();
         assert!(loud.textures[0].rgba.chunks(4).any(magenta));
