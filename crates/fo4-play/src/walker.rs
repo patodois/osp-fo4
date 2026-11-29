@@ -464,6 +464,40 @@ pub enum Room {
 /// ([`Walker::keeps_leg`]).
 pub const KEEP_LEG_TURN: f64 = 90.0;
 
+/// The point `along` units on along the way `points` (on the ground) from
+/// the way's point nearest `from`, at the way's end when it is shorter; its
+/// height `from`'s (a walk round rejoins the way on the ground it walks).
+pub fn point_along(points: &[[f64; 3]], from: [f64; 3], along: f64) -> [f64; 3] {
+    if points.len() < 2 {
+        return from;
+    }
+    let mut best = (f64::INFINITY, 0usize, 0.0f64);
+    for (i, w) in points.windows(2).enumerate() {
+        let d = [w[1][0] - w[0][0], w[1][1] - w[0][1]];
+        let len2 = d[0] * d[0] + d[1] * d[1];
+        let u = if len2 > 1e-9 {
+            (((from[0] - w[0][0]) * d[0] + (from[1] - w[0][1]) * d[1]) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let dist = (from[0] - w[0][0] - d[0] * u).hypot(from[1] - w[0][1] - d[1] * u);
+        if dist < best.0 {
+            best = (dist, i, u);
+        }
+    }
+    let (_, mut i, u) = best;
+    let seg = |k: usize| (points[k + 1][0] - points[k][0]).hypot(points[k + 1][1] - points[k][1]);
+    let mut left = along + u * seg(i);
+    while i + 1 < points.len() - 1 && left > seg(i) {
+        left -= seg(i);
+        i += 1;
+    }
+    let (a, b) = (points[i], points[i + 1]);
+    let l = seg(i);
+    let t = if l > 1e-9 { (left / l).min(1.0) } else { 1.0 };
+    [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, from[2]]
+}
+
 /// How far to the side (units on the ground) a walk round a held place
 /// steps before it walks on past it ([`Walker::room_beside`]; a viewer's
 /// policy), and how far past it walks.
@@ -2075,11 +2109,14 @@ impl Walker {
     /// Where a way held at `at` (the check's feet when refused) has room
     /// to be passed: from a radius back along the way's leg there, a step
     /// of [`ROOM_ASIDE`] units to one side, then [`ROOM_PAST`] units and as
-    /// far again as the step on along the leg, each side walked by a copy
-    /// ([`Walker::walks_path_from`]), `first` (the side the contact's
-    /// normal suggests, when known) tried first. [`Room::Neither`] when no
-    /// walk passes, or before the walker stands. A viewer's words, nothing
-    /// the game says.
+    /// far again as the step on along the leg, and from there back onto the
+    /// way itself, [`ROOM_PAST`] and twice the step along it from where the
+    /// walk round began (the 38th session's side led beside the hold but
+    /// not back to the deck; since the fortieth round), each side walked by
+    /// a copy ([`Walker::walks_path_from`]), `first` (the side the
+    /// contact's normal suggests, when known) tried first. [`Room::Neither`]
+    /// when no walk passes, or before the walker stands. A viewer's words,
+    /// nothing the game says.
     pub fn room_beside(&self, points: &[[f64; 3]], at: [f64; 3], first: Option<Room>) -> Room {
         let Some(c) = self.character.as_ref() else {
             return Room::Neither;
@@ -2120,7 +2157,8 @@ impl Walker {
                 let p1 = [back[0] + s[0] * o, back[1] + s[1] * o, back[2]];
                 let on = ROOM_PAST + o;
                 let p2 = [p1[0] + d[0] * on, p1[1] + d[1] * on, p1[2]];
-                if self.walks_path_from(back, &[p1, p2]) == Some(true) {
+                let p3 = point_along(points, back, ROOM_PAST + 2.0 * o);
+                if self.walks_path_from(back, &[p1, p2, p3]) == Some(true) {
                     return side;
                 }
             }
@@ -4693,6 +4731,11 @@ mod tests {
     /// A flat ground with a wall across +X at x 980..1020 spanning y from
     /// `y0` to `y1`, and a walker standing at (500, 0).
     fn walled(y0: f64, y1: f64) -> Walker {
+        walled_hulls(&[[980.0, 1020.0, y0, y1]])
+    }
+
+    /// [`walled`] with boxes of these spans `[x0, x1, y0, y1]`, 200 high.
+    fn walled_hulls(hulls: &[[f64; 4]]) -> Walker {
         let b = Budget::new(1 << 24);
         let mut world = World::new();
         world
@@ -4713,22 +4756,24 @@ mod tests {
                 &b,
             )
             .unwrap();
-        world
-            .add_hull(
-                &(0..8)
-                    .map(|i| {
-                        [
-                            if i & 1 == 0 { 980.0 } else { 1020.0 },
-                            if i & 2 == 0 { y0 } else { y1 },
-                            if i & 4 == 0 { 0.0 } else { 200.0 },
-                        ]
-                    })
-                    .collect::<Vec<_>>(),
-                0.0,
-                "wall",
-                &b,
-            )
-            .unwrap();
+        for [x0, x1, y0, y1] in hulls.iter().copied() {
+            world
+                .add_hull(
+                    &(0..8)
+                        .map(|i| {
+                            [
+                                if i & 1 == 0 { x0 } else { x1 },
+                                if i & 2 == 0 { y0 } else { y1 },
+                                if i & 4 == 0 { 0.0 } else { 200.0 },
+                            ]
+                        })
+                        .collect::<Vec<_>>(),
+                    0.0,
+                    "wall",
+                    &b,
+                )
+                .unwrap();
+        }
         world.rebuild(256.0, &b).unwrap();
         let land: std::collections::BTreeSet<[i32; 2]> = [[0, 0], [0, -1]].into_iter().collect();
         let start = Point {
@@ -4766,6 +4811,29 @@ mod tests {
         // Across the whole ground: no room.
         let w = walled(-2000.0, 2000.0);
         assert_eq!(w.room_beside(&way, at, None), Room::Neither);
+    }
+
+    /// The 38th session's side led beside the hold but not back to the
+    /// way: room on the right of a wall, then a fence between that lane
+    /// and the way; the walk round must come back onto the way past the
+    /// hold, so neither side counts there, and the right does once the
+    /// fence ends before the rejoin.
+    #[test]
+    fn a_side_counts_only_where_the_walk_round_rejoins_the_way() {
+        let way = [[500.0, 0.0, 0.0], [2000.0, 0.0, 0.0]];
+        let at = [1000.0 - 17.0, 0.0, 0.0];
+        let fenced =
+            |x1: f64| walled_hulls(&[[980.0, 1020.0, -100.0, 2000.0], [1020.0, x1, -60.0, -40.0]]);
+        assert_eq!(fenced(3000.0).room_beside(&way, at, None), Room::Neither);
+        assert_eq!(fenced(1100.0).room_beside(&way, at, None), Room::Right);
+        assert_eq!(
+            point_along(&way, [600.0, 30.0, 5.0], 2000.0),
+            [2000.0, 0.0, 5.0]
+        );
+        assert_eq!(
+            point_along(&way, [600.0, 30.0, 5.0], 100.0),
+            [700.0, 0.0, 5.0]
+        );
     }
 
     /// The 37th A's return flipped back while the person stood on a leg
