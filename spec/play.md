@@ -2874,8 +2874,8 @@ done; anything else undetermined and counted), all of them when none holds (`obj
 **Holds at the feet and detours.** The way's check refused the trail before the bridge where its copy slid off a post
 33 units from the feet; the searches round it kept the walker's own triangles, so each met the place again, and the
 refused places, kept across requests, led to a way of 19,582 units back round the hills, shown as `turn back` while a
-way of about 4,500 reached the checkpoint. Now a refusal within 64 units of the feet is said as a hold and not
-searched round (`play::search_round`, `ROUTE_REFUSED_AT_FEET`), each request searches round its own refused places
+way of about 4,500 reached the checkpoint. Now a slide within 64 units of the feet is said as a hold and not
+searched round (a block there, a barricade, still is) (`play::search_round`, `ROUTE_REFUSED_AT_FEET`), each request searches round its own refused places
 only, and a way found round them more than twice as long as the shortest refused one is not shown: that one is, its
 hold said (`play::detour_instead`, `ROUTE_DETOUR_MOST`). Viewer policy.
 

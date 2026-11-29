@@ -627,7 +627,14 @@ impl Follow {
                         }
                         // As the window (`play::ROUTE_REFUSED_AT_FEET`): a
                         // hold at the feet is said, not searched round.
-                        if retries < 4 && check.as_ref().is_some_and(|c| c.checked > 64.0) {
+                        let slid_at_feet = check.as_ref().is_some_and(|c| {
+                            c.checked <= 64.0
+                                && matches!(
+                                    c.refused,
+                                    Some((_, Some(fo4_walk::controller::ProbeStop::Slid), _))
+                                )
+                        });
+                        if retries < 4 && !slid_at_feet {
                             retries += 1;
                             self.avoid.push(at);
                             if self.avoid.len() > 16 {

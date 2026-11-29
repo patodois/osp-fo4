@@ -1942,12 +1942,20 @@ mod enabled {
         (length > ROUTE_DETOUR_MOST * s).then_some(i)
     }
 
-    /// Whether a way the check refused `checked` units on is searched again
-    /// round the place: while fewer than [`ROUTE_AVOID_MOST`] searches were
-    /// made for the request, and not for a hold within
-    /// [`ROUTE_REFUSED_AT_FEET`] of the walker.
-    pub fn search_round(retries: usize, checked: Option<f64>) -> bool {
-        retries < ROUTE_AVOID_MOST && checked.is_none_or(|c| c > ROUTE_REFUSED_AT_FEET)
+    /// Whether a way the check refused `checked` units on, its copy stopped
+    /// for `why`, is searched again round the place: while fewer than
+    /// [`ROUTE_AVOID_MOST`] searches were made for the request, and not for
+    /// a slide within [`ROUTE_REFUSED_AT_FEET`] of the walker (a step aside
+    /// passes it; a block there, a barricade across the way, is searched
+    /// round).
+    pub fn search_round(
+        retries: usize,
+        checked: Option<f64>,
+        why: Option<fo4_walk::controller::ProbeStop>,
+    ) -> bool {
+        let slid_at_feet = why == Some(fo4_walk::controller::ProbeStop::Slid)
+            && checked.is_some_and(|c| c <= ROUTE_REFUSED_AT_FEET);
+        retries < ROUTE_AVOID_MOST && !slid_at_feet
     }
     /// The most refused places kept for a goal's searches (the oldest
     /// go first).
@@ -3964,8 +3972,11 @@ mod enabled {
                                     // A hold at the walker's own feet is
                                     // said (a step aside passes it), not
                                     // searched round.
-                                    let round =
-                                        search_round(*retries, check.as_ref().map(|c| c.checked));
+                                    let round = search_round(
+                                        *retries,
+                                        check.as_ref().map(|c| c.checked),
+                                        refused.as_ref().and_then(|r| r.1),
+                                    );
                                     match refused {
                                         Some((at, why, by)) if round => {
                                             println!(
@@ -5149,9 +5160,11 @@ mod enabled {
         /// farther on is, up to the searches a request has.
         #[test]
         fn a_hold_at_the_feet_is_not_searched_round() {
-            assert!(!search_round(0, Some(33.0)));
-            assert!(search_round(0, Some(500.0)));
-            assert!(!search_round(ROUTE_AVOID_MOST, Some(500.0)));
+            use fo4_walk::controller::ProbeStop;
+            assert!(!search_round(0, Some(33.0), Some(ProbeStop::Slid)));
+            assert!(search_round(0, Some(33.0), Some(ProbeStop::Blocked)));
+            assert!(search_round(0, Some(500.0), Some(ProbeStop::Slid)));
+            assert!(!search_round(ROUTE_AVOID_MOST, Some(500.0), None));
         }
 
         /// A person's session started later in the story: the record's
