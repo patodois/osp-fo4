@@ -432,6 +432,17 @@ pub struct WayCheck {
     pub wall: Option<[f64; 3]>,
 }
 
+/// A check of a way being walked ([`Walker::check_way_start`],
+/// [`Walker::check_way_more`]): the walker's copy, the next corner, what
+/// it found so far and whether it is done.
+#[derive(Debug, Clone)]
+pub struct WayWalk {
+    c: Character,
+    next: usize,
+    pub out: WayCheck,
+    pub done: bool,
+}
+
 /// The unit horizontal direction from the walker toward a wall contact
 /// whose normal (from the shape toward the walker) is `normal`: the
 /// normal's horizontal part reversed; `None` when it has almost none (a
@@ -1863,44 +1874,80 @@ impl Walker {
         most: f64,
         slide_radii: f64,
     ) -> Option<WayCheck> {
-        let c0 = self.character.as_ref()?;
+        let mut walk = self.check_way_start(points)?;
+        self.check_way_more(points, &mut walk, most, slide_radii);
+        Some(walk.out)
+    }
+
+    /// A check of the way begun ([`Walker::check_way_more`] walks it on):
+    /// the walker's copy at the feet, the corners after the leg nearest
+    /// them (as the next turn finds them). `None` before the walker stands
+    /// or for a way of fewer than two points.
+    pub fn check_way_start(&self, points: &[[f64; 3]]) -> Option<WayWalk> {
+        let c = self.character.as_ref()?.clone();
         if points.len() < 2 {
             return None;
         }
-        let mut c = c0.clone();
-        let world = self.live.space();
-        let feet = c.feet;
-        let ground = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]);
-        // The corners after the segment nearest the feet (as the next
-        // turn finds them).
-        let first = crate::route::next_turn(points, feet)
+        let next = crate::route::next_turn(points, c.feet)
             .and_then(|t| points.iter().position(|p| *p == t.at))
             .unwrap_or(1);
-        let mut out = WayCheck {
-            checked: 0.0,
-            whole: false,
-            refused: None,
-            wall: None,
-        };
-        for to in &points[first..] {
-            if !self.loaded_at(*to) || out.checked >= most {
-                return Some(out);
+        Some(WayWalk {
+            c,
+            next,
+            out: WayCheck {
+                checked: 0.0,
+                whole: false,
+                refused: None,
+                wall: None,
+            },
+            done: false,
+        })
+    }
+
+    /// Walks a begun check on, leg by leg, until it has walked `until`
+    /// units in all (a leg begun is walked whole), the walking world ends,
+    /// a leg is refused or the way ends; whether it is done (stopped for
+    /// another reason than `until`). A window may so spread one check over
+    /// several slices; walked on to the same `until` it is the same check.
+    pub fn check_way_more(
+        &self,
+        points: &[[f64; 3]],
+        walk: &mut WayWalk,
+        until: f64,
+        slide_radii: f64,
+    ) -> bool {
+        if walk.done {
+            return true;
+        }
+        let world = self.live.space();
+        let ground = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        while let Some(to) = points.get(walk.next) {
+            if !self.loaded_at(*to) {
+                walk.done = true;
+                return true;
             }
+            if walk.out.checked >= until {
+                return false;
+            }
+            let c = &mut walk.c;
             let from = c.feet;
             // Brushing along a wall is walking: only a stop, a drop or a
             // slide of several radii off the leg refuses it.
             let slide = slide_radii * c.params.radius;
             let p = c.walk_toward_within(world, *to, slide);
-            out.checked += ground(from, p.feet);
+            walk.out.checked += ground(from, p.feet);
+            walk.next += 1;
             if !p.reached {
                 let by = p.wall.and_then(|g| self.live.reference_of_source(g.source));
-                out.refused = Some((p.feet, p.stop, by));
-                out.wall = p.wall.map(|g| g.normal);
-                return Some(out);
+                walk.out.refused = Some((p.feet, p.stop, by));
+                walk.out.wall = p.wall.map(|g| g.normal);
+                walk.done = true;
+                return true;
             }
         }
-        out.whole = true;
-        Some(out)
+        walk.out.whole = true;
+        walk.done = true;
+        true
     }
 
     /// The horizontal push away from the steep solids (walls, posts, not
@@ -4338,6 +4385,16 @@ mod tests {
         let round = [feet, [1000.0, 300.0, 0.0], [1500.0, 0.0, 0.0]];
         let c = w.check_way(&round, 4000.0).unwrap();
         assert!(c.whole && c.refused.is_none(), "{c:?}");
+        // Walked a step at a time (a window's slices), the same check; a
+        // step stops after the leg that passes it.
+        let mut k = w.check_way_start(&round).unwrap();
+        assert!(!w.check_way_more(&round, &mut k, 100.0, CHECK_SLIDE_RADII));
+        assert!(!k.out.whole && k.out.checked > 100.0 && k.out.checked < c.checked);
+        assert!(w.check_way_more(&round, &mut k, 4000.0, CHECK_SLIDE_RADII));
+        assert_eq!(k.out, c);
+        let mut k = w.check_way_start(&through).unwrap();
+        assert!(w.check_way_more(&through, &mut k, 100.0, CHECK_SLIDE_RADII));
+        assert_eq!(Some(k.out), w.check_way(&through, 4000.0));
         assert!(c.checked > 1000.0);
         // Beyond the loaded squares the check stops, neither whole nor
         // refused; the walker has not moved.

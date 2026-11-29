@@ -1597,6 +1597,9 @@ mod enabled {
         /// Searches again since the last request from a new place.
         retries: usize,
         way_check: Option<fo4_play::walker::WayCheck>,
+        /// The shown way's check being walked, a step a slice
+        /// ([`ROUTE_CHECK_STEP`]), and how far it may go now.
+        way_walk: Option<(fo4_play::walker::WayWalk, f64)>,
         /// `--play-objective-route-dry` (`play_objective_route_water_flag_v1`).
         dry: bool,
         /// `--play-objective-waits`: the stage-setter table's thread
@@ -1819,6 +1822,10 @@ mod enabled {
     /// again round a refused place before the way is shown as it is
     /// (viewer policy).
     pub const ROUTE_CHECK_MOST: f64 = 6000.0;
+    /// How far the check walks on in one slice of the run (viewer policy,
+    /// the thirty-eighth round: a whole check took up to 0.4 s of a slice
+    /// on the run's thread).
+    pub const ROUTE_CHECK_STEP: f64 = 1500.0;
     pub const ROUTE_AVOID_MOST: usize = 4;
     /// The most refused places kept for a goal's searches (the oldest
     /// go first).
@@ -3343,6 +3350,7 @@ mod enabled {
                         names,
                         retries,
                         way_check,
+                        way_walk,
                         dry,
                         waits,
                         manifest,
@@ -3682,12 +3690,24 @@ mod enabled {
                                     // world before it is shown; a place it
                                     // refuses is searched round, up to
                                     // ROUTE_AVOID_MOST places a goal.
-                                    let check = match &got {
+                                    // A step of the check now, the rest on
+                                    // the next slices (no slice walks the
+                                    // whole of it: the run's stand).
+                                    let mut walk = match &got {
                                         Ok(w) if ask.space == space => {
-                                            self.walker.check_way(&w.points, ROUTE_CHECK_MOST)
+                                            self.walker.check_way_start(&w.points).map(|mut k| {
+                                                self.walker.check_way_more(
+                                                    &w.points,
+                                                    &mut k,
+                                                    ROUTE_CHECK_STEP,
+                                                    fo4_play::walker::CHECK_SLIDE_RADII,
+                                                );
+                                                (k, ROUTE_CHECK_STEP)
+                                            })
                                         }
                                         _ => None,
                                     };
+                                    let check = walk.as_ref().map(|k| k.0.out.clone());
                                     let refused = check.as_ref().and_then(|c| c.refused.clone());
                                     match refused {
                                         Some((at, why, by)) if *retries < ROUTE_AVOID_MOST => {
@@ -3716,7 +3736,56 @@ mod enabled {
                                         _ => {
                                             *way = Some((ask, got));
                                             *way_check = check;
+                                            *way_walk = walk.take();
                                         }
+                                    }
+                                }
+                                // The shown way's check walked on a step.
+                                let on = match (way.as_ref(), way_walk.as_mut()) {
+                                    (Some((ask, Ok(w))), Some((k, until)))
+                                        if ask.space == space
+                                            && !k.done
+                                            && *until < ROUTE_CHECK_MOST =>
+                                    {
+                                        *until = (*until + ROUTE_CHECK_STEP).min(ROUTE_CHECK_MOST);
+                                        self.walker.check_way_more(
+                                            &w.points,
+                                            k,
+                                            *until,
+                                            fo4_play::walker::CHECK_SLIDE_RADII,
+                                        );
+                                        Some((ask.clone(), k.out.clone()))
+                                    }
+                                    _ => None,
+                                };
+                                if let Some((ask, c)) = on {
+                                    match c.refused.clone() {
+                                        Some((at, why, by)) if *retries < ROUTE_AVOID_MOST => {
+                                            println!(
+                                                "play: objective route at {:.3} s of the run: the walking world refuses the way {:.0} units on at {:.0},{:.0} ({why:?}{}); searched again without it",
+                                                run.now(),
+                                                c.checked,
+                                                at[0],
+                                                at[1],
+                                                by.as_ref()
+                                                    .map(|k| format!(", {}", fo4_scene::timeline::key_text(k)))
+                                                    .unwrap_or_default()
+                                            );
+                                            avoid.push(at);
+                                            if avoid.len() > ROUTE_AVOID_KEPT {
+                                                avoid.remove(0);
+                                            }
+                                            *retries += 1;
+                                            let q = fo4_play::route::Ask {
+                                                avoid: avoid.clone(),
+                                                ..ask
+                                            };
+                                            r.ask(q.clone());
+                                            *asked = Some(q);
+                                            *way_check = Some(c);
+                                            *way_walk = None;
+                                        }
+                                        _ => *way_check = Some(c),
                                     }
                                 }
                                 // Another goal or space: the refused places
