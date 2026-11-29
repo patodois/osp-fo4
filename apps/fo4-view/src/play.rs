@@ -1767,6 +1767,9 @@ mod enabled {
         /// until passed (`fo4_play::route::HoldSaid`).
         refused: fo4_play::route::Refused,
         hold_said: Option<fo4_play::route::HoldSaid>,
+        /// The seconds held at about one place over its holds
+        /// (`fo4_play::route::HeldTally`, since the forty-first round).
+        tally: fo4_play::route::HeldTally,
         /// The waits' subjects' display names, read once each.
         names: BTreeMap<FormKey, Option<String>>,
         /// Searches again since the last request from a new place.
@@ -3776,6 +3779,7 @@ mod enabled {
                         avoid,
                         refused,
                         hold_said,
+                        tally,
                         names,
                         retries,
                         tried,
@@ -4365,9 +4369,14 @@ mod enabled {
                                     avoid.clear();
                                 }
                                 let none = matches!(way.as_ref(), Some((_, Err(_))));
-                                let held_long = match (self.walker.held(), self.walker.place()) {
-                                    (Some(h), Some((_, _, t))) => t - h.since > ROUTE_RENEW_HELD,
-                                    _ => false,
+                                // Held long: one hold, or holds at one place
+                                // over steps back (a person pushing again).
+                                let held_long = match self.walker.place() {
+                                    Some((_, _, t)) => {
+                                        tally.update(self.walker.held().map(|h| h.at), t)
+                                            > ROUTE_RENEW_HELD
+                                    }
+                                    None => false,
                                 };
                                 let renew = route_renew(
                                     asked.as_ref().map(|q| (&q.space, q.from, q.to)),
@@ -4378,6 +4387,7 @@ mod enabled {
                                     feet,
                                 );
                                 if renew {
+                                    tally.clear();
                                     *retries = 0;
                                     tried.clear();
                                     // Each request searches round its own

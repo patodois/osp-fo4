@@ -111,6 +111,7 @@ struct Follow {
     /// way's check was refused, the hold words said last.
     refused: route::Refused,
     hold_said: Option<route::HoldSaid>,
+    tally: route::HeldTally,
     shown_refused: bool,
     said: String,
     /// Counts for the end: holds said with `turn back`, side cues that
@@ -409,8 +410,16 @@ impl Follow {
         // when held.
         let renew = if self.person.is_some() {
             // As the window (`play::route_renew`): after 256 units, or
-            // held 1.5 s 16 units or more from where it was asked.
-            let held_long = !self.no_keep && self.walker.held().is_some_and(|h| t - h.since > 1.5);
+            // held 1.5 s 16 units or more from where it was asked (since
+            // the forty-first round over the holds at one place,
+            // `route::HeldTally`).
+            let tally = self.tally.update(self.walker.held().map(|h| h.at), t);
+            let held_long = !self.no_keep
+                && if self.round40 {
+                    self.walker.held().is_some_and(|h| t - h.since > 1.5)
+                } else {
+                    tally > 1.5
+                };
             self.asked_from
                 .is_none_or(|f| ground(f, feet) > 256.0 || (held_long && ground(f, feet) >= 16.0))
         } else {
@@ -419,6 +428,7 @@ impl Follow {
                 || (held && self.asked_from.is_none_or(|f| ground(f, feet) > 1.0))
         };
         if renew {
+            self.tally.clear();
             self.search(run, feet, &space, t);
         }
         if self.person.is_some() {
@@ -1005,6 +1015,7 @@ fn run() -> Result<(), E> {
         line: String::new(),
         refused: route::Refused::default(),
         hold_said: None,
+        tally: route::HeldTally::default(),
         shown_refused: false,
         said: String::new(),
         counts: said_counts.clone(),

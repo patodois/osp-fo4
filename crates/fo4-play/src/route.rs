@@ -302,11 +302,22 @@ pub fn way_weighed(
     let search = |avoid: &[[f64; 3]]| {
         graph.find_path_between_with(s, start, g, goal, b, &|n| weight(avoid, n))
     };
-    // No way round the refused places: the way as the meshes give it.
+    // No way round the refused places: round the newer of them (the
+    // oldest left out first, half at a time; the newest are the request's
+    // own), at last the way as the meshes give it.
     let c = search(avoid)
         .or_else(|e| {
+            let mut from = avoid.len() / 2;
+            let mut last = Err(e);
+            while from < avoid.len() {
+                last = search(&avoid[from..]);
+                if last.is_ok() {
+                    return last;
+                }
+                from += (avoid.len() - from).div_ceil(2);
+            }
             if avoid.is_empty() {
-                Err(e)
+                last
             } else {
                 search(&[])
             }
@@ -657,6 +668,51 @@ impl HoldSaid {
         (norm(space) == norm(&self.space))
             .then(|| ahead_along(points, feet, self.at))
             .flatten()
+    }
+}
+
+/// The seconds the walker has been held at about one place, over the holds
+/// there (a viewer's policy since the forty-first round: a person who
+/// pushes against a hold for a second, steps back and pushes again is
+/// held at one place for long, though no single hold lasts; the window's
+/// way is asked again from there as for a long hold). A hold more than
+/// [`HeldTally::SAME`] units from the last one starts a new tally.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct HeldTally {
+    at: Option<[f64; 3]>,
+    total: f64,
+    last: Option<f64>,
+}
+
+impl HeldTally {
+    pub const SAME: f64 = 48.0;
+
+    /// The tally at second `t`, with the hold's place now (`None`: not
+    /// held).
+    pub fn update(&mut self, held: Option<[f64; 3]>, t: f64) -> f64 {
+        match held {
+            Some(p) => {
+                match self.at {
+                    Some(a) if ground(a, p) <= Self::SAME => {
+                        if let Some(l) = self.last {
+                            self.total += (t - l).max(0.0);
+                        }
+                    }
+                    _ => {
+                        self.at = Some(p);
+                        self.total = 0.0;
+                    }
+                }
+                self.last = Some(t);
+            }
+            None => self.last = None,
+        }
+        self.total
+    }
+
+    /// Starts the tally again (the way was asked again from the hold).
+    pub fn clear(&mut self) {
+        self.total = 0.0;
     }
 }
 
@@ -1032,6 +1088,67 @@ mod tests {
             [0.0, 100.0, 0.0],
         ];
         assert_eq!(next_turn(&door, feet).unwrap().at, [500.0, 0.0, 0.0]);
+    }
+
+    /// Holds at one place add up across a step back; a hold elsewhere
+    /// starts again; a cleared tally starts from nothing.
+    #[test]
+    fn holds_at_one_place_add_up() {
+        let mut h = HeldTally::default();
+        let p = [100.0, 0.0, 0.0];
+        assert_eq!(h.update(Some(p), 10.0), 0.0);
+        assert!((h.update(Some(p), 11.0) - 1.0).abs() < 1e-9);
+        assert!((h.update(None, 11.5) - 1.0).abs() < 1e-9);
+        // Back at the hold a second later, held another 0.8 s.
+        assert!((h.update(Some([110.0, 5.0, 0.0]), 12.5) - 1.0).abs() < 1e-9);
+        assert!((h.update(Some(p), 13.3) - 1.8).abs() < 1e-9);
+        h.clear();
+        assert!((h.update(Some(p), 13.5) - 0.2).abs() < 1e-9);
+        assert_eq!(h.update(Some([400.0, 0.0, 0.0]), 14.0), 0.0);
+    }
+
+    /// Too many refused places to pass round: the newer ones are still
+    /// passed round, not none (the 39th B's walk past the yard came back
+    /// to the meshes' own way, refused, five times a request).
+    #[test]
+    fn with_no_way_round_every_refused_place_the_newer_ones_still_count() {
+        // A ring of 300-unit squares round a hole: along the bottom, or
+        // up, across the top and down.
+        let q = |x0: f32, y0: f32| {
+            let (x1, y1) = (x0 + 300.0, y0 + 300.0);
+            [
+                [[x0, y0, 0.0], [x1, y0, 0.0], [x1, y1, 0.0]],
+                [[x0, y0, 0.0], [x1, y1, 0.0], [x0, y1, 0.0]],
+            ]
+        };
+        let mut t = Vec::new();
+        for (x, y) in [
+            (0, 0),
+            (1, 0),
+            (2, 0),
+            (0, 1),
+            (2, 1),
+            (0, 2),
+            (1, 2),
+            (2, 2),
+        ] {
+            t.extend(q(x as f32 * 300.0, y as f32 * 300.0));
+        }
+        let m = mesh(&t);
+        let b = Budget::new(1 << 24);
+        let (from, to) = ([150.0, 150.0, 0.0], [750.0, 150.0, 0.0]);
+        let plain = way_with(vec![&m], |_, _| None, from, to, &[], &b).unwrap();
+        let bottom = [450.0, 150.0, 0.0];
+        assert!(
+            plain.points.iter().all(|p| p[1] < 300.0),
+            "{:?}",
+            plain.points
+        );
+        // An old place at the goal closes every way; a newer one on the
+        // bottom: the way goes round the newer alone, over the top.
+        let old = [750.0, 160.0, 0.0];
+        let w = way_with(vec![&m], |_, _| None, from, to, &[old, bottom], &b).unwrap();
+        assert!(w.points.iter().any(|p| p[1] > 600.0), "{:?}", w.points);
     }
 
     /// Doors open and actors move: a place one of them held is not kept.
