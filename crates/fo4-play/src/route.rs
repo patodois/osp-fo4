@@ -386,8 +386,11 @@ pub fn clear_corners(points: &mut [[f64; 3]], portals: &[[[f64; 3]; 2]], clearan
 
 /// The next turn of a way for feet `feet`: the first corner after the
 /// way's segment nearest to the feet that is not within [`ARRIVE`] of
-/// them (the aimed point at the latest), whether it is the way's end, and
-/// the way left from the feet (to that corner and on along the way).
+/// them (the aimed point at the latest), corners whose leg on is shorter
+/// than [`FOLD_LEG`] folded into the one after while each folded corner
+/// lies within [`FOLD_OFF`] of the straight line from the feet to it;
+/// whether it is the way's end, and the way left from the feet (to that
+/// corner and on along the way).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Turn {
     pub at: [f64; 3],
@@ -396,6 +399,12 @@ pub struct Turn {
 }
 
 pub fn next_turn(points: &[[f64; 3]], feet: [f64; 3]) -> Option<Turn> {
+    next_turn_with(points, feet, true)
+}
+
+/// [`next_turn`], with short legs folded or not (`fold`; not: round 40's
+/// turns, for a comparison).
+pub fn next_turn_with(points: &[[f64; 3]], feet: [f64; 3], fold: bool) -> Option<Turn> {
     if points.len() < 2 {
         return None;
     }
@@ -412,6 +421,20 @@ pub fn next_turn(points: &[[f64; 3]], feet: [f64; 3]) -> Option<Turn> {
     }
     let mut k = seg + 1;
     while k + 1 < points.len() && ground(feet, points[k]) < ARRIVE {
+        k += 1;
+    }
+    // A corner whose leg on is shorter than a few steps is folded into
+    // the next: the line names the corner after it, while the folded
+    // corners stay near the straight line there.
+    let first = k;
+    while fold
+        && k + 1 < points.len()
+        && ground(points[k], points[k + 1]) < FOLD_LEG
+        && (first..=k).all(|i| {
+            let (q, _) = nearest_on_segment(points[i], feet, points[k + 1]);
+            ground(points[i], q) <= FOLD_OFF
+        })
+    {
         k += 1;
     }
     let mut left = ground(feet, points[k]);
@@ -460,6 +483,174 @@ pub fn along(points: &[[f64; 3]], from: [f64; 3], to: [f64; 3]) -> f64 {
         t + v * seg(j)
     };
     d0 + total
+}
+
+/// How short a leg (game units on the ground) is folded into the next
+/// turn ([`next_turn`]), and how far off the straight line from the feet
+/// a folded corner may lie (a viewer's policy since the forty-first round:
+/// the 39th F's way back from the fork was many short legs, each its own
+/// cue, a person following it about a third of a walk's speed).
+pub const FOLD_LEG: f64 = 128.0;
+pub const FOLD_OFF: f64 = 64.0;
+
+/// The places a check of the way against the walking world refused in a
+/// session, per space (a viewer's policy since the forty-first round: the
+/// 39th B's line led into a fenced back yard again and again, each new
+/// request searching only round its own refused places): left out of
+/// every later search in that space ([`Ask::avoid`]), so that a refused
+/// leg is not offered again. A place held by a door is not kept (the run
+/// may open it: [`refused_kept`]); nor is one the check only slid off at
+/// the walker's feet (said, not searched round). At most [`Refused::KEPT`]
+/// a space, the oldest first out. (Forgetting a place the walker walks
+/// to was tried and left: the walker reaches the place it was held at
+/// before every refusal, the fence still there.)
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Refused {
+    places: Vec<(FormKey, [f64; 3])>,
+}
+
+impl Refused {
+    pub const KEPT: usize = 48;
+    /// How near (on the ground, and within [`SNAP_RISE`] in height) a
+    /// refused place counts as one already kept.
+    pub const SAME: f64 = 32.0;
+
+    /// Keeps `at` for `space`; whether it was new.
+    pub fn remember(&mut self, space: &FormKey, at: [f64; 3]) -> bool {
+        let k = norm(space);
+        let same = |p: &[f64; 3]| ground(*p, at) <= Self::SAME && (p[2] - at[2]).abs() <= SNAP_RISE;
+        if self.places.iter().any(|(s, p)| *s == k && same(p)) {
+            return false;
+        }
+        self.places.push((k.clone(), at));
+        let mine = self.places.iter().filter(|(s, _)| *s == k).count();
+        if mine > Self::KEPT {
+            if let Some(i) = self.places.iter().position(|(s, _)| *s == k) {
+                self.places.remove(i);
+            }
+        }
+        true
+    }
+
+    /// The places kept for `space`, oldest first.
+    pub fn of(&self, space: &FormKey) -> Vec<[f64; 3]> {
+        let k = norm(space);
+        self.places
+            .iter()
+            .filter(|(s, _)| *s == k)
+            .map(|x| x.1)
+            .collect()
+    }
+
+    pub fn len(&self) -> usize {
+        self.places.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.places.is_empty()
+    }
+}
+
+/// Whether a place the check refused, held by the placed reference `by`
+/// (none: the ground or the land's end), is kept for the session
+/// ([`Refused`]): not when that reference's base is a door, which the run
+/// may open.
+pub fn refused_kept(store: &Store, by: Option<&FormKey>) -> bool {
+    let Some(k) = by else {
+        return true;
+    };
+    let b = Budget::new(1 << 20);
+    let base = fo4_vm::bind::base_of(store, k, &b).ok().flatten();
+    base.and_then(|x| store.signature(&x)) != Some(*b"DOOR")
+}
+
+/// How far off the shown way (game units on the ground) the feet may be,
+/// and how much shorter from the feet a newer answer must be, for the
+/// shown way to stay ([`keeps_shown`]).
+pub const KEEP_OFF_WAY: f64 = 96.0;
+pub const KEEP_SHORTER: f64 = 128.0;
+
+/// The ground distance from `feet` to the way `points`.
+pub fn off_way(points: &[[f64; 3]], feet: [f64; 3]) -> f64 {
+    match points {
+        [] => f64::INFINITY,
+        [p] => ground(*p, feet),
+        _ => points
+            .windows(2)
+            .map(|w| ground(feet, nearest_on_segment(feet, w[0], w[1]).0))
+            .fold(f64::INFINITY, f64::min),
+    }
+}
+
+/// Whether the way shown (`shown`) stays over a newer answer (`new`) for
+/// the same aimed point, asked again only because the walker walked on (a
+/// viewer's policy since the forty-first round: the 39th F's person turned
+/// as `343 units to the left` said, walked on, and the way asked again from
+/// there named another corner, `341 units to the right`): the feet within
+/// [`KEEP_OFF_WAY`] of the shown way and the newer way from the feet not
+/// shorter by more than [`KEEP_SHORTER`] than the shown one's rest.
+pub fn keeps_shown(shown: &[[f64; 3]], new: &[[f64; 3]], feet: [f64; 3]) -> bool {
+    let (Some(o), Some(n)) = (next_turn(shown, feet), next_turn(new, feet)) else {
+        return false;
+    };
+    off_way(shown, feet) <= KEEP_OFF_WAY && n.left + KEEP_SHORTER >= o.left
+}
+
+/// How far along the way `points` (game units on the ground) the place
+/// `at` lies ahead of the feet: `None` once the feet are past it (its
+/// nearest point on the way lies behind theirs) or when it lies more than
+/// [`HOLD_KEPT_OFF`] off the way.
+pub fn ahead_along(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> Option<f64> {
+    if points.len() < 2 {
+        return None;
+    }
+    // The position along the way of a point: its segment's start along,
+    // plus the part of the segment, and its distance off.
+    let place = |p: [f64; 3]| {
+        let mut best = (f64::INFINITY, 0.0);
+        let mut start = 0.0;
+        for w in points.windows(2) {
+            let (q, u) = nearest_on_segment(p, w[0], w[1]);
+            let d = ground(p, q);
+            let len = ground(w[0], w[1]);
+            if d <= best.0 + 1e-9 {
+                best = (d, start + u * len);
+            }
+            start += len;
+        }
+        best
+    };
+    let (off, s) = place(at);
+    let (_, f) = place(feet);
+    (off <= HOLD_KEPT_OFF && s >= f).then_some(s - f)
+}
+
+/// How far off a newer way a place said held may lie and still be said on
+/// it ([`HoldSaid`]).
+pub const HOLD_KEPT_OFF: f64 = 96.0;
+
+/// A held place said to the walker, kept until it is passed (a viewer's
+/// policy since the forty-first round: the 39th F read `held 186 units
+/// ahead`, walked 85 units toward it and the words were gone, the way
+/// asked again from there passing beside it): the place and the side said
+/// with it. While the way shown runs within [`HOLD_KEPT_OFF`] of it and
+/// its place lies ahead of the feet along that way ([`ahead_along`]), it
+/// is said again with the units left, counting down.
+#[derive(Debug, Clone, PartialEq)]
+pub struct HoldSaid {
+    pub space: FormKey,
+    pub at: [f64; 3],
+    pub side: Option<crate::walker::Room>,
+}
+
+impl HoldSaid {
+    /// The units left to the place along `points` for the feet, or `None`
+    /// once it is passed or the way runs elsewhere.
+    pub fn left(&self, space: &FormKey, points: &[[f64; 3]], feet: [f64; 3]) -> Option<f64> {
+        (norm(space) == norm(&self.space))
+            .then(|| ahead_along(points, feet, self.at))
+            .flatten()
+    }
 }
 
 /// A request: the walker's space, its feet and the aimed point.
@@ -802,6 +993,122 @@ mod tests {
         let t2 = next_turn(&w.points, [350.0, 700.0, 0.0]).unwrap();
         assert!(t2.last);
         assert_eq!(t2.at, w.points[w.points.len() - 1]);
+    }
+
+    /// The 39th F's way back: short legs each their own cue. A leg on
+    /// shorter than a few steps is folded into the next turn while the
+    /// folded corner stays near the straight line; a long leg is not.
+    #[test]
+    fn a_short_leg_is_folded_into_the_next_turn() {
+        let feet = [0.0, 0.0, 0.0];
+        // A jog of 40 units at 500, then on to 900.
+        let jog = [
+            feet,
+            [500.0, 0.0, 0.0],
+            [540.0, 30.0, 0.0],
+            [900.0, 30.0, 0.0],
+            [900.0, 800.0, 0.0],
+        ];
+        let t = next_turn(&jog, feet).unwrap();
+        assert_eq!(t.at, [540.0, 30.0, 0.0], "{t:?}");
+        // The way left counts from the feet to that corner and on.
+        assert!((t.left - (ground(feet, [540.0, 30.0, 0.0]) + 360.0 + 770.0)).abs() < 1e-6);
+        // A long leg after the corner: no fold.
+        let long = [feet, [500.0, 0.0, 0.0], [500.0, 400.0, 0.0]];
+        assert_eq!(next_turn(&long, feet).unwrap().at, [500.0, 0.0, 0.0]);
+        // A short leg, but its corner far off the line to the one after
+        // (a doorway's turn): no fold.
+        let door = [
+            feet,
+            [500.0, 0.0, 0.0],
+            [500.0, 100.0, 0.0],
+            [0.0, 100.0, 0.0],
+        ];
+        assert_eq!(next_turn(&door, feet).unwrap().at, [500.0, 0.0, 0.0]);
+    }
+
+    /// The 39th B's back yard: a place refused is kept for the session in
+    /// its space, once, at most `KEPT`, the oldest first out.
+    #[test]
+    fn a_refused_place_is_kept_for_the_session_in_its_space() {
+        let a = FormKey {
+            plugin: "a.esm".into(),
+            object_id: 0x3c,
+        };
+        let b = FormKey {
+            plugin: "a.esm".into(),
+            object_id: 0x3d,
+        };
+        let mut r = Refused::default();
+        assert!(r.is_empty());
+        assert!(r.remember(&a, [100.0, 0.0, 0.0]));
+        assert!(!r.remember(&a, [110.0, 5.0, 0.0]), "the same place");
+        assert!(r.remember(&a, [100.0, 0.0, 900.0]), "another floor");
+        assert!(r.remember(&b, [100.0, 0.0, 0.0]));
+        assert_eq!(r.of(&a).len(), 2);
+        assert_eq!(r.of(&b), vec![[100.0, 0.0, 0.0]]);
+        assert_eq!(r.of(&a), vec![[100.0, 0.0, 0.0], [100.0, 0.0, 900.0]]);
+        assert_eq!(r.len(), 3);
+        for i in 0..Refused::KEPT + 5 {
+            r.remember(&b, [1000.0 + 100.0 * i as f64, 0.0, 0.0]);
+        }
+        assert_eq!(r.of(&b).len(), Refused::KEPT);
+        assert!(
+            !r.of(&b).contains(&[100.0, 0.0, 0.0]),
+            "the oldest first out"
+        );
+    }
+
+    /// The 39th F's `343 units to the left` then `341 units to the
+    /// right`: a newer answer asked as the walker walked on does not
+    /// replace the shown way unless it is shorter by more than
+    /// `KEEP_SHORTER` or the feet left the shown way.
+    #[test]
+    fn the_shown_way_stays_unless_a_newer_one_is_shorter_or_the_feet_left_it() {
+        let shown = [[0.0, 0.0, 0.0], [400.0, 300.0, 0.0], [400.0, 2000.0, 0.0]];
+        let other = [[150.0, 100.0, 0.0], [600.0, 0.0, 0.0], [400.0, 2000.0, 0.0]];
+        let feet = [150.0, 100.0, 0.0];
+        assert!(off_way(&shown, feet) < KEEP_OFF_WAY);
+        // The other way is longer from the feet: the shown one stays.
+        assert!(keeps_shown(&shown, &other, feet));
+        // Much shorter: taken.
+        let short = [
+            [150.0, 100.0, 0.0],
+            [400.0, 900.0, 0.0],
+            [400.0, 1200.0, 0.0],
+        ];
+        assert!(!keeps_shown(&shown, &short, feet));
+        // The feet 200 units off the shown way: taken.
+        let off = [350.0, -100.0, 0.0];
+        assert!(off_way(&shown, off) > KEEP_OFF_WAY);
+        assert!(!keeps_shown(&shown, &other, off));
+    }
+
+    /// A held place counts down along the way and is gone once passed or
+    /// when the way runs more than `HOLD_KEPT_OFF` from it.
+    #[test]
+    fn a_held_place_counts_down_along_the_way_until_passed() {
+        let w = [[0.0, 0.0, 0.0], [1000.0, 0.0, 0.0]];
+        let at = [400.0, 30.0, 0.0];
+        assert!((ahead_along(&w, [0.0; 3], at).unwrap() - 400.0).abs() < 1e-6);
+        assert!((ahead_along(&w, [300.0, 0.0, 0.0], at).unwrap() - 100.0).abs() < 1e-6);
+        assert_eq!(ahead_along(&w, [450.0, 0.0, 0.0], at), None);
+        assert_eq!(ahead_along(&w, [0.0; 3], [400.0, 200.0, 0.0]), None);
+        let space = FormKey {
+            plugin: "a.esm".into(),
+            object_id: 0x3c,
+        };
+        let h = HoldSaid {
+            space: space.clone(),
+            at,
+            side: None,
+        };
+        assert!(h.left(&space, &w, [100.0, 0.0, 0.0]).is_some());
+        let other = FormKey {
+            plugin: "a.esm".into(),
+            object_id: 0x3d,
+        };
+        assert_eq!(h.left(&other, &w, [100.0, 0.0, 0.0]), None);
     }
 
     #[test]
