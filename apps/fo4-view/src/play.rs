@@ -4346,15 +4346,31 @@ mod enabled {
     }
 
     /// `--play-keys-after FILE --play-from SECONDS`: the recorded input's
-    /// commands up to that second, its end left out (the person goes on
-    /// from there).
+    /// commands up to that second, its end left out, and a release at that
+    /// second of each movement key the record still holds there (the
+    /// person goes on from there with nothing held).
     pub fn after_events(script: &fo4_play::input::Script, at: f64) -> Vec<fo4_play::input::Event> {
-        script
+        use fo4_play::input::{Command, Event};
+        let mut out: Vec<Event> = script
             .events
             .iter()
-            .filter(|e| e.t <= at && !matches!(e.command, fo4_play::input::Command::End))
+            .filter(|e| e.t <= at && !matches!(e.command, Command::End))
             .cloned()
-            .collect()
+            .collect();
+        let mut held: Vec<fo4_play::input::Key> = Vec::new();
+        for e in &out {
+            if let Command::Key(k, down) = e.command {
+                held.retain(|h| *h != k);
+                if down {
+                    held.push(k);
+                }
+            }
+        }
+        out.extend(held.into_iter().map(|k| Event {
+            t: at,
+            command: Command::Key(k, false),
+        }));
+        out
     }
 
     /// The heading and pitch (degrees) the last `face` and `pitch`
@@ -5177,7 +5193,9 @@ mod enabled {
             )
             .unwrap();
             let events = after_events(&script, 4.0);
-            assert_eq!(events.len(), 4);
+            // The key still held at the second is let go there.
+            assert_eq!(events.len(), 5);
+            assert_eq!(events[4].to_string(), "4 forward off");
             assert_eq!(after_look(&events), Some((200.0, -5.0)));
             assert!(after_events(&script, 9.0)
                 .iter()
