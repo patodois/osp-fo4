@@ -1441,6 +1441,12 @@ impl Follow {
                     // shown leg walks is not taken.
                     if stays {
                         let _ = writeln!(out, "{t:.3}\tthe shown way stays");
+                        // As the window since the forty-sixth round: its
+                        // narrow stretches looked for again (more of the
+                        // walking world is loaded as the walker goes on).
+                        if let Some(w) = self.way.as_ref() {
+                            self.narrows = self.walker.narrows(w, 6000.0);
+                        }
                     } else if !self.no_keep
                         && self
                             .way
@@ -1466,6 +1472,12 @@ impl Follow {
                             );
                         }
                         self.narrows = self.walker.narrows(&shown, 6000.0);
+                        // `FO4_ROUTE_WALK_ACROSS=1` (measurement only): the
+                        // ground under the way and 64, 128 and 192 units to
+                        // either side, every 32 units of its first 3000.
+                        if std::env::var("FO4_ROUTE_WALK_ACROSS").is_ok_and(|v| v == "1") {
+                            across_profile(&mut out, &self.walker, &shown, t);
+                        }
                         if !self.narrows.is_empty() {
                             let _ = writeln!(
                                 out,
@@ -1542,6 +1554,52 @@ impl Follow {
             }
             break;
         }
+    }
+}
+
+/// `FO4_ROUTE_WALK_ACROSS=1`: the ground across the way `points` (see the
+/// call).
+fn across_profile(out: &mut String, walker: &Walker, points: &[[f64; 3]], t: f64) {
+    let mut along = 0.0;
+    for w in points.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let len = ground(a, b);
+        if len < 1e-6 {
+            continue;
+        }
+        let d = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+        let n = [-d[1], d[0]];
+        let mut u = 0.0;
+        while u < len && along + u <= 3000.0 {
+            let p = [
+                a[0] + d[0] * u,
+                a[1] + d[1] * u,
+                a[2] + (b[2] - a[2]) * u / len,
+            ];
+            let h = walker.ground_below([p[0], p[1], p[2] + 16.0]).map(|g| g.0);
+            let mut row = format!(
+                "{t:.3}\tacross {:.0} at {:.0},{:.0} way z {:.0} ground {}",
+                along + u,
+                p[0],
+                p[1],
+                p[2],
+                h.map_or("-".into(), |z| format!("{z:.0}"))
+            );
+            if let Some(h) = h {
+                for off in [-192.0, -128.0, -64.0, 64.0, 128.0, 192.0] {
+                    let q = [p[0] + n[0] * off, p[1] + n[1] * off, h + 16.0];
+                    let z = walker.ground_below(q).map(|g| g.0);
+                    let _ = write!(
+                        row,
+                        " {off:+.0}:{}",
+                        z.map_or("-".into(), |z| format!("{:.0}", z - h))
+                    );
+                }
+            }
+            let _ = writeln!(out, "{row}");
+            u += 32.0;
+        }
+        along += len;
     }
 }
 

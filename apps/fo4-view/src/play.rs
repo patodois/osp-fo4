@@ -4297,6 +4297,14 @@ mod enabled {
                                             if stays {
                                                 // Quiet: most answers asked
                                                 // again as the walker walks on.
+                                                // Its narrow stretches looked
+                                                // for again (more of the walking
+                                                // world is loaded by now).
+                                                if let Some((_, Ok(w))) = way.as_mut() {
+                                                    w.narrows = self
+                                                        .walker
+                                                        .narrows(&w.points, ROUTE_CHECK_MOST);
+                                                }
                                             } else if keep {
                                                 println!(
                                                     "play: objective route at {:.3} s of the run: the shown leg kept (the newer way turns back while it walks)",
