@@ -8,6 +8,9 @@
 //! nav_point_probe MANIFEST WORLD map X0 Y0 X1 Y1 STEP
 //! ```
 //!
+//! With `NAV_MAP_HEIGHT=BASE` the `map` form prints the highest
+//! triangle's height in 50-unit steps above BASE instead of byte 16.
+//!
 //! The `map` form prints a character grid (north up, one character a
 //! STEP-unit cell) of byte 16 of the triangle whose footprint holds each
 //! cell's centre (the highest such): `.` none, `0` 0x00, `2` 0x02, `4`
@@ -111,6 +114,11 @@ fn map(a: &[String]) -> Result<(), E> {
     let w = ((x1 - x0) / step).ceil() as usize;
     let h = ((y1 - y0) / step).ceil() as usize;
     let mut grid = vec![(f64::NEG_INFINITY, b'.'); w * h];
+    // `NAV_MAP_HEIGHT=BASE`: the highest triangle's height in steps of 50
+    // units above BASE (`0`-`9`, then `a`-`z`) instead of byte 16.
+    let height_base: Option<f64> = std::env::var("NAV_MAP_HEIGHT")
+        .ok()
+        .and_then(|v| v.parse().ok());
     let store = Store::open(&m, &Budget::new(m.limits.max_override_memory))?;
     let b = Budget::new(m.limits.max_memory);
     let cells = fo4_play::route::world_cells(&store, &world, &b);
@@ -147,13 +155,19 @@ fn map(a: &[String]) -> Result<(), E> {
                         let Some(z) = fo4_nav::path::height_in(&c, px, py) else {
                             continue;
                         };
-                        let ch = match tri.flags[0] {
-                            0x00 => b'0',
-                            0x02 => b'2',
-                            0x04 => b'4',
-                            0x01 => b'1',
-                            0x10 => b'h',
-                            _ => b'x',
+                        let ch = match height_base {
+                            Some(base) => {
+                                b"0123456789abcdefghijklmnopqrstuvwxyz"
+                                    [((z - base) / 50.0).clamp(0.0, 35.0) as usize]
+                            }
+                            None => match tri.flags[0] {
+                                0x00 => b'0',
+                                0x02 => b'2',
+                                0x04 => b'4',
+                                0x01 => b'1',
+                                0x10 => b'h',
+                                _ => b'x',
+                            },
                         };
                         let g = &mut grid[j * w + i];
                         if z > g.0 {

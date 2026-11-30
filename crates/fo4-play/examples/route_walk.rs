@@ -52,6 +52,11 @@
 //! beside what this build's line says there; since the forty-sixth
 //! round also a `words:` row with the window's own words
 //! (`fo4_play::words`) at each change.
+//! Since the forty-ninth round `--play-guide X,Y,Z` among the play options
+//! (as the window: `fo4_play::words::Guide`) leads the line to those
+//! points in turn instead of X Y Z, the walk arrived when the line says the
+//! guided way's end; each narrow stretch shown is a `narrow at` line (what
+//! stands under its middle, the ground across it).
 //! `FO4_ROUTE_WALK_ROUND40=1`: round 40's choices instead (each request
 //! its own refused places, every newer answer taken, no fold of short
 //! legs, a hold with no side said as `turn back`), for a comparison.
@@ -120,6 +125,10 @@ struct Follow {
     /// `FO4_ROUTE_WALK_OBJECTIVE=1`: the aid's objective (see the module
     /// note) and what reading it keeps.
     objective: Option<ObjectiveFollow>,
+    /// `--play-guide` (since the forty-ninth round): the points the line
+    /// leads to in turn instead of the point X Y Z, the last the walk's end
+    /// (arrived when the line says its end).
+    guide: Option<fo4_play::words::Guide>,
     /// Where the walk ends (X Y Z).
     end: [f64; 3],
     /// The bearing the walker faces (degrees from +X toward +Y), from the
@@ -539,6 +548,30 @@ impl Follow {
         if t < self.after || self.arrived {
             return;
         }
+        // The guided way's point now (since the forty-ninth round).
+        if let Some(g) = self.guide.as_mut() {
+            if let Some(p) = g.aim(feet) {
+                if ground(p, self.to) > 1.0 {
+                    let _ = writeln!(
+                        self.lines.borrow_mut(),
+                        "{t:.3}\tguide {:.0},{:.0},{:.0}, {:.0} units from the feet",
+                        p[0],
+                        p[1],
+                        p[2],
+                        ground(p, feet)
+                    );
+                    self.to = p;
+                    self.asked_from = None;
+                    self.avoid.clear();
+                    // As the window: a way to another point is not kept
+                    // over the newer answer (`play::ROUTE_SAME_GOAL`).
+                    self.way = None;
+                    self.shown_check = None;
+                    self.shown_refused = false;
+                    self.hold_said = None;
+                }
+            }
+        }
         // The status line's objective: the point it aims at now.
         if let Some(o) = self.objective.as_mut() {
             let (aim, note) = o.aim(run, &space, feet);
@@ -585,7 +618,11 @@ impl Follow {
             self.probe_at.remove(0);
             self.probe_here(feet, t);
         }
-        if !self.record && ground(feet, self.end) <= ARRIVED {
+        let arrived = match &self.guide {
+            Some(g) => g.ended(feet),
+            None => ground(feet, self.end) <= ARRIVED,
+        };
+        if !self.record && arrived {
             self.arrived = true;
             let _ = writeln!(
                 self.lines.borrow_mut(),
@@ -996,6 +1033,12 @@ impl Follow {
                 )
             }
             None => fo4_play::words::aim_line(feet, heading, &aim),
+        };
+        // As the window since the forty-ninth round (`--play-guide`): the
+        // guided way's words.
+        let line = match &self.guide {
+            Some(g) => g.line(feet, &line),
+            None => line,
         };
         // The held cue (`hud::held_cue`): after half a second held, kept up
         // to 8 s after while the feet stay within 60 units (8 before the
@@ -1569,6 +1612,44 @@ impl Follow {
                                         .check_way(&route::rest_from(old, feet), 1500.0)
                                         .is_some_and(|c| c.refused.is_none()))
                         });
+                    // As the window since the forty-ninth round: of a
+                    // refused shown way and a newer answer whose ways were
+                    // all refused, the shorter stays.
+                    // Not while held (the fork's sloppy person, held at the
+                    // refused place itself, read `held 3 units ahead, pass it
+                    // on the left` for the rest of its walk).
+                    let refused_pair = !self.round40
+                        && !self.no_keep
+                        && !held_now
+                        && self.shown_refused
+                        && shown_check.as_ref().is_some_and(|c| c.refused.is_some())
+                        && self
+                            .way
+                            .as_ref()
+                            .is_some_and(|old| route::keeps_refused_shown(old, &shown, feet));
+                    // Over a newer way the check passes, much longer, while
+                    // the shown way's hold is far on.
+                    let far_stays = !self.round40
+                        && !self.no_keep
+                        && self.shown_refused
+                        && shown_check.as_ref().is_some_and(|c| c.refused.is_none())
+                        && match (
+                            self.way.as_ref(),
+                            self.shown_check.as_ref().and_then(|c| c.refused.as_ref()),
+                        ) {
+                            (Some(old), Some((at, _, _))) => {
+                                route::keeps_refused_far(old, &shown, feet, *at)
+                            }
+                            _ => false,
+                        };
+                    // Turning back to it only while the newer is not much
+                    // longer.
+                    let refused_stays = far_stays
+                        || (refused_pair
+                            && self
+                                .way
+                                .as_ref()
+                                .is_some_and(|old| route::much_longer(old, &shown, feet)));
                     // As the window since the forty-seventh round: a shown
                     // way that turns back from the facing gives way to a
                     // newer one that does not.
@@ -1583,7 +1664,8 @@ impl Follow {
                                 .is_some_and(|old| route::turns_back(old, feet, f))
                                 && !route::turns_back(&shown, feet, f)
                         });
-                    let stays = stays && !ahead_now;
+                    let stays = ((stays || refused_pair) && !ahead_now) || refused_stays;
+                    let ahead_now = ahead_now && !refused_stays;
                     // As the window: a newer way that turns back while the
                     // shown leg walks is not taken.
                     if stays {
@@ -1641,6 +1723,45 @@ impl Follow {
                                     .collect::<Vec<_>>()
                                     .join("; ")
                             );
+                            // Since the forty-ninth round, for the notes: what
+                            // stands under each stretch's middle and how low
+                            // the ground lies across it.
+                            for [a, z] in &self.narrows {
+                                let m = [
+                                    (a[0] + z[0]) / 2.0,
+                                    (a[1] + z[1]) / 2.0,
+                                    (a[2] + z[2]) / 2.0 + 16.0,
+                                ];
+                                let d = {
+                                    let v = [z[0] - a[0], z[1] - a[1]];
+                                    let l = v[0].hypot(v[1]).max(1e-6);
+                                    [-v[1] / l, v[0] / l]
+                                };
+                                let under = self.walker.ground_reference_below(m);
+                                let across: Vec<String> =
+                                    [-192.0, -128.0, -64.0, 64.0, 128.0, 192.0]
+                                        .iter()
+                                        .map(|o| {
+                                            self.walker
+                                                .ground_below([
+                                                    m[0] + d[0] * o,
+                                                    m[1] + d[1] * o,
+                                                    m[2] + 400.0,
+                                                ])
+                                                .map_or("-".to_string(), |(h, _)| {
+                                                    format!("{:.0}", h - m[2] + 16.0)
+                                                })
+                                        })
+                                        .collect();
+                                let _ = writeln!(
+                                    out,
+                                    "{t:.3}\tnarrow at {:.0},{:.0}: under {:?}, across -192..192 {}",
+                                    m[0],
+                                    m[1],
+                                    under.map(|(h, k)| (h.round(), k.map(|k| fo4_scene::timeline::key_text(&k)))),
+                                    across.join(" ")
+                                );
+                            }
                         }
                         self.way = Some(shown);
                         self.crossings = shown_crossings;
@@ -1934,7 +2055,8 @@ fn run() -> Result<(), E> {
                 conditions: play.objective_target_conditions,
                 ..ObjectiveFollow::default()
             }),
-        end: to,
+        end: play.guide.last().copied().unwrap_or(to),
+        guide: (!play.guide.is_empty()).then(|| fo4_play::words::Guide::new(play.guide.clone())),
         heading: None,
         reversals: reversals.clone(),
         round40: std::env::var("FO4_ROUTE_WALK_ROUND40").is_ok_and(|v| v == "1"),

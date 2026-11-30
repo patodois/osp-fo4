@@ -591,6 +591,14 @@ impl GoRound {
     }
 }
 
+/// The unit direction on the ground from `a` to `b`; `None` when they
+/// stand together.
+fn unit2(a: [f64; 3], b: [f64; 3]) -> Option<[f64; 2]> {
+    let d = [b[0] - a[0], b[1] - a[1]];
+    let l = d[0].hypot(d[1]);
+    (l > 1e-9).then(|| [d[0] / l, d[1] / l])
+}
+
 /// The ground distance between two points.
 fn ground2(a: [f64; 3], b: [f64; 3]) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
@@ -828,6 +836,71 @@ pub fn next_slide(
         },
     })
 }
+
+/// A direction key held while the feet barely move, whatever the ticks
+/// say (`--play-held-cue`, a viewer aid; since the forty-ninth round: the
+/// 47th L held the forward key 3.1 s against a fence and moved under 3
+/// units, its ticks stepping up and settling back, none blocked, so no
+/// hold began and the line went on saying `next turn 942 units ahead`):
+/// the second the keys went down (or the feet last left [`STALL_REACH`] of
+/// where it began) and the feet then. Once [`STALL_SECONDS`] were keyed
+/// within [`STALL_REACH`] it is a hold ([`Stall::stalls`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stall {
+    pub since: f64,
+    pub at: [f64; 3],
+}
+
+/// How long (seconds) a direction key held with the feet within
+/// [`STALL_REACH`] (units on the ground) of where it began makes a hold
+/// ([`Stall`]).
+pub const STALL_SECONDS: f64 = 1.0;
+pub const STALL_REACH: f64 = 30.0;
+
+impl Stall {
+    /// Whether the stall is a hold at second `t`.
+    pub fn stalls(&self, t: f64) -> bool {
+        t - self.since >= STALL_SECONDS - 1e-9
+    }
+}
+
+/// The stall after one tick ending at `t` ([`Stall`]): `keys`, whether a
+/// direction key is held; the feet `before` the tick and after it.
+pub fn next_stall(
+    prev: Option<Stall>,
+    t: f64,
+    dt: f64,
+    keys: bool,
+    before: [f64; 3],
+    feet: [f64; 3],
+) -> Option<Stall> {
+    if !keys {
+        return None;
+    }
+    let across = |a: [f64; 3]| (a[0] - feet[0]).hypot(a[1] - feet[1]);
+    match prev {
+        Some(s) if across(s.at) < STALL_REACH => Some(s),
+        _ => Some(Stall {
+            since: t - dt,
+            at: before,
+        }),
+    }
+}
+
+/// How far the way's height may lie from the ground under it for that
+/// ground to be read as narrow ([`Walker::narrows`]; a viewer's policy since
+/// the forty-ninth round, 16 before: the way's corners on the creek's banks
+/// lie some 30 units above the footbridge's planks between them, and the
+/// 47th L's line never named the footbridge), and how high above the
+/// ground a side is looked at again when nothing lies under the first look
+/// (the ground there rises above it: a gully, no drop; the 47th L read
+/// `narrow crossing 721 units ahead` for a gully on the slope 2,900 units
+/// before the footbridge).
+pub const NARROW_WAY_OFF: f64 = 48.0;
+/// How far from a corner of the way (units) a drop beside it moves the
+/// corner off it (`Walker::settle_way`, since the forty-ninth round).
+pub const CORNER_DROP_CLEAR: f64 = 96.0;
+pub const NARROW_RISE: f64 = 400.0;
 
 /// How the walker looks for narrow ground along a way ([`Walker::narrows`];
 /// a viewer's policy): every this many units along it, this far to either
@@ -1296,6 +1369,7 @@ pub struct Walker {
     /// along what it meets over the presses of its keys ([`Slide`]).
     held: Option<Held>,
     slide: Option<Slide>,
+    stall: Option<Stall>,
     /// The grid squares of the walking world whose terrain is loaded
     /// (`crate::world::Built::land`), for `--play-land-edge`.
     land: Option<std::collections::BTreeSet<[i32; 2]>>,
@@ -1483,6 +1557,7 @@ impl Walker {
             platforms_logged: Vec::new(),
             held: None,
             slide: None,
+            stall: None,
             land: None,
             toggled_open: Default::default(),
             nowait: false,
@@ -3168,7 +3243,87 @@ impl Walker {
                 None => out.crowded += 1,
             }
         }
+        // Since the forty-ninth round: a corner with a drop beside it is
+        // moved off the drop.
+        for i in 1..n.saturating_sub(1) {
+            let p = points[i];
+            if !self.loaded_at(p) {
+                continue;
+            }
+            let along = [
+                unit2(p, points[i + 1]).unwrap_or([0.0; 2]),
+                unit2(p, points[i - 1]).unwrap_or([0.0; 2]),
+            ];
+            if let Some(q) = self.off_drop(p, along, clear) {
+                points[i] = q;
+                out.moved += 1;
+            }
+        }
         out
+    }
+
+    /// Where a corner of the way at `p` stands off a drop beside it (a
+    /// viewer's policy since the forty-ninth round: the sloppy person led
+    /// over the large wooden deck walked a turn's distance and some more
+    /// and stepped off the deck's broken end beside the corner): a drop
+    /// (`Walker::side_drops`) within [`CORNER_DROP_CLEAR`] in one of eight
+    /// directions not within 60 degrees of the way's legs from the corner
+    /// (`along`: a way that goes down a drop keeps its corner at the top)
+    /// moves the corner away from the drops, in steps of [`CORNER_STEP`] up
+    /// to [`CORNER_MOVE_MOST`], to the first place on the corner's ground
+    /// (within [`NARROW_DROP`] of its height) with no such drop and no
+    /// solid within `clear`; `None` when none is beside it or none is
+    /// found.
+    fn off_drop(&self, p: [f64; 3], along: [[f64; 2]; 2], clear: f64) -> Option<[f64; 3]> {
+        let ground = |q: [f64; 3]| self.ground_below([q[0], q[1], q[2] + NARROW_SIDE_FROM]);
+        let (h, _) = ground(p)?;
+        let dirs: Vec<[f64; 2]> = (0..8)
+            .map(|k| {
+                let a = f64::from(k) * std::f64::consts::FRAC_PI_4;
+                [a.cos(), a.sin()]
+            })
+            .filter(|d| {
+                along
+                    .iter()
+                    .all(|l| d[0] * l[0] + d[1] * l[1] < 60.0_f64.to_radians().cos())
+            })
+            .collect();
+        let drops = |q: [f64; 3], hq: f64| -> [f64; 2] {
+            let mut push = [0.0, 0.0];
+            for d in &dirs {
+                let mut o = CORNER_STEP * 2.0;
+                while o <= CORNER_DROP_CLEAR + 1e-9 {
+                    let x = [q[0] + d[0] * o, q[1] + d[1] * o, hq + NARROW_SIDE_FROM];
+                    if self.side_drops(x, hq) {
+                        push[0] -= d[0];
+                        push[1] -= d[1];
+                        break;
+                    }
+                    o += CORNER_STEP * 2.0;
+                }
+            }
+            push
+        };
+        let push = drops(p, h);
+        let len = push[0].hypot(push[1]);
+        if len <= 1e-9 {
+            return None;
+        }
+        let dir = [push[0] / len, push[1] / len];
+        let mut d = CORNER_STEP;
+        while d <= CORNER_MOVE_MOST + 1e-9 {
+            let q = [p[0] + dir[0] * d, p[1] + dir[1] * d, p[2]];
+            if let Some((hq, _)) = ground(q) {
+                if (hq - h).abs() <= NARROW_DROP
+                    && drops(q, hq) == [0.0, 0.0]
+                    && self.crowded(q, clear).is_none()
+                {
+                    return Some([q[0], q[1], p[2] + (hq - h)]);
+                }
+            }
+            d += CORNER_STEP;
+        }
+        None
     }
 
     /// How many units of `points` (from the leg nearest the feet on, as far
@@ -3451,10 +3606,7 @@ impl Walker {
                         p[1] + s * o * n[1],
                         h + NARROW_SIDE_FROM,
                     ];
-                    if self
-                        .ground_below(q)
-                        .is_none_or(|(z, _)| z < h - NARROW_DROP)
-                    {
+                    if self.side_drops(q, h) {
                         break;
                     }
                     w = o;
@@ -3470,7 +3622,7 @@ impl Walker {
         let Some((h, _)) = self.ground_below([p[0], p[1], p[2] + NARROW_SIDE_FROM]) else {
             return false;
         };
-        if (p[2] - h).abs() > NARROW_SIDE_FROM {
+        if (p[2] - h).abs() > NARROW_WAY_OFF {
             return false;
         }
         [1.0, -1.0].iter().all(|s| {
@@ -3479,9 +3631,22 @@ impl Walker {
                 p[1] + s * NARROW_SIDE * n[1],
                 h + NARROW_SIDE_FROM,
             ];
-            self.ground_below(q)
-                .is_none_or(|(z, _)| z < h - NARROW_DROP)
+            self.side_drops(q, h)
         })
+    }
+
+    /// Whether the ground looked at from `q` (above the side of narrow
+    /// ground at height `h`) drops: nothing under `q` and nothing above it
+    /// within [`NARROW_RISE`] either (ground that rises above `q` is no
+    /// drop; since the forty-ninth round), or ground more than
+    /// [`NARROW_DROP`] below `h`.
+    fn side_drops(&self, q: [f64; 3], h: f64) -> bool {
+        match self.ground_below(q) {
+            Some((z, _)) => z < h - NARROW_DROP,
+            None => self
+                .ground_below([q[0], q[1], q[2] + NARROW_RISE])
+                .is_none_or(|(z, _)| z < h - NARROW_DROP),
+        }
     }
 
     /// The highest surface of the walking world as the walker stands in it
@@ -3494,6 +3659,13 @@ impl Walker {
             .space()
             .ray_down(at[0], at[1], at[2])
             .map(|h| (h.z, h.normal[2]))
+    }
+
+    /// [`Walker::ground_below`] with the placed reference whose collision
+    /// it is (`None`: the terrain or no reference). Reads only.
+    pub fn ground_reference_below(&self, at: [f64; 3]) -> Option<(f64, Option<FormKey>)> {
+        let h = self.live.space().ray_down(at[0], at[1], at[2])?;
+        Some((h.z, self.live.reference_of_source(h.source)))
     }
 
     /// Whether the run made the reference absent as the walker reads the
@@ -3831,6 +4003,7 @@ impl Walker {
             }
             self.t = until;
             self.held = None;
+            self.stall = None;
             actions.extend(self.commands()?);
             self.report_platforms();
             let mut log = self.log.borrow_mut();
@@ -3917,6 +4090,20 @@ impl Walker {
                         })
                     }
                 }
+            }
+            // A key held with the feet barely moving is a hold too
+            // (since the forty-ninth round).
+            self.stall = next_stall(self.stall, to, dt, keys, before.0, s.feet);
+            // The walker's own hold, when there is one, stands.
+            if let (Some(st), None) = (self.stall.filter(|x| x.stalls(to)), self.held) {
+                self.held = Some(Held {
+                    since: st.since,
+                    at: s.feet,
+                    top,
+                    edge,
+                    toward,
+                    source: None,
+                });
             }
             if let (Some(h), true, Some(w)) = (self.held.as_mut(), s.blocked, s.wall) {
                 h.source = Some(w.source);
@@ -6395,6 +6582,158 @@ mod tests {
         assert_eq!(half, vec![48.0]);
         let off_centre = w.narrow_half_width([100.0, 30.0, 200.0], [0.0, 1.0]);
         assert_eq!(off_centre, 16.0);
+    }
+
+    /// The 47th L's slope: a gully 30 units deep read as narrow ground (the
+    /// sides' look began below the ground there and found nothing), and the
+    /// footbridge missed because the way ran 30 units above its planks
+    /// (forty-ninth round). A gully is no narrow ground; the bridge is,
+    /// with the way above it.
+    /// The sloppy person led over the deck walked a turn's distance and
+    /// more and stepped off beside the corner (forty-ninth round): a corner
+    /// with a drop beside it is moved off it; one whose legs go down the
+    /// drop keeps its place.
+    #[test]
+    fn a_corner_beside_a_drop_is_moved_off_it() {
+        let b = Budget::new(1 << 24);
+        let quad = |x0: f64, x1: f64, y0: f64, y1: f64, z: f64| {
+            [
+                [[x0, y0, z], [x1, y0, z], [x1, y1, z]],
+                [[x0, y0, z], [x1, y1, z], [x0, y1, z]],
+            ]
+        };
+        let mut world = World::new();
+        // A deck 400 wide along x ending at y = 200, 200 above the ground.
+        for (n, q) in [
+            quad(-1000.0, 1000.0, -200.0, 200.0, 200.0),
+            quad(-1000.0, 1000.0, 200.0, 1000.0, 0.0),
+        ]
+        .iter()
+        .enumerate()
+        {
+            world.add_triangles(q, &format!("part{n}"), &b).unwrap();
+        }
+        world.rebuild(256.0, &b).unwrap();
+        let mut w = Walker::new(
+            world,
+            vec![None; 2],
+            Script::parse("0 end\n").unwrap(),
+            Options::default(),
+        )
+        .unwrap();
+        let start = Point {
+            t: 0.0,
+            space: key(1),
+            pos: [-900.0, 0.0, 205.0],
+            facing: None,
+        };
+        let _ = w.step(0.0, Some(&start)).unwrap();
+        // A corner 40 units from the edge, the way going on along the deck.
+        let mut way = vec![
+            [-800.0, 0.0, 200.0],
+            [0.0, 160.0, 200.0],
+            [800.0, 0.0, 200.0],
+        ];
+        w.settle_way(&mut way);
+        assert!(way[1][1] <= 200.0 - CORNER_DROP_CLEAR + 1e-6, "{way:?}");
+        assert!(way[1][1] > 0.0, "{way:?}");
+        // A way that goes down off the edge there keeps the corner.
+        let mut down = vec![[-800.0, 0.0, 200.0], [0.0, 160.0, 200.0], [0.0, 800.0, 0.0]];
+        w.settle_way(&mut down);
+        assert_eq!(down[1], [0.0, 160.0, 200.0]);
+    }
+
+    #[test]
+    fn a_gully_is_not_narrow_and_a_bridge_under_a_high_way_is() {
+        let b = Budget::new(1 << 24);
+        let quad = |x0: f64, x1: f64, y0: f64, y1: f64, z: f64| {
+            [
+                [[x0, y0, z], [x1, y0, z], [x1, y1, z]],
+                [[x0, y0, z], [x1, y1, z], [x0, y1, z]],
+            ]
+        };
+        let walker = |parts: &[[[[f64; 3]; 3]; 2]]| {
+            let mut world = World::new();
+            for (n, q) in parts.iter().enumerate() {
+                world.add_triangles(q, &format!("part{n}"), &b).unwrap();
+            }
+            world.rebuild(256.0, &b).unwrap();
+            Walker::new(
+                world,
+                vec![None; parts.len()],
+                Script::parse("0 end\n").unwrap(),
+                Options::default(),
+            )
+            .unwrap()
+        };
+        // A gully 100 wide along x, its floor at 0, the ground beside it
+        // at 30.
+        let gully = walker(&[
+            quad(-1000.0, 1000.0, -50.0, 50.0, 0.0),
+            quad(-1000.0, 1000.0, 50.0, 1000.0, 30.0),
+            quad(-1000.0, 1000.0, -1000.0, -50.0, 30.0),
+        ]);
+        let way = [[-500.0, 0.0, 0.0], [500.0, 0.0, 0.0]];
+        assert!(gully.narrows(&way, 6000.0).is_empty());
+        // A bridge 100 wide over a bed 140 below, the way 30 above it.
+        let bridge = walker(&[
+            quad(-1000.0, 0.0, -1000.0, 1000.0, 200.0),
+            quad(400.0, 1400.0, -1000.0, 1000.0, 200.0),
+            quad(0.0, 400.0, -1000.0, 1000.0, 60.0),
+            quad(0.0, 400.0, -50.0, 50.0, 200.0),
+        ]);
+        let way = [[-500.0, 0.0, 230.0], [1300.0, 0.0, 230.0]];
+        assert_eq!(bridge.narrows(&way, 6000.0).len(), 1);
+    }
+
+    /// The 47th L's 3.1 s of the forward key against a fence: the ticks
+    /// stepped up and settled back, none blocked, the feet jittering a
+    /// fraction of a unit. No hold began from the ticks; the stall is one
+    /// after a second keyed, and a walk of the keys or letting them go ends
+    /// it.
+    #[test]
+    fn a_key_held_a_second_without_moving_is_a_hold() {
+        let dt = 1.0 / 60.0;
+        let mut held = None;
+        let mut stall = None;
+        let mut t = 50.0;
+        let mut feet = [0.0, 0.0, 0.0];
+        let mut first = None;
+        for k in 0..190 {
+            let before = feet;
+            // Up a step and back, never blocked.
+            feet = [0.08 * f64::from(k % 3), 0.0, 0.0];
+            t += dt;
+            held = next_held(held, t, true, false, feet, None, false, None);
+            stall = next_stall(stall, t, dt, true, before, feet);
+            if first.is_none() && stall.is_some_and(|s: Stall| s.stalls(t)) {
+                first = Some(t);
+            }
+        }
+        assert!(held.is_none(), "no blocked tick, no hold of its own");
+        let at = first.expect("the stall is a hold");
+        assert!((at - 50.0 - STALL_SECONDS).abs() < 2.0 * dt, "{at}");
+        assert_eq!(stall.unwrap().since, 50.0);
+        // Creeping 20 units in a second is still one.
+        let mut s = None;
+        let mut f = [0.0; 3];
+        for k in 0..61 {
+            let b = f;
+            f = [f64::from(k) / 3.0, 0.0, 0.0];
+            s = next_stall(s, 10.0 + f64::from(k) * dt, dt, true, b, f);
+        }
+        assert!(s.is_some_and(|x| x.stalls(11.0)));
+        // Walking: each STALL_REACH begins it again, never a second.
+        let mut s = None;
+        let mut f = [0.0; 3];
+        for k in 0..120 {
+            let b = f;
+            f = [5.0 * f64::from(k), 0.0, 0.0];
+            s = next_stall(s, 10.0 + f64::from(k) * dt, dt, true, b, f);
+            assert!(s.is_some_and(|x| !x.stalls(10.0 + f64::from(k) * dt)));
+        }
+        // Keys let go: none.
+        assert!(next_stall(s, 20.0, dt, false, f, f).is_none());
     }
 
     #[test]

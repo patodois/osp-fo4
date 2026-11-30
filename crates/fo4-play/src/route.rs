@@ -876,6 +876,64 @@ pub fn keeps_shown_over(
     }
 }
 
+/// Whether a shown way the check refused (`shown`) stays over a newer
+/// answer whose ways were all refused too (`new`; a viewer's policy since
+/// the forty-ninth round: in the lift's yard the short way was refused
+/// where its leg brushes a fixed piece a person walks past, the way round
+/// the yard's edge was refused at a fall, and each request asked again
+/// replaced the shorter refused way with the longer one, the way growing
+/// by half between two reads): the feet no more than [`KEEP_OFF_WAY_FAR`]
+/// off it and the newer way's rest from the feet not shorter by more than
+/// [`KEEP_SHORTER`] than the shown one's. Of two ways that are both held
+/// somewhere, the shorter one is said.
+pub fn keeps_refused_shown(shown: &[[f64; 3]], new: &[[f64; 3]], feet: [f64; 3]) -> bool {
+    let (Some(o), Some(n)) = (next_turn(shown, feet), next_turn(new, feet)) else {
+        return false;
+    };
+    off_way(shown, feet) <= KEEP_OFF_WAY_FAR && n.left + KEEP_SHORTER >= o.left
+}
+
+/// How much longer (a factor) than the shown way's rest from the feet a
+/// newer answer may be before a refused shown way stays over it even when
+/// it turns back from the facing ([`much_longer`]; a viewer's policy since
+/// the forty-ninth round).
+pub const JUMP_MOST: f64 = 1.2;
+
+/// Whether the newer way's rest from the feet is more than [`JUMP_MOST`]
+/// times the shown one's (the sloppy person in the lift's yard turned to
+/// the way out it was told, the short refused way then lay behind it, and
+/// a way round the yard 60% longer replaced it).
+pub fn much_longer(shown: &[[f64; 3]], new: &[[f64; 3]], feet: [f64; 3]) -> bool {
+    match (next_turn(shown, feet), next_turn(new, feet)) {
+        (Some(o), Some(n)) => n.left > JUMP_MOST * o.left,
+        _ => false,
+    }
+}
+
+/// How far ahead along the shown way (units) its hold must lie for the
+/// shown way to stay over a newer one the check passes that is much longer
+/// ([`keeps_refused_far`]).
+pub const HOLD_KEPT_AHEAD: f64 = 600.0;
+
+/// Whether a shown way the check refused at `hold` stays over a newer
+/// answer the check passes (a viewer's policy since the forty-ninth round:
+/// in the sloppy walks from the lift a shown way held at a fixed piece
+/// near the street, some 2,900 units on, gave way to one twice as long
+/// while the person walked on it): the feet no more than
+/// [`KEEP_OFF_WAY_FAR`] off it, the hold more than [`HOLD_KEPT_AHEAD`] on
+/// along it (or passed), and the newer way [`much_longer`]. Nearer the
+/// hold the check, asked again from nearer, decides.
+pub fn keeps_refused_far(
+    shown: &[[f64; 3]],
+    new: &[[f64; 3]],
+    feet: [f64; 3],
+    hold: [f64; 3],
+) -> bool {
+    off_way(shown, feet) <= KEEP_OFF_WAY_FAR
+        && much_longer(shown, new, feet)
+        && hold_ahead(shown, feet, hold).is_none_or(|l| l > HOLD_KEPT_AHEAD)
+}
+
 /// How far along the way `points` (game units on the ground) the place
 /// `at` lies ahead of the feet: `None` once the feet are past it (its
 /// nearest point on the way lies behind theirs) or when it lies more than
@@ -995,6 +1053,17 @@ pub const NARROW_SAID_WITHIN: f64 = 600.0;
 /// more than the stretch's half width ([`Way::narrow_half`]); `None`
 /// otherwise.
 pub fn line_up(w: &Way, feet: [f64; 3]) -> Option<f64> {
+    let (off, half, _, _) = line_up_at(w, feet)?;
+    (off.abs() > half).then_some(off)
+}
+
+/// For the next narrow stretch of the way nearer than [`LINE_UP_WITHIN`]
+/// whose entry the feet have not reached: the signed distance across from
+/// the feet to the line through its entry along its direction (left
+/// positive, as [`line_up`]), its half width, how far along the way its
+/// entry lies, and its direction on the ground (since the forty-ninth
+/// round, for the facing's part of lining up).
+pub fn line_up_at(w: &Way, feet: [f64; 3]) -> Option<(f64, f64, f64, [f64; 2])> {
     let (i, l) = w.narrows.iter().enumerate().find_map(|(i, [a, z])| {
         hold_ahead(&w.points, feet, *z).filter(|l| *l > 0.0)?;
         hold_ahead(&w.points, feet, *a).map(|l| (i, l))
@@ -1016,7 +1085,7 @@ pub fn line_up(w: &Way, feet: [f64; 3]) -> Option<f64> {
     // Left of the axis's direction positive: where the axis lies from the
     // feet.
     let off = d[0] * (a[1] - feet[1]) - d[1] * (a[0] - feet[0]);
-    (off.abs() > half).then_some(off)
+    Some((off, half, l, d))
 }
 
 /// The first of `stretches` along the way `points` the feet have not left
@@ -2004,6 +2073,38 @@ mod tests {
         assert!(keeps_shown_over(&shown, &short, feet, true));
         assert!(!keeps_shown_over(&shown, &short, feet, false));
         assert!(!keeps_shown_over(&shown, &short, off, true));
+    }
+
+    /// The lift's yard in the 47th L and the sloppy walks of the
+    /// forty-eighth round: a refused short way gave way to a refused way
+    /// round half as long again. Of two refused ways the shorter one stays,
+    /// up to `KEEP_OFF_WAY_FAR` off it; a clearly shorter newer one is
+    /// taken.
+    #[test]
+    fn a_refused_way_stays_over_a_longer_refused_one() {
+        let shown = [[0.0, 0.0, 0.0], [0.0, 1000.0, 0.0], [0.0, 2000.0, 0.0]];
+        let round = [
+            [0.0, 0.0, 0.0],
+            [-1500.0, 0.0, 0.0],
+            [-1500.0, 2000.0, 0.0],
+            [0.0, 2000.0, 0.0],
+        ];
+        let feet = [250.0, 300.0, 0.0];
+        assert!(off_way(&shown, feet) > KEEP_OFF_WAY);
+        assert!(keeps_refused_shown(&shown, &round, feet));
+        // Before the forty-ninth round only an unrefused shown way stayed
+        // and only within KEEP_OFF_WAY over a refused answer.
+        assert!(!keeps_shown_over(&shown, &round, feet, true));
+        // Too far off it, or a newer way clearly shorter: the newer one.
+        assert!(!keeps_refused_shown(&shown, &round, [500.0, 300.0, 0.0]));
+        let much = [[250.0, 300.0, 0.0], [250.0, 320.0, 0.0]];
+        assert!(!keeps_refused_shown(&shown, &much, feet));
+        // The way round is more than JUMP_MOST times the shown one's rest.
+        assert!(much_longer(&shown, &round, feet));
+        assert!(!much_longer(&shown, &shown, feet));
+        // Over a newer way the check passes: only while the hold is far on.
+        assert!(keeps_refused_far(&shown, &round, feet, [0.0, 1900.0, 0.0]));
+        assert!(!keeps_refused_far(&shown, &round, feet, [0.0, 500.0, 0.0]));
     }
 
     /// A held place counts down along the way and is gone once passed or

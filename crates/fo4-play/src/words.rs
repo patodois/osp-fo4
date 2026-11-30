@@ -64,7 +64,7 @@ fn route_line_door_pick(
             // to try where no walk passed, and the 43rd L at a creek
             // moved sideways only); where none passes, how far to back
             // off (`crate::walker::Walker::go_round`).
-            match c.room.and_then(|r| r.words()) {
+            match c.room.and_then(|r| room_words_from(r, left)) {
                 _ if door => format!("a door {left:.0} units {at_side}, open it"),
                 Some(w) => format!("held {left:.0} units {at_side}, {w}"),
                 // No side at all (before the walker stands): never
@@ -104,6 +104,91 @@ fn route_line_door_pick(
     match line.strip_suffix(')') {
         Some(head) if head.contains("(way ") => format!("{head}, {words})"),
         _ => line,
+    }
+}
+
+/// How much farther than its back-off (units along the way) a held place
+/// may lie and the back-off still be said with it ([`room_words_from`]).
+pub const BACK_SAID_SLACK: f64 = 32.0;
+
+/// The words of the room found at a held place said `left` units before
+/// it (viewer policy since the forty-ninth round: the sloppy person in the
+/// lift's yard read `held 265 units ahead, back off 200 units`, backed off
+/// as told, read `held 505 units ahead, back off 200 units` and backed off
+/// again, 665 units off the way): a back-off is said only while the place
+/// lies within the back-off ([`BACK_SAID_SLACK`] more); farther, only the
+/// side it leads to (`pass it on the left`), or nothing.
+pub fn room_words_from(room: crate::walker::Room, left: f64) -> Option<String> {
+    match room {
+        crate::walker::Room::Back { units, left: side }
+            if left > f64::from(units) + BACK_SAID_SLACK =>
+        {
+            side.map(|l| {
+                if l {
+                    "pass it on the left".to_string()
+                } else {
+                    "pass it on the right".to_string()
+                }
+            })
+        }
+        r => r.words(),
+    }
+}
+
+/// How near (units on the ground) a guided point counts as reached
+/// ([`Guide`]).
+pub const GUIDE_REACHED: f64 = 150.0;
+
+/// What the line says at the last guided point ([`Guide`]).
+pub const GUIDE_END: &str = "guide: here - the guided way ends here";
+
+/// The points a later start's line leads to in turn instead of the
+/// objective's target (`--play-guide`; viewer guidance since the
+/// forty-ninth round, nothing about the game: the fork's line ended at a
+/// house and no session walked the large wooden deck, so a third start
+/// leads over it to its far end). Each point is passed once the feet come
+/// within [`GUIDE_REACHED`] of it; the last is the way's end.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Guide {
+    pub points: Vec<[f64; 3]>,
+    pub next: usize,
+}
+
+impl Guide {
+    pub fn new(points: Vec<[f64; 3]>) -> Guide {
+        Guide { points, next: 0 }
+    }
+
+    /// The point the line leads to from `feet` (points reached passed);
+    /// `None` with no points.
+    pub fn aim(&mut self, feet: [f64; 3]) -> Option<[f64; 3]> {
+        let ground = |p: [f64; 3]| (p[0] - feet[0]).hypot(p[1] - feet[1]);
+        while self.next + 1 < self.points.len() && ground(self.points[self.next]) <= GUIDE_REACHED {
+            self.next += 1;
+        }
+        self.points.get(self.next).copied()
+    }
+
+    /// Whether the feet stand at the last point (every one before it
+    /// passed).
+    pub fn ended(&self, feet: [f64; 3]) -> bool {
+        self.next + 1 == self.points.len()
+            && self
+                .points
+                .last()
+                .is_some_and(|p| (p[0] - feet[0]).hypot(p[1] - feet[1]) <= GUIDE_REACHED)
+    }
+
+    /// The objective aid's line for the guided way: `guide: ...` in place
+    /// of `objective: ...`, [`GUIDE_END`] at the end.
+    pub fn line(&self, feet: [f64; 3], line: &str) -> String {
+        if self.ended(feet) {
+            return GUIDE_END.to_string();
+        }
+        match line.strip_prefix("objective: ") {
+            Some(rest) => format!("guide: {rest}"),
+            None => line.to_string(),
+        }
     }
 }
 
@@ -488,16 +573,23 @@ pub fn crossing_words(
         // Narrow ground with a drop on both sides (since the forty-sixth
         // round: a small bridge over a creek the 44th L did not take for
         // the way).
-        None => match crate::route::narrow_ahead(w, feet, within) {
-            Some((_, l)) if l < 1.0 => "narrow crossing here, then ".to_string(),
-            Some((at, l)) => format!(
-                "narrow crossing {:.0} units {}{}, then ",
-                l,
-                cue_side(feet, heading, at),
-                line_up_words(w, feet, heading)
-            ),
-            None => String::new(),
-        },
+        // Narrow ground within NARROW_SAID_WITHIN (since the forty-ninth
+        // round; with the footbridge now found from farther, `narrow
+        // crossing 762 units to the right` had the sloppy person turn a
+        // whole side and walk into the creek beside it).
+        None => {
+            match crate::route::narrow_ahead(w, feet, within.min(crate::route::NARROW_SAID_WITHIN))
+            {
+                Some((_, l)) if l < 1.0 => "narrow crossing here, then ".to_string(),
+                Some((at, l)) => format!(
+                    "narrow crossing {:.0} units {}{}, then ",
+                    l,
+                    cue_side(feet, heading, at),
+                    line_up_words(w, feet, heading)
+                ),
+                None => String::new(),
+            }
+        }
     }
 }
 
@@ -551,14 +643,29 @@ pub fn narrow_after_turn(
 /// round): `, line up 80 units to the left` (the side from the facing,
 /// else from the way's direction); empty when there is nothing to line up.
 pub fn line_up_words(w: &crate::route::Way, feet: [f64; 3], heading: Option<f64>) -> String {
-    let Some(off) = crate::route::line_up(w, feet) else {
+    let Some((off, half, l, d)) = crate::route::line_up_at(w, feet) else {
         return String::new();
     };
-    let d = w
-        .narrows
-        .first()
-        .and_then(|[a, _]| crate::route::leg_direction(&w.points, *a))
-        .unwrap_or([1.0, 0.0]);
+    if off.abs() <= half {
+        // Farther from the entry the side said with the crossing aims at
+        // it; only near it the facing along the stretch is said.
+        if l > LINE_UP_NEAR {
+            return String::new();
+        }
+        // Lined up across: the facing along the stretch (since the
+        // forty-ninth round: the 47th L stood lined up across a gully it
+        // took for the crossing with the footbridge off to its side).
+        let Some(h) = heading else {
+            return String::new();
+        };
+        let rel = ((d[1].atan2(d[0]).to_degrees() - h + 180.0).rem_euclid(360.0)) - 180.0;
+        let lr = if rel > 0.0 { "left" } else { "right" };
+        return match rel.abs() {
+            a if a <= LINE_UP_FACING => String::new(),
+            a if a <= 45.0 => format!(", line up: bear {lr}"),
+            _ => format!(", line up: turn {lr}"),
+        };
+    }
     let to = [feet[0] - d[1] * off, feet[1] + d[0] * off, feet[2]];
     let side = match cue_side(feet, heading, to) {
         s @ ("to the left" | "to the right") => s,
@@ -567,6 +674,12 @@ pub fn line_up_words(w: &crate::route::Way, feet: [f64; 3], heading: Option<f64>
     };
     format!(", line up {:.0} units {side}", off.abs())
 }
+
+/// Degrees the facing may lie off a narrow stretch's direction once lined
+/// up across before the line says to turn along it, and how near its entry
+/// (units along the way) that is said ([`line_up_words`]).
+pub const LINE_UP_FACING: f64 = 10.0;
+pub const LINE_UP_NEAR: f64 = 150.0;
 
 /// Degrees the way turns at a corner beyond which the line says `turn
 /// left` or `turn right` after the turn's distance (viewer policy since the
@@ -777,7 +890,17 @@ pub fn reading(line: &str) -> Reading {
                 r.back = n;
             }
         }
-        let head = rest.split(", then ").next().unwrap_or(&rest);
+        let mut pieces = rest.split(", then ");
+        let head = pieces.next().unwrap_or(&rest);
+        // `back off 190 units, then on the right`: the side after the
+        // back-off (since the forty-ninth round; before, the side was read
+        // only in the first piece and a person backed off, then walked the
+        // way's words into the same hold).
+        let side_piece = if head.starts_with("back off ") {
+            pieces.next().unwrap_or("")
+        } else {
+            head
+        };
         // `way out: to the left`: turned that way, a few steps on.
         if let Some(x) = head.strip_prefix("way out: ") {
             if x.starts_with("turn back") {
@@ -800,9 +923,9 @@ pub fn reading(line: &str) -> Reading {
             r.walk = READ_OUT;
             return r;
         }
-        if head.contains("on the left") {
+        if side_piece.contains("on the left") {
             r.aside = Some(true);
-        } else if head.contains("on the right") {
+        } else if side_piece.contains("on the right") {
             r.aside = Some(false);
         }
         if let Some(w) = rest.strip_prefix("go round: ") {
@@ -816,7 +939,10 @@ pub fn reading(line: &str) -> Reading {
         // (the next reading).
         return r;
     }
-    let Some(body) = line.strip_prefix("objective: ") else {
+    let Some(body) = line
+        .strip_prefix("objective: ")
+        .or_else(|| line.strip_prefix("guide: "))
+    else {
         return r;
     };
     let body = cut(body);
@@ -847,6 +973,20 @@ pub fn reading(line: &str) -> Reading {
                 r.turn = t;
                 r.side = side;
                 r.walk = n;
+                // `line up: bear left` (since the forty-ninth round): a turn
+                // of half the words' along the stretch.
+                if let Some(i) = rest.find("line up: ") {
+                    let x = rest[i + "line up: ".len()..]
+                        .split(',')
+                        .next()
+                        .unwrap_or("");
+                    let a = if x.starts_with("bear") {
+                        READ_BEAR / 2.0
+                    } else {
+                        READ_SIDE / 2.0
+                    };
+                    r.turn += if x.contains("left") { a } else { -a };
+                }
                 if let Some(i) = rest.find("line up ") {
                     if let Some((u, lr)) = units(&rest[i + "line up ".len()..]) {
                         r.line_up = if lr.trim_start().starts_with("to the left") {
@@ -1302,6 +1442,12 @@ mod tests {
         assert!(!r.turn_back);
         let r = reading("objective: 900 units - next turn 515 units to the right (way 1200)");
         assert_eq!((r.turn, r.walk, r.side), (-READ_SIDE, 515.0, Some(false)));
+        // A back-off then a side: both (forty-ninth round).
+        let r = reading("blocked - ahead - back off 190 units, then on the right, then next turn 384 units to the left");
+        assert_eq!((r.back, r.aside), (190.0, Some(false)));
+        let r =
+            reading("blocked - ahead - back off 200 units, then next turn 475 units to the left");
+        assert_eq!((r.back, r.aside), (200.0, None));
         let r = reading("blocked - at your right (a fixed piece) - go round on the left, then turn back, next turn 147 units behind you");
         assert_eq!((r.aside, r.walk, r.back), (Some(true), 0.0, 0.0));
         let r = reading("blocked - low obstacle ahead (a fixed piece) - back off 200 units");
@@ -2003,5 +2149,136 @@ mod tests {
         );
         assert!(said.contains("next turn 303 units ahead"), "{said}");
         assert!(!said.contains("900 units"), "{said}");
+    }
+
+    /// The sloppy person in the lift's yard read `held 265 units ahead,
+    /// back off 200 units` and backed off from 265 units away, three times
+    /// (forty-eighth round's walks): a back-off is said only within its
+    /// distance of the place; farther, its side alone, or nothing.
+    #[test]
+    fn a_back_off_is_said_only_near_the_held_place() {
+        use crate::objective::Aim;
+        use crate::walker::{Room, WayCheck};
+        let way = way_of(vec![[0.0; 3], [1000.0, 0.0, 0.0], [1000.0, 800.0, 0.0]]);
+        let line = |feet: [f64; 3], room: Room| {
+            let check = WayCheck {
+                checked: 300.0,
+                whole: false,
+                refused: Some(([300.0, 0.0, 0.0], None, None)),
+                wall: None,
+                room: Some(room),
+            };
+            route_line_door(
+                feet,
+                Some(0.0),
+                &Aim::Target([1000.0, 800.0, 0.0]),
+                Some(&Ok(way.clone())),
+                Some(&check),
+                false,
+            )
+        };
+        let back = Room::Back {
+            units: 200,
+            left: None,
+        };
+        let far = line([0.0; 3], back);
+        assert!(far.contains("held 300 units ahead"), "{far}");
+        assert!(!far.contains("back off"), "{far}");
+        let near = line([150.0, 0.0, 0.0], back);
+        assert!(
+            near.contains("held 150 units ahead, back off 200 units"),
+            "{near}"
+        );
+        let side = Room::Back {
+            units: 60,
+            left: Some(true),
+        };
+        let far = line([0.0; 3], side);
+        assert!(
+            far.contains("held 300 units ahead, pass it on the left"),
+            "{far}"
+        );
+        assert_eq!(reading(&far).back, 0.0);
+        let near = line([260.0, 0.0, 0.0], side);
+        assert!(
+            near.contains("back off 60 units, then pass it on the left"),
+            "{near}"
+        );
+    }
+
+    /// The deck start's line (forty-ninth round): the guided points in
+    /// turn, each passed within GUIDE_REACHED, said `guide: ...`, and the
+    /// end said; read as the objective's line is.
+    #[test]
+    fn a_guided_way_leads_to_its_points_in_turn_and_says_its_end() {
+        let mut g = Guide::new(vec![[1000.0, 0.0, 0.0], [1000.0, 1000.0, 0.0]]);
+        assert_eq!(g.aim([0.0; 3]), Some([1000.0, 0.0, 0.0]));
+        assert_eq!(g.aim([900.0, 0.0, 0.0]), Some([1000.0, 1000.0, 0.0]));
+        // Passed once: walking back does not aim at it again.
+        assert_eq!(g.aim([0.0; 3]), Some([1000.0, 1000.0, 0.0]));
+        assert!(!g.ended([1000.0, 700.0, 0.0]));
+        let l = g.line(
+            [1000.0, 700.0, 0.0],
+            "objective: 300 units - next turn 300 units ahead (way 300, checked)",
+        );
+        assert_eq!(
+            l,
+            "guide: 300 units - next turn 300 units ahead (way 300, checked)"
+        );
+        let r = reading(&l);
+        assert_eq!((r.walk, r.turn), (300.0, 0.0));
+        assert!(g.ended([1000.0, 900.0, 0.0]));
+        assert_eq!(g.line([1000.0, 900.0, 0.0], "objective: here"), GUIDE_END);
+        // The first point is never the end while another follows.
+        let g = Guide::new(vec![[0.0; 3], [5000.0, 0.0, 0.0]]);
+        assert!(!g.ended([0.0; 3]));
+    }
+
+    /// The 47th L stood lined up across with the footbridge off to its
+    /// side (forty-ninth round): lined up across, the line says to turn
+    /// along the stretch while the facing is more than LINE_UP_FACING off
+    /// it, and nothing once it is.
+    #[test]
+    fn lined_up_across_the_facing_along_the_crossing_is_said() {
+        let mut way = way_of(vec![[0.0; 3], [300.0, 0.0, 0.0], [700.0, 0.0, 0.0]]);
+        way.narrows = vec![[[300.0, 0.0, 0.0], [600.0, 0.0, 0.0]]];
+        way.narrow_half = vec![48.0];
+        let near = [200.0, 10.0, 0.0];
+        assert_eq!(line_up_words(&way, near, Some(0.0)), "");
+        assert_eq!(line_up_words(&way, near, Some(5.0)), "");
+        assert_eq!(
+            line_up_words(&way, near, Some(-25.0)),
+            ", line up: bear left"
+        );
+        assert_eq!(
+            line_up_words(&way, near, Some(70.0)),
+            ", line up: turn right"
+        );
+        // Farther than LINE_UP_NEAR: the crossing's own side aims at it.
+        assert_eq!(line_up_words(&way, [0.0, 10.0, 0.0], Some(70.0)), "");
+        // Off the axis: how far, as before.
+        assert_eq!(
+            line_up_words(&way, [0.0, 120.0, 0.0], Some(0.0)),
+            ", line up 120 units to the right"
+        );
+        let r = reading("objective: 900 units - narrow crossing 300 units ahead, line up: bear left, then next turn 700 units to the right (way 900)");
+        assert_eq!((r.turn, r.walk), (READ_BEAR / 2.0, 300.0));
+    }
+
+    /// With the footbridge found from farther (forty-ninth round) the
+    /// sloppy person read `narrow crossing 762 units to the right`, turned a
+    /// whole side and walked into the creek: narrow ground before the next
+    /// turn is said within NARROW_SAID_WITHIN, the turn's words farther.
+    #[test]
+    fn a_narrow_crossing_is_said_within_its_distance() {
+        use crate::objective::Aim;
+        let mut w = way_of(vec![[0.0; 3], [0.0, 2000.0, 0.0], [900.0, 2000.0, 0.0]]);
+        w.narrows = vec![[[0.0, 800.0, 0.0], [0.0, 1000.0, 0.0]]];
+        w.narrow_half = vec![40.0];
+        let to = Aim::Target([900.0, 2000.0, 0.0]);
+        let far = route_line([0.0; 3], Some(90.0), &to, Some(&Ok(w.clone())));
+        assert!(!far.contains("narrow crossing"), "{far}");
+        let near = route_line([0.0, 300.0, 0.0], Some(90.0), &to, Some(&Ok(w)));
+        assert!(near.contains("narrow crossing 500 units ahead"), "{near}");
     }
 }

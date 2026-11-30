@@ -199,6 +199,13 @@ pub struct Play {
     /// a viewer aid that changes no outcome): the line gives the step into
     /// the distance a registration of the run waits for ([`crate::step`]).
     pub objective_distance: bool,
+    /// `--play-guide X,Y,Z` (repeatable; a viewer aid that changes no
+    /// outcome, since the forty-ninth round): after a later start's
+    /// hand-over the objective aid's line leads to these points in turn
+    /// instead of the objective's target, said `guide: ...`, and says so at
+    /// the last ([`crate::words::Guide`]). The points come from the
+    /// person's local arguments; nothing about the game.
+    pub guide: Vec<[f64; 3]>,
     /// `--play-land-edge` (`play_walk_held_at_land_edge_v1`): in a
     /// worldspace the walker does not step from a grid square with loaded
     /// terrain into one of the follow grid without it.
@@ -372,6 +379,22 @@ impl Play {
             "--play-activate-person" => {
                 let usage = "--play-activate-person takes PLUGIN:OBJECTID";
                 self.persons.push(key(value(1).map_err(|_| usage)?, usage)?);
+                return Ok(2);
+            }
+            "--play-guide" => {
+                let usage = "--play-guide takes X,Y,Z";
+                let v: Vec<f64> = value(1)
+                    .map_err(|_| usage)?
+                    .split(',')
+                    .map(|x| x.trim().parse::<f64>())
+                    .collect::<Result<_, _>>()
+                    .map_err(|_| usage)?;
+                match v[..] {
+                    [x, y, z] if x.is_finite() && y.is_finite() && z.is_finite() => {
+                        self.guide.push([x, y, z])
+                    }
+                    _ => return Err(usage.into()),
+                }
                 return Ok(2);
             }
             "--play-elevator-also-with" => {

@@ -1846,6 +1846,10 @@ mod enabled {
         /// forty-eighth round): armed once the run is at `--play-from`'s
         /// second.
         opening: fo4_play::words::Opening,
+        /// `--play-guide` (`fo4_play::words::Guide`, since the forty-ninth
+        /// round): after a later start's hand-over the line leads to these
+        /// points instead of the objective's target.
+        guide: Option<fo4_play::words::Guide>,
         lists: BTreeMap<(FormKey, i32), Vec<Vec<fo4_plugin::condition::Condition>>>,
         /// The manifest file the rows' process reads
         /// ([`waits_rows_in_a_process`]).
@@ -3758,6 +3762,7 @@ mod enabled {
                         go_round: _,
                         edges,
                         opening,
+                        guide,
                     } = &mut *a;
                     let cells = cells.get_or_insert_with(|| fo4_vm::track::Cells::read(store));
                     let ids = targets.entry((q.clone(), o)).or_insert_with(|| {
@@ -3876,6 +3881,16 @@ mod enabled {
                     } else {
                         aim
                     };
+                    // `--play-guide` (since the forty-ninth round): after a
+                    // later start's hand-over, the guided points in turn.
+                    let guided = guide
+                        .as_mut()
+                        .filter(|_| from_at.is_none_or(|at| seen_t >= at))
+                        .and_then(|g| g.aim(feet));
+                    let aim = match guided {
+                        Some(p) => Some(fo4_play::objective::Aim::Target(p)),
+                        None => aim,
+                    };
                     let report = format!(
                         "objective {} {o}: {} targets ({}); aim {}",
                         fo4_scene::timeline::key_text(&q),
@@ -3903,7 +3918,9 @@ mod enabled {
                     // At the target: what the quest's next stages wait for.
                     let here = match (&aim, &info) {
                         (Some(fo4_play::objective::Aim::Target(p)), Some(info))
-                            if *waits && (p[0] - feet[0]).hypot(p[1] - feet[1]) <= HERE_REACH =>
+                            if *waits
+                                && guided.is_none()
+                                && (p[0] - feet[0]).hypot(p[1] - feet[1]) <= HERE_REACH =>
                         {
                             let st = w.quests.states.get(&fo4_vm::bind::record_key(&info.key));
                             let stages: Vec<i32> =
@@ -4316,10 +4333,52 @@ mod enabled {
                                                             f,
                                                         )
                                                     });
-                                                    let stays = shown_fine
+                                                    // Of a refused shown way and a
+                                                    // newer answer whose ways were
+                                                    // all refused, the shorter
+                                                    // stays while the walker is not
+                                                    // held (since the forty-ninth
+                                                    // round).
+                                                    let refused_pair = !shown_fine
                                                         && !held_now
-                                                        && !ahead_now
-                                                        && (near || far);
+                                                        && new_refused
+                                                        && fo4_play::route::keeps_refused_shown(
+                                                            &old.points,
+                                                            &new.points,
+                                                            feet,
+                                                        );
+                                                    // Over a newer way the check
+                                                    // passes, much longer, while the
+                                                    // shown way's hold is far on.
+                                                    let far_stays = !shown_fine
+                                                        && !new_refused
+                                                        && way_check
+                                                            .as_ref()
+                                                            .and_then(|c| c.refused.as_ref())
+                                                            .is_some_and(|(at, _, _)| {
+                                                                fo4_play::route::keeps_refused_far(
+                                                                    &old.points,
+                                                                    &new.points,
+                                                                    feet,
+                                                                    *at,
+                                                                )
+                                                            });
+                                                    // Even turning back to it while
+                                                    // the newer is much longer.
+                                                    let refused_stays = far_stays
+                                                        || (refused_pair
+                                                            && fo4_play::route::much_longer(
+                                                                &old.points,
+                                                                &new.points,
+                                                                feet,
+                                                            ));
+                                                    let stays = (!ahead_now
+                                                        && ((shown_fine
+                                                            && !held_now
+                                                            && (near || far))
+                                                            || refused_pair))
+                                                        || refused_stays;
+                                                    let ahead_now = ahead_now && !refused_stays;
                                                     (
                                                         stays
                                                             || (!ahead_now
@@ -4565,6 +4624,13 @@ mod enabled {
                 line.and_then(|l| latest_line(&l))
             } else {
                 line
+            };
+            // The guided way's words (since the forty-ninth round).
+            let line = match (a.guide.as_ref(), feet) {
+                (Some(g), Some(f)) if from_at.is_none_or(|at| seen_t >= at) => {
+                    line.map(|l| g.line(f, &l))
+                }
+                _ => line,
             };
             // No objective to point at (or at its target with no act
             // named): the distance a registration of the run waits for,
@@ -5032,6 +5098,8 @@ mod enabled {
                 waits: switches.objective_waits,
                 conditions: switches.objective_target_conditions,
                 distance: switches.objective_distance,
+                guide: (!switches.guide.is_empty())
+                    .then(|| fo4_play::words::Guide::new(switches.guide.clone())),
                 manifest: manifest.to_string(),
                 ..ObjectiveAim::default()
             }),
@@ -6558,18 +6626,19 @@ mod enabled {
             );
             assert!(held(Some(Room::Left))
                 .ends_with("held 300 units to the left, pass it on the left (way 1800)"));
+            // Since the forty-ninth round a back-off is said only within its
+            // own distance of the place (`words::room_words_from`): 300
+            // units before it, its side alone, or nothing.
             assert!(held(Some(Room::Back {
                 units: 64,
                 left: Some(true)
             }))
-            .ends_with("held 300 units to the left, back off 60 units, then pass it on the left (way 1800)"));
-            // (Since the forty-seventh round the distance the back key
-            // walks, rounded down; a turn out where it walks too little.)
+            .ends_with("held 300 units to the left, pass it on the left (way 1800)"));
             assert!(held(Some(Room::Back {
                 units: 200,
                 left: None
             }))
-            .ends_with("held 300 units to the left, back off 200 units (way 1800)"));
+            .ends_with(" - held 300 units to the left (way 1800)"));
             assert!(held(Some(Room::Out { turn: 90 }))
                 .ends_with("held 300 units to the left, way out: to the left (way 1800)"));
             // No room known: no side, never `turn back` while the way is
