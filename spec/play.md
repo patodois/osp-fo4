@@ -3187,6 +3187,71 @@ way out, or of straight back for a back-off) counts that side as tried (`words::
 looked for: the sloppy person read `blocked - at your left - go round on the left` and stood against the left. In a
 way's hold words a way out is said as a back-off, as before. Viewer aid.
 
+### The way round said from the facing, a back-off the keys walk, a way ahead, lining up and a cue that stays (the forty-fifth-session step)
+
+**What the keys walk.** The sloppy person's three stalls from the lift (round 46: 7 of 10 arrive) were one cause in two
+shapes. The way round a hold was found once, from the facing the hold began with, and its words kept: the walker held
+facing 315 degrees was told `go round on the left` (toward 45 degrees); it then turned to 210 as the line before had
+said and read `blocked - at your left - go round on the left`, turned left into the wall and stood there for the rest of
+its walk (the walker's own probe passing on the left of 315 and the person walking left of 210). The kept move is now a
+direction on the ground and is said from the facing it is read with (`words::kept_words`): its own words while the
+facing stays within `GO_ROUND_FACING` (45) degrees of the one it was found from, else a side that now lies 60 to 120
+degrees off as that side, a back-off that still lies behind as the back-off, anything else as the way out in its
+direction (`words::way_out_words`: `way out: ahead`, `bear left`, `to the left`, `sharp left`, `turn back`). And every
+answer of `Walker::go_round_with` is one the walker's own keys walk (`Walker::keys_walk`, `keys_walk_from`: a copy of
+the walker as it stands, its state, its tick and speed, the keys held as the person holds them): the back key as far
+as the back-off says, the step to the side, then on, at least `GO_ROUND_KEYS` (three quarters) of each leg; the copy
+set down at rest on the ground at the feet, which round 46 alone asked, walked where the walker could not. A way out
+by turning is also said in a way's hold words (`Room::Out`, `held 0 units ahead, way out: to the left`), not as a
+back-off of 200 units the keys may not walk. Viewer aid.
+
+**A back-off the person can finish.** The 45th B read `back off 200 units` at 578.3 s, moved 21 units and read
+`blocked - behind you ... back off 200 units` at 594.9 s: with nothing else walking, round 46 said the longest back-off
+tried whatever the back key walked. The back key is now swept first from the feet, up to `GO_ROUND_BACK_MOST` (200)
+units; only distances it walks are tried for a side, and a back-off said alone is that distance rounded down to tens,
+at least `GO_ROUND_BACK_LEAST` (60); below that, the way out at once. A walker held from behind (its hold's contact
+more than `GO_ROUND_BEHIND` (120) degrees off its facing) is never told to back off, and a hold met within
+`BACKED_NEAR` (96) units of where a back-off was said and walked (the feet went `GO_ROUND_TRIED` units back along it),
+within `BACKED_SECONDS` (60), asks for none (`words::GoRoundState`): the sloppy person from the lift backed off as said, walked the way's words into the same hold
+and was told to back off again for the rest of its walk. The way round is also found again whenever the walker is held
+`GO_ROUND_TRIED` (16) units or more from where it was found (a slide along a wall is one hold whose second does not
+change), and a back-off said alone is found again when the feet moved that far on, not backward, while the held cue
+lingers: read headless along the 45th B's record, the back-off was found as the slide began and the feet slid 43 units
+on in a hold of less than half a second before the person backed off; the line there now says `way out: sharp left`
+(the back key walks 20 units from there) where it said `back off 200 units`. With nothing the keys walk 60 units in any direction tried, nothing is said (the way's
+words stand). Viewer aid.
+
+**A way ahead (in the library, not used by the window).** A request may carry a point straight ahead of the facing
+that a copy of the walker walks to (`route::Ask::ahead`, `Walker::ahead_point`: 256 units, else 128); where the way
+found from the feet begins with `turn back` (its next turn more than `TURN_BACK_CONE` (135) degrees off the facing,
+`route::turns_back`), the way through that point is taken instead when it does not turn back itself past it and costs
+no more than `route::ahead_margin` over the other (a quarter of it, at least 400 and at most 1500 units;
+`route::way_ahead`), twice the other within `RETURN_QUIET` (20) seconds of an obeyed return (`Ask::after_return`; a
+`turn back` the facing then turns more than `RETURN_TURNED` (120) degrees from, `route::Returns`, whose `replan` asks
+again as soon as the shown way would say `turn back`). The window and `route_walk` used both for a while this round:
+from the fork the sloppy person's ten walks arrived with a median of 254.8 s against round 46's 225.6 s (the round
+allows a tenth more), and without them 213.3 s; they ask neither now. What stays is that a shown way that begins behind
+the facing gives way to a newer answer that does not (`play::facing_point`). The 45th F's later start opened with
+`turn back, next turn 1016 units behind you` because the aimed point lay straight behind the record's look; read
+headless along the F record, the line still opens so, and at 3876 to 3879 s still says `turn back` as the person walks
+on toward the bridge. Turning the view toward the way at a later start's hand-over was tried too and taken out: with it
+one of the ten walks from the fork took another path into a spot where the walker's keys walk nothing in any of eight
+directions, and stood there. Viewer policy.
+
+**Lining up with a narrow crossing.** Each narrow stretch's half width at its entry is measured across the way
+(`Walker::narrow_half_width`, `narrow_halves`: out to `NARROW_SIDE` in steps of `NARROW_WIDTH_STEP` (8), where the
+ground stays within `NARROW_DROP` of the ground under the way; `route::Way::narrow_half`). While a narrow stretch is
+the next piece of the way within `route::LINE_UP_WITHIN` (400) units and the feet stand off the line through its entry
+along the way by more than that half width, the crossing's words say how far to which side (`route::line_up`,
+`words::line_up_words`: `narrow crossing 300 units ahead, line up 100 units to the left, then ...`; the side from the
+facing). The 45th L read `next turn 1648 units ahead` at 2071.9 s with the deck left of the crosshair and was told to
+line up only at the lip. Viewer policy.
+
+**A cue that stays.** The held cue, with its block clause and way round, lingers after the hold ends for
+`HELD_LINGER` (8) seconds while the feet stay within `HELD_LINGER_ACROSS`, now 60 units (8 before): the 45th
+session's person read two block clauses in the small view and found them gone or changed by the full picture, after a
+short step. Viewer aid.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;

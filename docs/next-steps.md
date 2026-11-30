@@ -498,6 +498,25 @@ window's memory (peak 5154 MB at the fork's later start, 5306 MB with round 42's
 while the small allocations grow with the run's seconds: not bounded), the lower end of the first lift ride, a
 person to play the fork's return along the roads, and round 41's leftovers.
 
+Forty-seventh-round fixes (the forty-fifth sessions; `spec/play.md`, the forty-fifth-session step): the sloppy
+person's stalls from the lift had one cause in two shapes: the way round a hold kept the words found from the facing
+the hold began with (`go round on the left` read after the person turned 105 degrees, into the wall), and the walker's
+probe was a copy set down at rest on the ground, which walked where the walker could not. The way round is now said from
+the facing it is read with (`words::kept_words`) and every answer is walked by the walker's own keys from its state
+(`Walker::keys_walk`); a back-off is swept with the back key and said as walked (at least 60 units), never to a walker
+held from behind nor again where one was walked, and found again when a slide carries the feet on (the 45th B's
+`back off 200 units` that walked 21 now reads `way out: sharp left` there). A narrow crossing within 400 units says how
+far to line up with its entry; the held cue lingers until 60 units away. Seeds 1 to 10, 720 s: from the lift 10 of 10
+arrive (median 117.5 s; round 46's line 7 of 10, 135.4 s), from the fork 10 of 10 (213.3 s; 225.6 s); `turn back` read
+18 and 28 times (242 and 31), double returns 6 and 4 (226, one wedged walk, and 6). A way ahead of the facing and a line
+planned again for a return (`route::Ask::ahead`, `route::Returns`) made the lift faster (106.9 s) and the fork slower
+(254.8 s): kept in the library, asked by no caller. The fork's opening still says `turn back` (the aimed point lies
+straight behind the hand-over's look); turning the view there led one walk into a walker trap and was taken out. The
+45th's three records replay SAME. The window's peak at the fork's hand-over: 5048 MB (MALLOC_LARGE 1676, MALLOC_SMALL
+1535, graphics 790, while the hand-over cell loads; not lowered). Next: the opening `turn back` at a later start, the
+walker trap the hand-over turn found (the keys walk nothing in eight directions: a walking-world question), the
+hand-over memory, a person to play the new words.
+
 Forty-sixth-round fixes (the forty-fourth sessions; `spec/play.md`, the forty-fourth-session step): the line's words
 moved to `fo4_play::words` and `route_walk` has a sloppy person who sees only them (`FO4_ROUTE_WALK_SLOPPY=1`: reads
 every 2 to 4 s, turns in 15-degree look steps, presses of 0.5 to 6 s, a turn's distance walked over by up to its
