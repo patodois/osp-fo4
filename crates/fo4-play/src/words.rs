@@ -108,13 +108,15 @@ pub struct GoRoundKept {
 }
 
 /// The way round kept between frames ([`go_round_kept`]) and the
-/// back-offs said (feet, second; since the forty-seventh round): a hold
-/// met again within [`BACKED_NEAR`] of where a back-off was said, within
-/// [`BACKED_SECONDS`], is not answered with another back-off.
+/// back-offs said (feet, second, the unit direction backed along on the
+/// ground, whether the feet then went [`GO_ROUND_TRIED`] units or more that
+/// way; since the forty-seventh round): a hold met within [`BACKED_NEAR`]
+/// of where a back-off was said and walked, within [`BACKED_SECONDS`], is
+/// not answered with another back-off.
 #[derive(Debug, Clone, Default)]
 pub struct GoRoundState {
     pub kept: Option<GoRoundKept>,
-    pub backed: Vec<([f64; 3], f64)>,
+    pub backed: Vec<([f64; 3], f64, [f64; 2], bool)>,
 }
 
 /// How far (units on the ground) the feet may get from where the way
@@ -224,7 +226,12 @@ pub fn go_round_kept(
     }
     state
         .backed
-        .retain(|(_, t)| now - *t <= BACKED_SECONDS && now >= *t);
+        .retain(|(_, t, _, _)| now - *t <= BACKED_SECONDS && now >= *t);
+    for (at, _, d, went) in &mut state.backed {
+        if (feet[0] - at[0]) * d[0] + (feet[1] - at[1]) * d[1] >= GO_ROUND_TRIED {
+            *went = true;
+        }
+    }
     if let Some(h) = held.filter(|h| now - h.since >= held_seconds) {
         // Tried and failed: held again after going toward the side said,
         // or held by something on that side (since the forty-sixth round:
@@ -268,7 +275,7 @@ pub fn go_round_kept(
                 let no_back = state
                     .backed
                     .iter()
-                    .any(|(at, _)| ground(*at, feet) <= BACKED_NEAR);
+                    .any(|(at, _, _, went)| *went && ground(*at, feet) <= BACKED_NEAR);
                 if let Some(go) = probe(feet, f, prefer, no_back) {
                     // The way the person goes: the side, the way out, or
                     // back for a back-off.
@@ -281,7 +288,7 @@ pub fn go_round_kept(
                         None => Some([-f[0], -f[1]]),
                     };
                     if go.back > 0.0 {
-                        state.backed.push((feet, now));
+                        state.backed.push((feet, now, [-f[0], -f[1]], false));
                     }
                     state.kept = Some(GoRoundKept {
                         feet,
@@ -291,6 +298,49 @@ pub fn go_round_kept(
                         forward: f,
                     });
                 }
+            }
+        }
+    } else if let Some(k) = state.kept.filter(|k| {
+        // A back-off said alone whose feet moved on [`GO_ROUND_TRIED`]
+        // units or more, not backward, while no hold stands (the held cue
+        // lingering): found again from where they are, so that the
+        // back-off said is one the back key walks from there (since the
+        // forty-seventh round: the 45th B's slide carried the feet 43
+        // units on and a hold of less than half a second ended there).
+        let v = [feet[0] - k.feet[0], feet[1] - k.feet[1]];
+        k.go.left.is_none()
+            && k.go.turn == 0.0
+            && k.go.back > 0.0
+            && ground(k.feet, feet) >= GO_ROUND_TRIED
+            && -(v[0] * k.forward[0] + v[1] * k.forward[1]) < GO_ROUND_TRIED
+    }) {
+        if let Some(f) = heading.map(|d| [d.to_radians().cos(), d.to_radians().sin()]) {
+            let no_back = state
+                .backed
+                .iter()
+                .any(|(at, _, _, went)| *went && ground(*at, feet) <= BACKED_NEAR);
+            match probe(feet, f, None, no_back) {
+                Some(go) => {
+                    let side = match go.left {
+                        Some(l) => Some(if l { [-f[1], f[0]] } else { [f[1], -f[0]] }),
+                        None if go.turn != 0.0 => {
+                            let (sn, cs) = go.turn.to_radians().sin_cos();
+                            Some([f[0] * cs - f[1] * sn, f[0] * sn + f[1] * cs])
+                        }
+                        None => Some([-f[0], -f[1]]),
+                    };
+                    if go.back > 0.0 {
+                        state.backed.push((feet, now, [-f[0], -f[1]], false));
+                    }
+                    state.kept = Some(GoRoundKept {
+                        feet,
+                        since: k.since,
+                        side,
+                        go,
+                        forward: f,
+                    });
+                }
+                None => state.kept = None,
             }
         }
     }
@@ -1044,6 +1094,32 @@ mod tests {
             [0.0, 40.0, 0.0],
             Some(0.0),
             101.6,
+            0.5,
+            probe,
+        );
+        assert_eq!(asked.borrow().len(), n + 1);
+        // Not backed off yet: a back-off may be said again from there.
+        assert_eq!(asked.borrow().last(), Some(&false));
+        // The hold over, the cue lingering, the feet carried 30 units on
+        // (not back): the back-off found again from there.
+        let n = asked.borrow().len();
+        let _ = go_round_kept(
+            &mut slid,
+            None,
+            [30.0, 40.0, 0.0],
+            Some(0.0),
+            102.0,
+            0.5,
+            probe,
+        );
+        assert_eq!(asked.borrow().len(), n + 1);
+        // Backing off as said: not asked again.
+        let _ = go_round_kept(
+            &mut slid,
+            None,
+            [0.0, 40.0, 0.0],
+            Some(0.0),
+            102.5,
             0.5,
             probe,
         );
