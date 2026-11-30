@@ -384,7 +384,19 @@ pub struct Settled {
     pub moved: usize,
     pub crowded: usize,
     pub loops: usize,
+    /// Corners cut where the walker walks straight past them
+    /// ([`CORNER_CUT_OFF`]).
+    pub cut: usize,
 }
+
+/// How far off the straight line between its neighbours (units on the
+/// ground) a corner of the way may lie and be cut when a copy of the walker
+/// walks that straight line ([`Walker::settle_way`]; a viewer's policy since
+/// the forty-fourth round: the 42nd F's line named jogs of a hundred units
+/// or so, `bear left` into a verge, then a turn to the right into a house
+/// wall, while the street ran straight on; round 43's own count was 13
+/// left and right flips within 300 units walked on the walk from the fork).
+pub const CORNER_CUT_OFF: f64 = 96.0;
 
 /// Cuts out of `points` each stretch after which the way comes back within
 /// [`LOOP_NEAR`] of a point it passed, more than [`LOOP_LONGER`] times that
@@ -2521,6 +2533,39 @@ impl Walker {
                     out.moved += 1;
                 }
                 None => out.crowded += 1,
+            }
+        }
+        // A corner within CORNER_CUT_OFF of the straight line between its
+        // neighbours, where the walker's copy walks that line, is cut; the
+        // nearest the line first, so that a jog's tip goes before the
+        // corners about it.
+        let off = |a: [f64; 3], p: [f64; 3], b: [f64; 3]| {
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let l2 = d[0] * d[0] + d[1] * d[1];
+            let u = if l2 > 1e-9 {
+                (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l2).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            (p[0] - a[0] - d[0] * u).hypot(p[1] - a[1] - d[1] * u)
+        };
+        let mut kept: Vec<[f64; 3]> = Vec::new();
+        loop {
+            let next = (1..points.len().saturating_sub(1))
+                .filter(|&i| !kept.contains(&points[i]))
+                .map(|i| (i, off(points[i - 1], points[i], points[i + 1])))
+                .filter(|x| x.1 <= CORNER_CUT_OFF)
+                .min_by(|x, y| x.1.total_cmp(&y.1));
+            let Some((i, _)) = next else {
+                break;
+            };
+            let (a, b) = (points[i - 1], points[i + 1]);
+            if self.loaded_at(a) && self.loaded_at(b) && self.walks_path_from(a, &[b]) == Some(true)
+            {
+                points.remove(i);
+                out.cut += 1;
+            } else {
+                kept.push(points[i]);
             }
         }
         out
@@ -4968,7 +5013,8 @@ mod tests {
             Settled {
                 moved: 1,
                 crowded: 0,
-                loops: 0
+                loops: 0,
+                cut: 0
             }
         );
         assert!(
@@ -4997,6 +5043,34 @@ mod tests {
         );
         let mut straight = vec![[0.0, 0.0, 0.0], [500.0, 0.0, 0.0], [500.0, 400.0, 0.0]];
         assert_eq!(cut_loops(&mut straight), 0);
+        // A jog of 80 units in the open: cut (the line names no left and
+        // right for it, since the forty-fourth round); one whose straight
+        // line meets the post, or lies farther off, stays.
+        let mut jog = vec![
+            feet,
+            [900.0, 300.0, 0.0],
+            [1300.0, 300.0, 0.0],
+            [1400.0, 380.0, 0.0],
+            [1500.0, 300.0, 0.0],
+            [2000.0, 300.0, 0.0],
+        ];
+        let s = w.settle_way(&mut jog);
+        assert!(s.cut >= 1, "{jog:?}");
+        assert!(!jog.contains(&[1400.0, 380.0, 0.0]), "{jog:?}");
+        let mut round_post = vec![
+            [700.0, 0.0, 0.0],
+            [1000.0, 90.0, 0.0],
+            [1300.0, 0.0, 0.0],
+            [1800.0, 0.0, 0.0],
+        ];
+        w.settle_way(&mut round_post);
+        assert!(round_post.contains(&[1000.0, 90.0, 0.0]), "{round_post:?}");
+        let mut far = vec![
+            [700.0, 600.0, 0.0],
+            [1000.0, 800.0, 0.0],
+            [1300.0, 600.0, 0.0],
+        ];
+        assert_eq!(w.settle_way(&mut far).cut, 0);
     }
 
     /// A flat ground with a wall across +X at x 980..1020 spanning y from
