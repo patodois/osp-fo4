@@ -1795,6 +1795,9 @@ mod enabled {
         /// `--play-objective-waits-latest`
         /// (`play_objective_waits_latest_stage_v1`).
         waits_latest: bool,
+        /// `--play-objective-waits-scene-lines`
+        /// (`play_objective_waits_scene_lines_v1`).
+        waits_scene_lines: bool,
         /// `--play-objective-target-conditions`
         /// (`play_objective_target_conditions_v1`): the conditions stored
         /// after each target, read once an objective, and whether they are
@@ -3938,6 +3941,7 @@ mod enabled {
                         roads,
                         waits,
                         waits_latest: _,
+                        waits_scene_lines,
                         manifest,
                         waiter,
                         waits_asked,
@@ -4097,12 +4101,19 @@ mod enabled {
                             let st = w.quests.states.get(&fo4_vm::bind::record_key(&info.key));
                             let stages: Vec<i32> =
                                 info.stages.iter().map(|s| i32::from(s.stage)).collect();
-                            let stages = fo4_play::waits::waited_stages(&stages, |n| {
-                                st.and_then(|s| s.is_done(n))
-                            });
+                            let stages = fo4_play::waits::waited_stages_up_to(
+                                &stages,
+                                |n| st.and_then(|s| s.is_done(n)),
+                                if *waits_scene_lines {
+                                    fo4_play::waits::NEXT_STAGES_SCENE
+                                } else {
+                                    fo4_play::waits::NEXT_STAGES
+                                },
+                            );
                             let ask = fo4_play::waits::Ask {
                                 quest: q.clone(),
                                 stages,
+                                scene_lines: *waits_scene_lines,
                             };
                             if waiter.is_none() {
                                 match fo4_play::waits::Waiter::spawn_with(
@@ -4156,13 +4167,24 @@ mod enabled {
                             }
                             match waits_got.as_ref().filter(|g| g.0 == ask) {
                                 Some((_, Ok(wants))) => {
+                                    // Of the stages read past those only
+                                    // scenes set, the first that wait on
+                                    // an act.
+                                    let wants = if *waits_scene_lines {
+                                        fo4_play::waits::first_stages_with_acts(
+                                            wants.clone(),
+                                            fo4_play::waits::NEXT_STAGES,
+                                        )
+                                    } else {
+                                        wants.clone()
+                                    };
                                     let (m, vfs) = run.sources();
                                     // Read only for a subject not named
                                     // before: a string table is loaded
                                     // anew for each new reader.
                                     let mut texts: Option<fo4_play::state::Texts<'_>> = None;
                                     let mut acts: Vec<HereAct> = Vec::new();
-                                    for want in wants {
+                                    for want in &wants {
                                         use fo4_play::waits::Subject as S;
                                         let k = match &want.subject {
                                             S::Placed(k) | S::Base(k) => Some(k.clone()),
@@ -4189,7 +4211,9 @@ mod enabled {
                                             }
                                             // A line's listener: the target
                                             // the aid aims at.
-                                            S::None => aimed_reference(&at, &held_refs, *p),
+                                            S::None | S::Scene => {
+                                                aimed_reference(&at, &held_refs, *p)
+                                            }
                                         };
                                         let name = k.as_ref().and_then(|k| {
                                             names
@@ -5087,6 +5111,7 @@ mod enabled {
                 route: switches.objective_route,
                 dry: switches.objective_route_dry,
                 waits_latest: switches.objective_waits_latest,
+                waits_scene_lines: switches.objective_waits_scene_lines,
                 roads: switches.objective_route_roads,
                 waits: switches.objective_waits,
                 conditions: switches.objective_target_conditions,

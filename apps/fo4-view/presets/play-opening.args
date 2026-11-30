@@ -155,6 +155,10 @@
 # whose stage the run set last wait for, with the subject's distance and side
 # (play_objective_waits_latest_stage_v1).
 --play-objective-waits-latest
+# A stage set only by a line a scene plays waits on the scene, not on the
+# person's talk; the aid reads on to the first stages that wait on an act
+# (play_objective_waits_scene_lines_v1).
+--play-objective-waits-scene-lines
 # Of the objective's targets, one whose stored conditions are false for the
 # run's stages is not pointed at: a target placed along the road whose stage
 # window has passed no longer turns the line back toward it

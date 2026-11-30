@@ -69,6 +69,11 @@ pub mod rules {
     /// for (`--play-objective-waits-latest`,
     /// [`crate::waits::latest_stage_quest`]).
     pub const OBJECTIVE_WAITS_LATEST: &str = "play_objective_waits_latest_stage_v1";
+    /// Under `OBJECTIVE_WAITS`, a stage a dialogue line a scene plays sets
+    /// waits on the scene, not on the person's talk, and the stages read go
+    /// on to the first that wait on an act
+    /// (`--play-objective-waits-scene-lines`, [`crate::waits::scene_lines`]).
+    pub const OBJECTIVE_WAITS_SCENE_LINES: &str = "play_objective_waits_scene_lines_v1";
     /// Under `OBJECTIVE_AIM`, a target whose stored conditions are false
     /// for the run's quest state is not pointed at
     /// (`--play-objective-target-conditions`,
@@ -295,7 +300,7 @@ pub mod rules {
     /// terrain) is not taken: the walker stands, held (`--play-land-edge`).
     pub const LAND_EDGE: &str = "play_walk_held_at_land_edge_v1";
     /// Every rule above.
-    pub const ALL: [&str; 46] = [
+    pub const ALL: [&str; 47] = [
         PLAYER_FEET,
         RUN_CLOCK,
         ACTIVATE_RAY,
@@ -340,6 +345,7 @@ pub mod rules {
         STATIC_LEAF_COLLISION,
         OBJECTIVE_WAITS,
         OBJECTIVE_WAITS_LATEST,
+        OBJECTIVE_WAITS_SCENE_LINES,
         OBJECTIVE_TARGET_CONDITIONS,
         OBJECTIVE_DISTANCE,
     ];

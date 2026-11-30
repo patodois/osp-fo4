@@ -25,6 +25,9 @@ use std::sync::mpsc::{channel, Receiver, Sender};
 /// How many stages after the highest one done are read (as
 /// `fo4_vm::run::NEXT_STAGES` for `--next-blockers`).
 pub const NEXT_STAGES: usize = 3;
+/// How many are read under `play_objective_waits_scene_lines_v1`, of which
+/// the line names the acts of the first [`NEXT_STAGES`] that wait on one.
+pub const NEXT_STAGES_SCENE: usize = 6;
 /// How many stages set by another stage are followed back.
 pub const CHAIN_DEPTH: usize = 2;
 /// The most acts one answer names.
@@ -78,6 +81,10 @@ pub enum Subject {
     Alias(FormKey, i16),
     /// Not named by the need (a dialogue line: the person spoken to).
     None,
+    /// A dialogue line a scene action names the topic of (the scene plays
+    /// it; [`scene_lines`]): read as [`Subject::None`] unless
+    /// `play_objective_waits_scene_lines_v1` leaves it out.
+    Scene,
 }
 
 /// One act a waited stage's setter names.
@@ -184,6 +191,15 @@ pub fn latest_stage_quest(w: &fo4_vm::world::World) -> Option<FormKey> {
 /// themselves, in stage order, up to [`NEXT_STAGES`] (all from the start
 /// when none is done).
 pub fn waited_stages(stages: &[i32], done: impl Fn(i32) -> Option<bool>) -> Vec<i32> {
+    waited_stages_up_to(stages, done, NEXT_STAGES)
+}
+
+/// [`waited_stages`] up to `n` stages.
+pub fn waited_stages_up_to(
+    stages: &[i32],
+    done: impl Fn(i32) -> Option<bool>,
+    n: usize,
+) -> Vec<i32> {
     let mut all: Vec<i32> = stages.to_vec();
     all.sort_unstable();
     all.dedup();
@@ -191,8 +207,74 @@ pub fn waited_stages(stages: &[i32], done: impl Fn(i32) -> Option<bool>) -> Vec<
     all.into_iter()
         .filter(|s| top.is_none_or(|t| *s > t))
         .filter(|s| done(*s) != Some(true))
-        .take(NEXT_STAGES)
+        .take(n)
         .collect()
+}
+
+/// The acts of the first `n` stages among `wants` (in stage order, as the
+/// waits answer them) that wait on an act at all: under
+/// `play_objective_waits_scene_lines_v1` the stages read go on past those
+/// only a scene or a line it plays sets, and the line names the acts of
+/// the first [`NEXT_STAGES`] that wait on the person.
+pub fn first_stages_with_acts(wants: Vec<Want>, n: usize) -> Vec<Want> {
+    let mut stages: Vec<i32> = Vec::new();
+    wants
+        .into_iter()
+        .filter(|w| {
+            if !stages.contains(&w.stage) {
+                if stages.len() >= n {
+                    return false;
+                }
+                stages.push(w.stage);
+            }
+            true
+        })
+        .collect()
+}
+
+/// The dialogue lines (INFO, normalised keys) whose topic a scene action
+/// names (any field of an action resolving to a topic, as `talk_census`
+/// reads them): the scene plays them, and a stage their stage field sets
+/// waits on the scene, not on the person's talk
+/// (`play_objective_waits_scene_lines_v1`). Records that do not read are
+/// passed over.
+pub fn scene_lines(store: &Store, b: &Budget) -> std::collections::BTreeSet<FormKey> {
+    use std::collections::BTreeSet;
+    let mut topics: BTreeSet<FormKey> = BTreeSet::new();
+    for w in store.winners() {
+        if w.signature != *b"SCEN" || w.deleted {
+            continue;
+        }
+        let k = store.overrides().form_key(w.key, store.order());
+        let bb = b.child();
+        let Ok(Some((r, plugin))) = store.raw_with_plugin(&k, &bb) else {
+            continue;
+        };
+        let ctx = fo4_plugin::actor::Context {
+            order: store.order(),
+            plugin,
+        };
+        let Ok(scene) = fo4_plugin::scen::Scene::read(&r, ctx, &bb) else {
+            continue;
+        };
+        for act in &scene.actions {
+            for f in &act.fields {
+                if let Some(t) = f.form.as_ref().and_then(|f| f.key.clone()) {
+                    if store.signature(&t) == Some(*b"DIAL") {
+                        topics.insert(norm(&t));
+                    }
+                }
+            }
+        }
+    }
+    let mut out = BTreeSet::new();
+    for (o, topic) in store.topic_children() {
+        if o.signature != *b"INFO" || o.deleted || !topics.contains(&norm(&topic)) {
+            continue;
+        }
+        out.insert(norm(&store.overrides().form_key(o.key, store.order())));
+    }
+    out
 }
 
 /// A request: a quest and its waited stages.
@@ -200,6 +282,9 @@ pub fn waited_stages(stages: &[i32], done: impl Fn(i32) -> Option<bool>) -> Vec<
 pub struct Ask {
     pub quest: FormKey,
     pub stages: Vec<i32>,
+    /// `play_objective_waits_scene_lines_v1`: a line a scene plays is no
+    /// act of the person's ([`wants_of_rows_with`]).
+    pub scene_lines: bool,
 }
 
 /// An answer: the request, the acts of each stage in order (or why the
@@ -208,6 +293,13 @@ pub type Answer = (Ask, Result<Vec<Want>, String>, f64);
 
 /// The stage-setter table built from a manifest's records and scripts.
 pub fn build_table(m: &Manifest) -> Result<(Table, Store), String> {
+    build_table_with(m).map(|(t, s, _)| (t, s))
+}
+
+/// [`build_table`] with the lines scenes play ([`scene_lines`]).
+pub fn build_table_with(
+    m: &Manifest,
+) -> Result<(Table, Store, std::collections::BTreeSet<FormKey>), String> {
     let store =
         Store::open(m, &Budget::new(m.limits.max_override_memory)).map_err(|e| e.to_string())?;
     let vfs =
@@ -220,7 +312,8 @@ pub fn build_table(m: &Manifest) -> Result<(Table, Store), String> {
     let tree = fo4_plugin::story::Tree::read(&store, &b).map_err(|e| e.to_string())?;
     let t = fo4_vm::setters::table_with(&lib, &atts, &store, Some(&tree), &b, true)
         .map_err(|e| e.to_string())?;
-    Ok((t, store))
+    let scene = scene_lines(&store, &b);
+    Ok((t, store, scene))
 }
 
 /// What a setter of the table gives the waits' line ([`wants_of`] reads
@@ -252,6 +345,12 @@ pub struct Rows(pub Vec<Row>);
 impl Rows {
     /// The rows of `t`.
     pub fn of(t: &Table) -> Rows {
+        Self::of_with(t, &std::collections::BTreeSet::new())
+    }
+
+    /// [`Rows::of`], a line in `scene` (the lines scenes play,
+    /// [`scene_lines`]) kept as a talk on [`Subject::Scene`].
+    pub fn of_with(t: &Table, scene: &std::collections::BTreeSet<FormKey>) -> Rows {
         let mut out = Vec::new();
         for s in &t.setters {
             let (Some(q), Some(stage)) = (s.quest.get(), s.stage.get()) else {
@@ -259,6 +358,9 @@ impl Rows {
             };
             let then = match &s.need {
                 Need::Stage(q2, n2) => Then::Stage(norm(q2), *n2),
+                Need::Line(k, _) if scene.contains(&norm(k)) => {
+                    Then::Act(Act::Talk, Subject::Scene)
+                }
                 n => match act_of(n) {
                     Some((act, subject)) => Then::Act(act, subject),
                     None => continue,
@@ -289,6 +391,7 @@ impl Rows {
                         Subject::Base(k) => format!("base\t{}", key(k)),
                         Subject::Alias(q, i) => format!("alias\t{}\t{i}", key(q)),
                         Subject::None => "none".into(),
+                        Subject::Scene => "scene".into(),
                     };
                     format!("{}\t{sub}", act_word(*a))
                 }
@@ -327,6 +430,7 @@ impl Rows {
                             Subject::Alias(q, i16::try_from(i).map_err(|_| bad(l))?)
                         }
                         Some("none") => Subject::None,
+                        Some("scene") => Subject::Scene,
                         _ => return Err(bad(l)),
                     };
                     Then::Act(act, subject)
@@ -371,12 +475,27 @@ fn act_named(w: &str) -> Option<Act> {
 
 /// [`wants_of`] over the rows the waits keep: the same acts.
 pub fn wants_of_rows(rows: &Rows, quest: &FormKey, stage: i32, depth: usize) -> Vec<Want> {
+    wants_of_rows_with(rows, quest, stage, depth, false)
+}
+
+/// [`wants_of_rows`]; with `scene_lines`
+/// (`play_objective_waits_scene_lines_v1`) a line a scene plays
+/// ([`Subject::Scene`]) is no act, without it a talk to no one named
+/// ([`Subject::None`]).
+pub fn wants_of_rows_with(
+    rows: &Rows,
+    quest: &FormKey,
+    stage: i32,
+    depth: usize,
+    scene_lines: bool,
+) -> Vec<Want> {
     let q = norm(quest);
     let mut out: Vec<Want> = Vec::new();
     for r in rows.0.iter().filter(|r| r.quest == q && r.stage == stage) {
         match &r.then {
+            Then::Act(_, Subject::Scene) if scene_lines => {}
             Then::Stage(q2, n2) if depth > 0 => {
-                for w in wants_of_rows(rows, q2, *n2, depth - 1) {
+                for w in wants_of_rows_with(rows, q2, *n2, depth - 1, scene_lines) {
                     if !out.iter().any(|o| o.act == w.act && o.subject == w.subject) {
                         out.push(Want { stage, ..w });
                     }
@@ -384,11 +503,15 @@ pub fn wants_of_rows(rows: &Rows, quest: &FormKey, stage: i32, depth: usize) -> 
             }
             Then::Stage(..) => {}
             Then::Act(act, subject) => {
-                if !out.iter().any(|o| o.act == *act && o.subject == *subject) {
+                let subject = match subject {
+                    Subject::Scene => Subject::None,
+                    s => s.clone(),
+                };
+                if !out.iter().any(|o| o.act == *act && o.subject == subject) {
                     out.push(Want {
                         stage,
                         act: *act,
-                        subject: subject.clone(),
+                        subject,
                     });
                 }
             }
@@ -403,7 +526,7 @@ pub fn wants_of_rows(rows: &Rows, quest: &FormKey, stage: i32, depth: usize) -> 
 /// The rows of the table built from `m` ([`build_table`], [`Rows::of`]):
 /// what a process that only builds them writes out.
 pub fn build_rows(m: &Manifest) -> Result<Rows, String> {
-    build_table(m).map(|(t, _)| Rows::of(&t))
+    build_table_with(m).map(|(t, _, scene)| Rows::of_with(&t, &scene))
 }
 
 /// What builds the rows for a [`Waiter`]: [`build_rows`] on the waits'
@@ -447,7 +570,13 @@ impl Waiter {
                         Ok(t) => {
                             let mut all = Vec::new();
                             for s in &next.stages {
-                                all.extend(wants_of_rows(t, &next.quest, *s, CHAIN_DEPTH));
+                                all.extend(wants_of_rows_with(
+                                    t,
+                                    &next.quest,
+                                    *s,
+                                    CHAIN_DEPTH,
+                                    next.scene_lines,
+                                ));
                             }
                             Ok(all)
                         }
@@ -637,5 +766,63 @@ mod tests {
         let back = Rows::parse(&rows.text()).unwrap();
         assert_eq!(back, rows);
         assert!(Rows::parse("t.esm:00000001\t3\tswim\tnone\n").is_err());
+    }
+
+    /// The 42nd B stood at the shut front door reading `next: talk to
+    /// someone`: the stage waited on was set by a line a scene plays at the
+    /// door, and the door was the next act. Under
+    /// `play_objective_waits_scene_lines_v1` such a line is no act of the
+    /// person's, the stages read go on past those only scenes set, and the
+    /// acts named are those of the first stages that wait on an act.
+    #[test]
+    fn a_line_a_scene_plays_is_not_the_persons_talk() {
+        let t = Table {
+            setters: vec![
+                setter(1, 92, Need::Line(key(8), false)),
+                setter(1, 93, Need::Line(key(20), false)),
+                setter(
+                    1,
+                    97,
+                    Need::Event("onactivate".into(), On::Alias(key(1), 10)),
+                ),
+                setter(1, 110, Need::Line(key(9), false)),
+            ],
+            ..Table::default()
+        };
+        // Lines 8 and 20 are played by a scene; line 9 is not.
+        let scene: std::collections::BTreeSet<FormKey> = [key(8), key(20)].into_iter().collect();
+        let rows = Rows::of_with(&t, &scene);
+        assert_eq!(Rows::parse(&rows.text()).unwrap(), rows);
+        let all = |on: bool| -> Vec<Want> {
+            let stages = waited_stages_up_to(&[90, 92, 93, 97, 110], |s| Some(s == 90), 6);
+            stages
+                .iter()
+                .flat_map(|s| wants_of_rows_with(&rows, &key(1), *s, CHAIN_DEPTH, on))
+                .collect()
+        };
+        // Off: the scene's line is a talk to no one named, as before.
+        let off = all(false);
+        assert_eq!(off[0].stage, 92);
+        assert_eq!(off[0].subject, Subject::None);
+        assert_eq!(
+            wants_of_rows(&rows, &key(1), 92, 0),
+            wants_of(&t, &key(1), 92, 0)
+        );
+        // On: the door (stage 97) comes first.
+        let on = first_stages_with_acts(all(true), 1);
+        assert_eq!(
+            on,
+            vec![Want {
+                stage: 97,
+                act: Act::Use,
+                subject: Subject::Alias(key(1), 10)
+            }]
+        );
+        let on = first_stages_with_acts(all(true), 3);
+        assert_eq!(
+            on.iter().map(|w| w.stage).collect::<Vec<_>>(),
+            vec![97, 110]
+        );
+        assert!(on.iter().all(|w| w.stage != 92));
     }
 }

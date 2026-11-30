@@ -182,6 +182,13 @@ pub struct Play {
     /// displayed the line names what the next stages of the quest whose
     /// stage the run set last wait for ([`crate::waits::latest_stage_quest`]).
     pub objective_waits_latest: bool,
+    /// `--play-objective-waits-scene-lines`
+    /// (`play_objective_waits_scene_lines_v1`; a viewer aid that changes
+    /// no outcome): under `--play-objective-waits`, a stage set by a
+    /// dialogue line a scene plays is not said as a talk, and the stages
+    /// read go on past those only scenes set
+    /// ([`crate::waits::scene_lines`], [`crate::waits::NEXT_STAGES_SCENE`]).
+    pub objective_waits_scene_lines: bool,
     /// `--play-objective-target-conditions`
     /// (`play_objective_target_conditions_v1`; a viewer aid that changes
     /// no outcome): under `--play-objective-aim`, a target whose stored
@@ -297,6 +304,7 @@ impl Play {
             "--play-static-leaf-collision" => &mut self.static_leaves,
             "--play-objective-waits" => &mut self.objective_waits,
             "--play-objective-waits-latest" => &mut self.objective_waits_latest,
+            "--play-objective-waits-scene-lines" => &mut self.objective_waits_scene_lines,
             "--play-objective-target-conditions" => &mut self.objective_target_conditions,
             "--play-objective-distance" => &mut self.objective_distance,
             "--play-land-edge" => &mut self.land_edge,
@@ -776,6 +784,9 @@ impl Play {
         }
         if self.objective_waits_latest {
             let _ = writeln!(report, "switch: with no objective displayed the objective aid names the acts the stage-setter table gives for the next stages not done of the quest whose stage the run set last, with the subject's distance and side (--play-objective-waits-latest, {}); the run is unchanged", crate::rules::OBJECTIVE_WAITS_LATEST);
+        }
+        if self.objective_waits_scene_lines {
+            let _ = writeln!(report, "switch: a stage the objective aid reads that only a dialogue line a scene plays sets (the line's topic named by a scene action) waits on no act of the person's, and the stages read go on, up to {}, to the first {} that wait on an act (--play-objective-waits-scene-lines, {}); the run is unchanged", crate::waits::NEXT_STAGES_SCENE, crate::waits::NEXT_STAGES, crate::rules::OBJECTIVE_WAITS_SCENE_LINES);
         }
         if self.objective_target_conditions {
             let _ = writeln!(report, "switch: of the displayed objective's targets the aid passes over those whose stored conditions are false for the run's quest state (whether a quest runs, its stage, whether a stage is done; anything else undetermined and counted), all of them when none holds (--play-objective-target-conditions, {}); the run is unchanged", crate::rules::OBJECTIVE_TARGET_CONDITIONS);
