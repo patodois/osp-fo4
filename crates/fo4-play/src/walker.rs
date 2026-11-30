@@ -3477,7 +3477,10 @@ impl Walker {
                 key_direction(&self.controls),
                 speed,
             );
-            if let (true, Some(sl)) = (s.blocked, self.slide.filter(|x| x.slides(speed))) {
+            // Through the slide's unblocked ticks too (a slide along a
+            // face alternates them); a tick that gains freely ends the
+            // slide itself.
+            if let (true, Some(sl)) = (keys, self.slide.filter(|x| x.slides(speed))) {
                 match self.held {
                     // The walker's own hold began no later: it stands.
                     Some(h) if h.since <= sl.since => {}
