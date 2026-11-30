@@ -166,11 +166,22 @@ pub struct Play {
     /// `--play-objective-route` the way's search weighs the triangles whose
     /// flags read as water ([`crate::route::WATER_WEIGHT`]).
     pub objective_route_dry: bool,
+    /// `--play-objective-route-roads` (`play_objective_route_road_flag_v1`;
+    /// a viewer aid that changes no outcome): under
+    /// `--play-objective-route` the way's search weighs the triangles whose
+    /// flags do not read as a road ([`crate::route::OFF_ROAD_WEIGHT`]).
+    pub objective_route_roads: bool,
     /// `--play-objective-waits` (`play_objective_waits_setters_v1`; a
     /// viewer aid that changes no outcome): under `--play-objective-aim`,
     /// at the objective's target the line names what the quest's next
     /// stages wait for ([`crate::waits`]).
     pub objective_waits: bool,
+    /// `--play-objective-waits-latest`
+    /// (`play_objective_waits_latest_stage_v1`; a viewer aid that changes
+    /// no outcome): under `--play-objective-waits`, with no objective
+    /// displayed the line names what the next stages of the quest whose
+    /// stage the run set last wait for ([`crate::waits::latest_stage_quest`]).
+    pub objective_waits_latest: bool,
     /// `--play-objective-target-conditions`
     /// (`play_objective_target_conditions_v1`; a viewer aid that changes
     /// no outcome): under `--play-objective-aim`, a target whose stored
@@ -282,8 +293,10 @@ impl Play {
             "--play-objective-aim" => &mut self.objective_aim,
             "--play-objective-route" => &mut self.objective_route,
             "--play-objective-route-dry" => &mut self.objective_route_dry,
+            "--play-objective-route-roads" => &mut self.objective_route_roads,
             "--play-static-leaf-collision" => &mut self.static_leaves,
             "--play-objective-waits" => &mut self.objective_waits,
+            "--play-objective-waits-latest" => &mut self.objective_waits_latest,
             "--play-objective-target-conditions" => &mut self.objective_target_conditions,
             "--play-objective-distance" => &mut self.objective_distance,
             "--play-land-edge" => &mut self.land_edge,
@@ -761,6 +774,9 @@ impl Play {
         if self.objective_waits {
             let _ = writeln!(report, "switch: at the displayed objective's target the objective aid names the acts the stage-setter table gives for the quest's next stages not done (use, enter, leave, talk, read, take, defeat), read on a thread of its own (--play-objective-waits, {}); the run is unchanged", crate::rules::OBJECTIVE_WAITS);
         }
+        if self.objective_waits_latest {
+            let _ = writeln!(report, "switch: with no objective displayed the objective aid names the acts the stage-setter table gives for the next stages not done of the quest whose stage the run set last, with the subject's distance and side (--play-objective-waits-latest, {}); the run is unchanged", crate::rules::OBJECTIVE_WAITS_LATEST);
+        }
         if self.objective_target_conditions {
             let _ = writeln!(report, "switch: of the displayed objective's targets the aid passes over those whose stored conditions are false for the run's quest state (whether a quest runs, its stage, whether a stage is done; anything else undetermined and counted), all of them when none holds (--play-objective-target-conditions, {}); the run is unchanged", crate::rules::OBJECTIVE_TARGET_CONDITIONS);
         }
@@ -775,6 +791,9 @@ impl Play {
         }
         if self.objective_route_dry {
             let _ = writeln!(report, "switch: the way's search weighs {} times a stored triangle whose flag byte 16 sets bit 2, read as water (--play-objective-route-dry, {}); the run is unchanged", crate::route::WATER_WEIGHT, crate::rules::OBJECTIVE_ROUTE_DRY);
+        }
+        if self.objective_route_roads {
+            let _ = writeln!(report, "switch: the way's search weighs {} times a stored triangle whose flag byte 16 does not set bit 1, read as off the roads (--play-objective-route-roads, {}); the run is unchanged", crate::route::OFF_ROAD_WEIGHT, crate::rules::OBJECTIVE_ROUTE_ROADS);
         }
         if self.step_lookahead {
             let _ = writeln!(report, "switch: the walker's step-up tries the retries one radius, half and a quarter of a radius ahead before it takes a retry with the tick's own move that does not climb (--play-step-lookahead, {})", fo4_walk::rules::STEP_LOOKAHEAD);

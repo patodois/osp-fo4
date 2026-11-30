@@ -1786,10 +1786,15 @@ mod enabled {
         way_walk: Option<(fo4_play::walker::WayWalk, f64)>,
         /// `--play-objective-route-dry` (`play_objective_route_water_flag_v1`).
         dry: bool,
+        /// `--play-objective-route-roads` (`play_objective_route_road_flag_v1`).
+        roads: bool,
         /// `--play-objective-waits`: the stage-setter table's thread
         /// (started at the first need), the last request, the newest
         /// answer and its report.
         waits: bool,
+        /// `--play-objective-waits-latest`
+        /// (`play_objective_waits_latest_stage_v1`).
+        waits_latest: bool,
         /// `--play-objective-target-conditions`
         /// (`play_objective_target_conditions_v1`): the conditions stored
         /// after each target, read once an objective, and whether they are
@@ -2044,6 +2049,23 @@ mod enabled {
     /// The start of the waits' line when the records name no act.
     pub const HERE_NO_ACT: &str = "objective: here - the records name no act";
 
+    /// The waits' line ([`here_line`]) said with no objective displayed
+    /// (`--play-objective-waits-latest`, `play_objective_waits_latest_stage_v1`;
+    /// since the forty-third round: the 41st B stood at the shut front door
+    /// the quest waited on with no line at all): `no objective shown - next:`
+    /// and the act with its subject, distance and side; `None` when the
+    /// records name no act (nothing said, as before).
+    pub fn latest_line(here: &str) -> Option<String> {
+        if here.starts_with(HERE_NO_ACT) {
+            return None;
+        }
+        // Only the waits' line: before its answer the aid's own words
+        // (`objective: 0 units here`) mean nothing here.
+        let rest = here.strip_prefix("objective: here - ")?;
+        let rest = rest.strip_prefix("next: ").unwrap_or(rest);
+        Some(format!("no objective shown - next: {rest}"))
+    }
+
     /// The aid's words for a place the run waits for the walker to come
     /// within (`--play-objective-distance`,
     /// `play_objective_distance_registration_v1`): `objective: step N units
@@ -2185,6 +2207,31 @@ mod enabled {
             (None, true) => "checked".to_string(),
             (None, false) => format!("checked {:.0} units ahead", c.checked),
         };
+        // A hold said is one instruction (viewer policy since the
+        // forty-third round: the 41st F read `held 176 units ahead, pass it
+        // on the left` beside `next turn 251 units to the right`, followed
+        // the turn and never saw the hold count down): when it comes no
+        // later along the way than the next turn it takes the turn's place;
+        // when the turn comes first the turn is said alone, and the hold
+        // once the turn is passed.
+        if let (Some((at, _, _)), Some(Ok(w))) = (&c.refused, way) {
+            let head = line.split(" - ").next().unwrap_or(&line);
+            let head = head.split(" (way ").next().unwrap_or(head);
+            let way_left = line
+                .rfind("(way ")
+                .map(|i| line[i..].trim_end_matches(')').to_string());
+            let (Some(way_left), true) = (way_left, line.starts_with("objective: ")) else {
+                return line;
+            };
+            if fo4_play::route::hold_comes_first(&w.points, feet, *at) {
+                let head = match head.rsplit_once(" units ") {
+                    Some((h, _)) => format!("{h} units"),
+                    None => head.to_string(),
+                };
+                return format!("{head} - {words} {way_left})");
+            }
+            return line;
+        }
         match line.strip_suffix(')') {
             Some(head) if head.contains("(way ") => format!("{head}, {words})"),
             _ => line,
@@ -2406,7 +2453,7 @@ mod enabled {
                     } else {
                         ""
                     };
-                    let then = turn_after(&w.points, feet, t.at)
+                    let then = turn_after(&fo4_play::route::turns(&w.points), feet, t.at)
                         .map(|s| format!(", then {s}"))
                         .unwrap_or_default();
                     format!(
@@ -3800,7 +3847,15 @@ mod enabled {
             let Some(a) = self.aim.as_mut() else {
                 return;
             };
-            let key = self.link.objective_key().cloned();
+            let mut key = self.link.objective_key().cloned();
+            // No objective displayed: the quest whose stage the run set
+            // last, its next stages' acts named as at a target
+            // (`--play-objective-waits-latest`).
+            let latest = key.is_none() && a.waits && a.waits_latest;
+            if latest {
+                key = fo4_play::waits::latest_stage_quest(&run.vm.world).map(|q| (q, -1));
+            }
+            let latest = latest && key.is_some();
             let (feet, space, heading, building) = match self.seen.lock() {
                 Ok(s) => (s.feet, s.space.clone(), s.heading, s.building),
                 Err(_) => return,
@@ -3836,7 +3891,9 @@ mod enabled {
                         way_check,
                         way_walk,
                         dry,
+                        roads,
                         waits,
+                        waits_latest: _,
                         manifest,
                         waiter,
                         waits_asked,
@@ -3957,6 +4014,13 @@ mod enabled {
                             })
                             .clone()
                     });
+                    // With no objective displayed the walker stands at the
+                    // quest's "target": its acts are named from here.
+                    let aim = if latest {
+                        Some(fo4_play::objective::Aim::Target(feet))
+                    } else {
+                        aim
+                    };
                     let report = format!(
                         "objective {} {o}: {} targets ({}); aim {}",
                         fo4_scene::timeline::key_text(&q),
@@ -4151,7 +4215,7 @@ mod enabled {
                         }
                         _ => None,
                     };
-                    match (to, *route) {
+                    match (to, *route && !latest) {
                         _ if here.is_some() => here,
                         (Some(to), true) => {
                             if router.is_none() {
@@ -4473,6 +4537,11 @@ mod enabled {
                                         } else {
                                             1.0
                                         },
+                                        off_road: if *roads {
+                                            fo4_play::route::OFF_ROAD_WEIGHT
+                                        } else {
+                                            1.0
+                                        },
                                     };
                                     r.ask(q.clone());
                                     *asked = Some(q);
@@ -4522,11 +4591,19 @@ mod enabled {
                 }
                 _ => None,
             };
+            let line = if latest {
+                line.and_then(|l| latest_line(&l))
+            } else {
+                line
+            };
             // No objective to point at (or at its target with no act
-            // named): the distance a registration of the run waits for.
+            // named): the distance a registration of the run waits for,
+            // before the latest quest's acts.
             let line = match (feet, space) {
                 (Some(feet), Some(space))
-                    if a.distance && line.as_deref().is_none_or(|l| l.starts_with(HERE_NO_ACT)) =>
+                    if a.distance
+                        && (latest
+                            || line.as_deref().is_none_or(|l| l.starts_with(HERE_NO_ACT))) =>
                 {
                     let store = run.store;
                     let b = fo4_core::Budget::new(store.limits.max_memory);
@@ -4951,6 +5028,8 @@ mod enabled {
             aim: switches.objective_aim.then(|| ObjectiveAim {
                 route: switches.objective_route,
                 dry: switches.objective_route_dry,
+                waits_latest: switches.objective_waits_latest,
+                roads: switches.objective_route_roads,
                 waits: switches.objective_waits,
                 conditions: switches.objective_target_conditions,
                 distance: switches.objective_distance,
@@ -5628,9 +5707,11 @@ mod enabled {
                 Some(&c),
                 true,
             );
-            assert!(
-                door.ends_with(", a door 300 units ahead, open it)"),
-                "{door}"
+            // The door comes before the next turn: said alone, in the
+            // turn's place (since the forty-third round).
+            assert_eq!(
+                door,
+                "objective: 721 units - a door 300 units ahead, open it (way 1000)"
             );
             let held = route_line_door(
                 [0.0; 3],
@@ -5640,10 +5721,92 @@ mod enabled {
                 Some(&c),
                 false,
             );
-            assert!(
-                held.ends_with(", held 300 units ahead, pass it on the left)"),
-                "{held}"
+            assert_eq!(
+                held,
+                "objective: 721 units - held 300 units ahead, pass it on the left (way 1000)"
             );
+        }
+
+        /// The 41st B at 517 s: the front door shut, the quest waiting on
+        /// its use, no objective displayed and no line. The waits' line is
+        /// said with no objective (forty-third round).
+        #[test]
+        fn with_no_objective_the_latest_quest_s_act_is_said() {
+            assert_eq!(
+                latest_line("objective: here - use the door (shut) 300 units ahead").as_deref(),
+                Some("no objective shown - next: use the door (shut) 300 units ahead")
+            );
+            assert_eq!(
+                latest_line(
+                    "objective: here - next: enter the marked area, 1450 units to the left"
+                )
+                .as_deref(),
+                Some("no objective shown - next: enter the marked area, 1450 units to the left")
+            );
+            assert_eq!(
+                latest_line("objective: here - the records name no act for what comes next"),
+                None
+            );
+            // Before the stage-setter table answers: nothing.
+            assert_eq!(latest_line("objective: 0 units here"), None);
+        }
+
+        /// The 41st F read `held 176 units ahead, pass it on the left` beside
+        /// `next turn 251 units to the right` and followed the turn: one
+        /// instruction is said, the nearer along the way; a turn before the
+        /// hold is said alone and the hold, counting down, once it is passed
+        /// (forty-third round).
+        #[test]
+        fn a_hold_and_the_next_turn_are_never_said_together() {
+            use fo4_play::objective::Aim;
+            use fo4_play::route::Way;
+            use fo4_play::walker::{Room, WayCheck};
+            let to = [400.0, 600.0, 0.0];
+            let w = Ok(Way {
+                points: vec![[0.0, 0.0, 0.0], [400.0, 0.0, 0.0], to],
+                length: 1000.0,
+                cells: 1,
+                meshes: 1,
+                triangles: 1,
+                expanded: 0,
+                snapped: [0.0, 0.0],
+            });
+            let hold = |at: [f64; 3]| WayCheck {
+                checked: 0.0,
+                whole: false,
+                refused: Some((at, None, None)),
+                wall: None,
+                room: Some(Room::Left),
+            };
+            let say = |feet: [f64; 3], c: &WayCheck| {
+                route_line_door(feet, Some(0.0), &Aim::Target(to), Some(&w), Some(c), false)
+            };
+            // The hold after the turn: the turn alone.
+            let after = hold([400.0, 150.0, 0.0]);
+            let first = say([0.0; 3], &after);
+            assert!(first.contains("next turn 400 units"), "{first}");
+            assert!(!first.contains("held"), "{first}");
+            // Past the turn: the hold alone, counting down.
+            let lines: Vec<String> = [20.0, 70.0, 120.0]
+                .iter()
+                .map(|y| say([400.0, *y, 0.0], &after))
+                .collect();
+            for (l, n) in lines.iter().zip([130, 80, 30]) {
+                assert!(
+                    l.contains(&format!(
+                        " - held {n} units ahead, pass it on the left (way "
+                    )),
+                    "{l}"
+                );
+                assert!(!l.contains("next turn"), "{l}");
+            }
+            // The hold before the turn: the hold alone.
+            let before = say([0.0; 3], &hold([200.0, 0.0, 0.0]));
+            assert!(
+                before.contains(" - held 200 units ahead, pass it on the left (way "),
+                "{before}"
+            );
+            assert!(!before.contains("next turn"), "{before}");
         }
 
         /// The 40th later starts: the run's own second stood at its last
@@ -6191,6 +6354,7 @@ mod enabled {
                         to: points[points.len() - 1],
                         avoid: Vec::new(),
                         wet: 1.0,
+                        off_road: 1.0,
                     },
                     Ok(Way {
                         length: 0.0,
@@ -6338,7 +6502,7 @@ mod enabled {
                 checked: 300.0,
                 ..part.clone()
             })
-            .ends_with("(way 1800, held 300 units ahead)"));
+            .ends_with(" - held 300 units ahead (way 1800)"));
             // The 37th's sides: said only where a walk round the place
             // found room, else turn back; the contact's normal alone says
             // no side.
@@ -6352,14 +6516,17 @@ mod enabled {
                     ..part.clone()
                 })
             };
-            assert!(held(None).ends_with("(way 1800, held 300 units ahead)"));
-            assert!(held(Some(Room::Right))
-                .ends_with("(way 1800, held 300 units ahead, pass it on the right)"));
-            assert!(held(Some(Room::Left)).ends_with("held 300 units ahead, pass it on the left)"));
+            assert!(held(None).ends_with(" - held 300 units ahead (way 1800)"));
+            assert_eq!(
+                held(Some(Room::Right)),
+                "objective: 1000 units - held 300 units ahead, pass it on the right (way 1800)"
+            );
+            assert!(held(Some(Room::Left))
+                .ends_with("held 300 units ahead, pass it on the left (way 1800)"));
             // No side found: never `turn back` while the way is checked
             // up to the hold (the 39th B's open gate, since the
             // forty-first round).
-            assert!(held(Some(Room::Neither)).ends_with("(way 1800, held 300 units ahead)"));
+            assert!(held(Some(Room::Neither)).ends_with(" - held 300 units ahead (way 1800)"));
             assert!(!held(Some(Room::Neither)).contains("turn back"));
             // The 37th's `held 4318 units ahead`: too far to say; and the
             // held place counts down as the walker walks toward it (B's
@@ -6388,7 +6555,8 @@ mod enabled {
                 Some(&w),
                 Some(&far),
             );
-            assert!(nearer.ends_with("held 400 units ahead)"), "{nearer}");
+            assert!(nearer.contains(" - held 400 units ahead (way "), "{nearer}");
+            assert!(!nearer.contains("next turn"), "{nearer}");
             // A side from the contact's normal is what the walk tries
             // first.
             let pts = [[0.0, 0.0, 0.0], [0.0, 400.0, 0.0]];

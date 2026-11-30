@@ -446,6 +446,29 @@ pub fn held_words(status: &str, side: Option<&str>) -> String {
     }
 }
 
+/// The held cue with the way to go round what holds the walker (viewer
+/// policy since the forty-third round: the 41st B stood at the house's
+/// wall reading `blocked - ahead (a fixed piece)`, told why it stood and
+/// not where to go): when the objective aid has a way (`aim`, its line),
+/// the held cue is followed by the way's next instruction, the part of
+/// the line after its distance (`next turn N units SIDE`, a hold to pass,
+/// the side of the aimed point), so the side to go round is said. Without
+/// a line, or with a line that names no way, the cue alone.
+pub fn blocked_with_way(cue: String, aim: Option<&str>) -> String {
+    let Some(aim) = aim.filter(|_| cue.starts_with("blocked")) else {
+        return cue;
+    };
+    if !aim.contains("(way ") {
+        return cue;
+    }
+    let what = match aim.split_once(" - ") {
+        Some((_, rest)) => rest,
+        None => aim.strip_prefix("objective: ").unwrap_or(aim),
+    };
+    let what = what.split(" (way ").next().unwrap_or(what);
+    format!("{cue} - go round: {what}")
+}
+
 /// The kind word the held cue adds for what holds the walker (viewer
 /// policy, nothing about the game): from the record type of the base of
 /// the reference whose collision holds it, a short generic word; `None`
@@ -841,6 +864,43 @@ mod tests {
 
     /// The 30th sessions: the walker stood against shapes below the eye's
     /// frame (a rail at the shin, a tipped panel, a bank). A synthetic hold:
+    /// The 41st B at the house's wall: the held cue says why the walker
+    /// stands and, with a way, which way to go round (forty-third round).
+    #[test]
+    fn a_blocked_cue_says_the_way_round_when_there_is_one() {
+        let cue = "blocked - ahead (a fixed piece)".to_string();
+        assert_eq!(
+            blocked_with_way(
+                cue.clone(),
+                Some("objective: 3507 units - next turn 311 units to the left (way 4310, checked)")
+            ),
+            "blocked - ahead (a fixed piece) - go round: next turn 311 units to the left"
+        );
+        assert_eq!(
+            blocked_with_way(
+                cue.clone(),
+                Some("objective: 300 units to the right (way 310)")
+            ),
+            "blocked - ahead (a fixed piece) - go round: 300 units to the right"
+        );
+        // No way found, no line, or not blocked: as before.
+        assert_eq!(
+            blocked_with_way(
+                cue.clone(),
+                Some("objective: 300 units ahead (no stored way: straight line)")
+            ),
+            cue
+        );
+        assert_eq!(blocked_with_way(cue.clone(), None), cue);
+        assert_eq!(
+            blocked_with_way(
+                "platform moving".into(),
+                Some("objective: 3 units ahead (way 3)")
+            ),
+            "platform moving"
+        );
+    }
+
     /// nothing for the first half second, then "blocked", with "low obstacle"
     /// when what holds it is no higher than the knee.
     #[test]

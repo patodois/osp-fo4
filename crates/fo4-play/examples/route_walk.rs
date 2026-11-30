@@ -117,6 +117,8 @@ struct Follow {
     /// Counts for the end: holds said with `turn back`, side cues that
     /// flipped after being obeyed, cues renamed before reached.
     counts: Rc<RefCell<[u32; 3]>>,
+    /// What an off-road triangle costs the search (`--play-objective-route-roads`).
+    off_road: f64,
 }
 
 /// The window's side words for `to` from `feet` facing `heading`
@@ -584,7 +586,7 @@ impl Follow {
         let length = (d + p.draw() * Person::STOP).max(16.0);
         let _ = writeln!(
             out,
-            "{t:.3}\tperson reads: next turn {d:.0} units at {:.0},{:.0}; faces it {aim:+.0} degrees off, walks {length:.0}",
+            "{t:.3}\tperson reads: next turn {d:.0} units at {:.0},{:.0}; faces it {aim:+.0} degrees off, walks {length:.0}; said {side}",
             at[0], at[1]
         );
         p.phase = Phase::Walking {
@@ -617,16 +619,34 @@ impl Follow {
         };
         let side = side_of(feet, self.heading, nt.at);
         let back = if side == "behind" { "turn back, " } else { "" };
-        let line = format!(
-            "{back}next turn {:.0} units {side}{}{}",
-            (ground(feet, nt.at) / 100.0).round() * 100.0,
-            if nt.last { " (the aimed point)" } else { "" },
-            if self.said.is_empty() {
-                String::new()
-            } else {
-                format!(" ({})", self.said)
-            }
-        );
+        // As the window since the forty-third round: a hold said that comes
+        // no later along the way than the next turn is said alone.
+        let hold_first = !self.round40
+            && !self.said.is_empty()
+            && match (self.hold_said.as_ref(), self.way.as_ref()) {
+                (Some(h), Some(w)) => route::hold_comes_first(w, feet, h.at),
+                _ => false,
+            };
+        let line = if hold_first {
+            self.said.clone()
+        } else if !self.round40 {
+            format!(
+                "{back}next turn {:.0} units {side}{}",
+                (ground(feet, nt.at) / 100.0).round() * 100.0,
+                if nt.last { " (the aimed point)" } else { "" },
+            )
+        } else {
+            format!(
+                "{back}next turn {:.0} units {side}{}{}",
+                (ground(feet, nt.at) / 100.0).round() * 100.0,
+                if nt.last { " (the aimed point)" } else { "" },
+                if self.said.is_empty() {
+                    String::new()
+                } else {
+                    format!(" ({})", self.said)
+                }
+            )
+        };
         if line != self.line {
             let _ = writeln!(self.lines.borrow_mut(), "{t:.3}\tline: {line}");
             self.line = line;
@@ -701,6 +721,7 @@ impl Follow {
                 to: self.to,
                 avoid,
                 wet: route::WATER_WEIGHT,
+                off_road: self.off_road,
             };
             match self.cache.way(run.store, &ask, &b) {
                 Ok(mut w) => {
@@ -1027,6 +1048,11 @@ fn run() -> Result<(), E> {
         shown_refused: false,
         said: String::new(),
         counts: said_counts.clone(),
+        off_road: if play.objective_route_roads {
+            route::OFF_ROAD_WEIGHT
+        } else {
+            1.0
+        },
     };
     let (_, counts) = fo4_play::new_game_with(args, Some(Box::new(follow)), play.run_options())?;
     for (k, v) in &counts {

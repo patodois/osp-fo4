@@ -214,7 +214,9 @@ pub struct Way {
 }
 
 /// The way from `from` to `to` over `meshes` (`resolve` maps an edge
-/// link's stored navmesh FormID, read from mesh `i`, to a mesh index).
+/// link's stored navmesh FormID, read from mesh `i`, to a mesh index);
+/// `wet` and `off_road` as [`way_weighed_roads`] takes them.
+#[allow(clippy::too_many_arguments)]
 pub fn way_over(
     meshes: &[&Mesh],
     store: &Store,
@@ -222,6 +224,7 @@ pub fn way_over(
     to: [f64; 3],
     avoid: &[[f64; 3]],
     wet: f64,
+    off_road: f64,
     b: &Budget,
 ) -> Result<Way, String> {
     let index: HashMap<FormKey, usize> = meshes
@@ -238,13 +241,14 @@ pub fn way_over(
             .flatten()?;
         index.get(&norm(&k)).copied()
     };
-    way_weighed(
+    way_weighed_roads(
         meshes.iter().map(|m| &m.mesh).collect(),
         resolve,
         from,
         to,
         avoid,
         wet,
+        off_road,
         b,
     )
 }
@@ -272,6 +276,22 @@ pub fn way_weighed(
     wet: f64,
     b: &Budget,
 ) -> Result<Way, String> {
+    way_weighed_roads(meshes, resolve, from, to, avoid, wet, 1.0, b)
+}
+
+/// [`way_weighed`] where a triangle that does not read as a road
+/// ([`ROAD_BIT`]) costs `off_road` times one that does (1: no road read).
+#[allow(clippy::too_many_arguments)]
+pub fn way_weighed_roads(
+    meshes: Vec<&Navmesh>,
+    resolve: impl Fn(usize, u32) -> Option<usize>,
+    from: [f64; 3],
+    to: [f64; 3],
+    avoid: &[[f64; 3]],
+    wet: f64,
+    off_road: f64,
+    b: &Budget,
+) -> Result<Way, String> {
     let triangles = meshes.iter().map(|m| m.triangles.len()).sum();
     let n = meshes.len();
     let (s, start) = snap(&meshes, from).ok_or("the walker stands on no stored mesh")?;
@@ -285,19 +305,40 @@ pub fn way_weighed(
     let weight = |avoid: &[[f64; 3]], n: NodeId| {
         let m = graph.meshes()[n.mesh as usize];
         let t = usize::from(n.triangle);
-        if !avoid.is_empty()
-            && near_avoided(m, t, avoid)
-            && !near_within(m, t, &about_start, START_KEPT)
-        {
+        // A refused place at the walker's own feet (held there): of the
+        // triangles about the start only the walker's own and those whose
+        // centre does not lie toward the place are kept, so the way leaves
+        // by another side than through it (since the forty-third round;
+        // kept whole, the triangles about the start let every way out
+        // through the place the walker was held at).
+        let kept = n == s
+            || (near_within(m, t, &about_start, START_KEPT)
+                && m.corners(t).is_some_and(|c| {
+                    let cx = (f64::from(c[0][0]) + f64::from(c[1][0]) + f64::from(c[2][0])) / 3.0;
+                    let cy = (f64::from(c[0][1]) + f64::from(c[1][1]) + f64::from(c[2][1])) / 3.0;
+                    !avoid.iter().any(|p| {
+                        ground(*p, start) <= START_KEPT
+                            && (p[2] - start[2]).abs() <= SNAP_RISE
+                            && (cx - start[0]) * (p[0] - start[0])
+                                + (cy - start[1]) * (p[1] - start[1])
+                                > 0.0
+                    })
+                }));
+        if !avoid.is_empty() && near_avoided(m, t, avoid) && !kept {
             return None;
         }
         let tri = m.triangles.get(t);
         let water = tri.is_some_and(|x| x.flags[0] & WATER_BIT != 0);
+        let road = tri.is_some_and(|x| x.flags[0] & ROAD_BIT != 0);
         // A triangle with an open edge lies at the meshes' border (a wall,
         // a hole's rim): weighed a little more, so that of two ways of one
         // length the one with room either side is taken.
         let border = tri.is_some_and(|x| x.edges.contains(&-1));
-        Some(if water { wet } else { 1.0 } * if border { BORDER_WEIGHT } else { 1.0 })
+        Some(
+            if water { wet } else { 1.0 }
+                * if road { 1.0 } else { off_road.max(1.0) }
+                * if border { BORDER_WEIGHT } else { 1.0 },
+        )
     };
     let search = |avoid: &[[f64; 3]]| {
         graph.find_path_between_with(s, start, g, goal, b, &|n| weight(avoid, n))
@@ -416,6 +457,90 @@ pub fn next_turn(points: &[[f64; 3]], feet: [f64; 3]) -> Option<Turn> {
 /// [`next_turn`], with short legs folded or not (`fold`; not: round 40's
 /// turns, for a comparison).
 pub fn next_turn_with(points: &[[f64; 3]], feet: [f64; 3], fold: bool) -> Option<Turn> {
+    next_turn_folding(points, feet, fold, fold)
+}
+
+/// The corners of the way `points` a person is told of: the way's ends
+/// and the corners its simplification within [`FOLD_OFF`] keeps (each
+/// stretch between two kept corners replaced by the straight line between
+/// them while no corner of it lies farther than [`FOLD_OFF`] off that line,
+/// else split at the farthest; a viewer's policy since the forty-third
+/// round: the 41st F's way up the hill was corners a few hundred units
+/// apart, each bending a little, said `bear left` and `bear right` by
+/// turns, while a person walking straight on passes within a few steps of
+/// each). The corners kept are the way's own, so they stay the same as
+/// the walker walks along one way.
+pub fn turns(points: &[[f64; 3]]) -> Vec<[f64; 3]> {
+    let n = points.len();
+    if n < 3 {
+        return points.to_vec();
+    }
+    let mut keep = vec![false; n];
+    keep[0] = true;
+    keep[n - 1] = true;
+    let mut stack = vec![(0usize, n - 1)];
+    while let Some((a, b)) = stack.pop() {
+        if b <= a + 1 {
+            continue;
+        }
+        let mut far = (0.0, a);
+        for i in a + 1..b {
+            let (q, _) = nearest_on_segment(points[i], points[a], points[b]);
+            let d = ground(points[i], q);
+            if d > far.0 {
+                far = (d, i);
+            }
+        }
+        if far.0 > FOLD_OFF {
+            keep[far.1] = true;
+            stack.push((a, far.1));
+            stack.push((far.1, b));
+        }
+    }
+    points
+        .iter()
+        .zip(keep)
+        .filter_map(|(p, k)| k.then_some(*p))
+        .collect()
+}
+
+/// [`next_turn_with`], where `bend_folds` names the turns of the way's
+/// simplification ([`turns`]) instead of every corner. `false`: round
+/// 42's turns, for a comparison.
+pub fn next_turn_folding(
+    points: &[[f64; 3]],
+    feet: [f64; 3],
+    fold: bool,
+    bend_folds: bool,
+) -> Option<Turn> {
+    if bend_folds {
+        // The turn of the simplified way, the way left counted along the
+        // way itself from that corner.
+        let mut t = turn_on(&turns(points), feet, fold, TURN_REACHED)?;
+        if let Some(k) = points.iter().position(|p| *p == t.at) {
+            t.left = ground(feet, t.at)
+                + points[k..]
+                    .windows(2)
+                    .map(|w| ground(w[0], w[1]))
+                    .sum::<f64>();
+        }
+        return Some(t);
+    }
+    turn_on(points, feet, fold, ARRIVE)
+}
+
+/// How near the feet (game units on the ground) a turn of the
+/// simplified way ([`turns`]) counts as reached and the line names the
+/// one after it (a viewer's policy since the forty-third round: the
+/// headless person following the line from the fork stopped about a
+/// hundred units short of or beside a turn, read the same turn again to
+/// its other side, then the next one; a person that near a turn takes the
+/// next one).
+pub const TURN_REACHED: f64 = 128.0;
+
+/// [`next_turn_folding`] over `points` as they are, a corner within
+/// `reached` of the feet counted as reached.
+fn turn_on(points: &[[f64; 3]], feet: [f64; 3], fold: bool, reached: f64) -> Option<Turn> {
     if points.len() < 2 {
         return None;
     }
@@ -431,7 +556,7 @@ pub fn next_turn_with(points: &[[f64; 3]], feet: [f64; 3], fold: bool) -> Option
         }
     }
     let mut k = seg + 1;
-    while k + 1 < points.len() && ground(feet, points[k]) < ARRIVE {
+    while k + 1 < points.len() && ground(feet, points[k]) < reached {
         k += 1;
     }
     // A corner whose leg on is shorter than a few steps is folded into
@@ -664,6 +789,18 @@ pub fn ahead_along(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> Option<
     (off <= HOLD_KEPT_OFF && s >= f).then_some(s - f)
 }
 
+/// Whether a held place `at` comes no later along the way `points` from
+/// the feet than the way's next turn ([`next_turn`]), or there is no
+/// turn: then the hold is the one instruction said (a viewer's policy
+/// since the forty-third round; the 41st F read a hold's pass side and a
+/// next turn to the other side together and followed the turn).
+pub fn hold_comes_first(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> bool {
+    match next_turn(points, feet) {
+        Some(t) if !t.last => along(points, feet, at) <= along(points, feet, t.at) + 1e-6,
+        _ => true,
+    }
+}
+
 /// How far off a newer way a place said held may lie and still be said on
 /// it ([`HoldSaid`]).
 pub const HOLD_KEPT_OFF: f64 = 96.0;
@@ -753,6 +890,10 @@ pub struct Ask {
     /// one ([`WATER_WEIGHT`] under `play_objective_route_water_flag_v1`,
     /// 1 without it).
     pub wet: f64,
+    /// What entering a triangle that does not read as a road costs against
+    /// one that does ([`OFF_ROAD_WEIGHT`] under
+    /// `play_objective_route_road_flag_v1`, 1 without it).
+    pub off_road: f64,
 }
 
 /// Byte 16's bit read as water under `play_objective_route_water_flag_v1`:
@@ -765,6 +906,19 @@ pub const WATER_BIT: u8 = 0x04;
 /// The weight of a water triangle under that rule: a dry way up to this
 /// many times longer is taken instead (a viewer's policy).
 pub const WATER_WEIGHT: f64 = 8.0;
+
+/// Byte 16's bit read as a road under `play_objective_route_road_flag_v1`:
+/// over the postwar town between the lower town and the house street the
+/// triangles setting it (0x02) lie in narrow bands that join the lower
+/// town's streets, the road up the hill and the residential streets, and
+/// the wooded slopes between carry 0x00 (round 43's `nav_point_probe`
+/// map). A reading of the data, not a rule the game is known to follow.
+pub const ROAD_BIT: u8 = 0x02;
+/// What entering a triangle that does not read as a road costs against
+/// one that does under that rule: a way along the roads up to this many
+/// times longer than one across open ground is taken (a viewer's policy:
+/// a person reads a road, not a line through brush).
+pub const OFF_ROAD_WEIGHT: f64 = 2.0;
 
 /// How near a refused place a triangle (a corner or its centre, on the
 /// ground, within [`SNAP_RISE`] in height) is left out of the next search
@@ -837,7 +991,16 @@ impl Cache {
             Some(CellKind::Interior) => {
                 let ms = self.meshes(store, &ask.space, b);
                 let refs: Vec<&Mesh> = ms.iter().collect();
-                let mut w = way_over(&refs, store, ask.from, ask.to, &ask.avoid, ask.wet, b)?;
+                let mut w = way_over(
+                    &refs,
+                    store,
+                    ask.from,
+                    ask.to,
+                    &ask.avoid,
+                    ask.wet,
+                    ask.off_road,
+                    b,
+                )?;
                 w.cells = 1;
                 Ok(w)
             }
@@ -870,6 +1033,7 @@ impl Cache {
                         ask.to,
                         &ask.avoid,
                         ask.wet,
+                        ask.off_road,
                         &b.child(),
                     )
                     .map(|mut w| {
@@ -1095,10 +1259,15 @@ mod tests {
             [900.0, 30.0, 0.0],
             [900.0, 800.0, 0.0],
         ];
-        let t = next_turn(&jog, feet).unwrap();
+        let t = next_turn_folding(&jog, feet, true, false).unwrap();
         assert_eq!(t.at, [540.0, 30.0, 0.0], "{t:?}");
         // The way left counts from the feet to that corner and on.
         assert!((t.left - (ground(feet, [540.0, 30.0, 0.0]) + 360.0 + 770.0)).abs() < 1e-6);
+        // Since the forty-third round the straight run after the jog is
+        // folded too: the jog's corners lie near the line to its end.
+        let t = next_turn(&jog, feet).unwrap();
+        assert_eq!(t.at, [900.0, 30.0, 0.0], "{t:?}");
+        assert!((t.left - (ground(feet, [900.0, 30.0, 0.0]) + 770.0)).abs() < 1e-6);
         // A long leg after the corner: no fold.
         let long = [feet, [500.0, 0.0, 0.0], [500.0, 400.0, 0.0]];
         assert_eq!(next_turn(&long, feet).unwrap().at, [500.0, 0.0, 0.0]);
@@ -1111,6 +1280,46 @@ mod tests {
             [0.0, 100.0, 0.0],
         ];
         assert_eq!(next_turn(&door, feet).unwrap().at, [500.0, 0.0, 0.0]);
+    }
+
+    /// The 41st F's way up the hill: long legs bending a little left and
+    /// right by turns, each its own cue. Every corner within a few steps
+    /// of the straight line to a farther one is folded into it; the first
+    /// corner that bends away more is named.
+    #[test]
+    fn corners_near_the_straight_line_are_folded_whatever_their_legs() {
+        let feet = [0.0, 0.0, 0.0];
+        let zigzag = [
+            feet,
+            [300.0, 30.0, 0.0],
+            [600.0, -20.0, 0.0],
+            [900.0, 25.0, 0.0],
+            [1200.0, 0.0, 0.0],
+            [1200.0, 600.0, 0.0],
+        ];
+        let t = next_turn(&zigzag, feet).unwrap();
+        assert_eq!(t.at, [1200.0, 0.0, 0.0], "{t:?}");
+        // Round 42's folding named the first bend.
+        let old = next_turn_folding(&zigzag, feet, true, false).unwrap();
+        assert_eq!(old.at, [300.0, 30.0, 0.0]);
+        // A bend farther off than FOLD_OFF is still named.
+        let bend = [feet, [300.0, 100.0, 0.0], [600.0, 0.0, 0.0]];
+        assert_eq!(next_turn(&bend, feet).unwrap().at, [300.0, 100.0, 0.0]);
+        // A turn about a hundred units off (stopped short of it or beside
+        // it): the one after it is named (TURN_REACHED); round 42 named it
+        // again.
+        let square = [
+            feet,
+            [500.0, 0.0, 0.0],
+            [500.0, 500.0, 0.0],
+            [1000.0, 500.0, 0.0],
+        ];
+        let near = [420.0, 30.0, 0.0];
+        assert_eq!(next_turn(&square, near).unwrap().at, [500.0, 500.0, 0.0]);
+        assert_eq!(
+            next_turn_folding(&square, near, true, false).unwrap().at,
+            [500.0, 0.0, 0.0]
+        );
     }
 
     /// Holds at one place add up across a step back; a hold elsewhere
@@ -1130,6 +1339,47 @@ mod tests {
         // Holds 80 units apart (a person between two of them) add up.
         assert!((h.update(Some([180.0, 0.0, 0.0]), 13.9) - 0.6).abs() < 1e-9);
         assert_eq!(h.update(Some([400.0, 0.0, 0.0]), 14.0), 0.0);
+    }
+
+    /// The round-41 pocket past the lift yard: the walker held at a fence
+    /// at its feet, and every way asked there left through the triangles
+    /// about the start, never left out, and the held place. Since the
+    /// forty-third round those of them lying toward a place refused at the
+    /// feet are left out with it, and the way goes round.
+    #[test]
+    fn a_place_refused_at_the_feet_is_not_passed_through_the_start_s_triangles() {
+        let q = |x0: f32, y0: f32, x1: f32, y1: f32| {
+            [
+                [[x0, y0, 0.0], [x1, y0, 0.0], [x1, y1, 0.0]],
+                [[x0, y0, 0.0], [x1, y1, 0.0], [x0, y1, 0.0]],
+            ]
+        };
+        let mut t = Vec::new();
+        // Rows of 100-unit squares below y 100 and a middle row y 100..200
+        // whose second square is one long one (x 100..600) beside the
+        // walker's.
+        for y in -3..1 {
+            for x in 0..10 {
+                let (x0, y0) = (x as f32 * 100.0, y as f32 * 100.0);
+                t.extend(q(x0, y0, x0 + 100.0, y0 + 100.0));
+            }
+        }
+        t.extend(q(0.0, 100.0, 100.0, 200.0));
+        t.extend(q(100.0, 100.0, 600.0, 200.0));
+        for x in 6..10 {
+            let x0 = x as f32 * 100.0;
+            t.extend(q(x0, 100.0, x0 + 100.0, 200.0));
+        }
+        let m = mesh(&t);
+        let b = Budget::new(1 << 24);
+        let (from, to) = ([90.0, 150.0, 0.0], [950.0, 150.0, 0.0]);
+        // Held 40 units ahead.
+        let held = [130.0, 150.0, 0.0];
+        let w = way_with(vec![&m], |_, _| None, from, to, &[held], &b).unwrap();
+        assert!(w.points.iter().any(|p| p[1] < 100.0), "{:?}", w.points);
+        // Nothing refused: straight along the long square.
+        let w = way_with(vec![&m], |_, _| None, from, to, &[], &b).unwrap();
+        assert!(w.points.iter().all(|p| p[1] >= 100.0), "{:?}", w.points);
     }
 
     /// Too many refused places to pass round: the newer ones are still
@@ -1414,6 +1664,61 @@ mod tests {
         let dry = way_weighed(vec![&m], |_, _| None, a, z, &[], WATER_WEIGHT, &b).unwrap();
         assert!(dry.points.iter().any(|p| p[1] > 750.0), "{:?}", dry.points);
         assert!(dry.length > wade.length);
+    }
+
+    /// The 41st session's F: the way back from the fork cut across a wooded
+    /// slope while a road climbed the same hill. With the off-road weight a
+    /// way along the triangles read as road is taken while it is not much
+    /// longer; without it, the way across the open ground; and a road far
+    /// longer than that is not taken.
+    #[test]
+    fn a_way_along_the_road_is_taken_while_not_much_longer() {
+        let mut t = Vec::new();
+        for i in 0..10 {
+            for j in 0..10 {
+                let (x, y) = (f32::from(i as u8) * 100.0, f32::from(j as u8) * 100.0);
+                t.push([
+                    [x, y, 0.0],
+                    [x + 100.0, y, 0.0],
+                    [x + 100.0, y + 100.0, 0.0],
+                ]);
+                t.push([
+                    [x, y, 0.0],
+                    [x + 100.0, y + 100.0, 0.0],
+                    [x, y + 100.0, 0.0],
+                ]);
+            }
+        }
+        let mut m = mesh(&t);
+        // A road along the bottom row and up the right column: an L from
+        // the walker's corner to the goal's.
+        for (i, tri) in t.iter().enumerate() {
+            let cx = (tri[0][0] + tri[1][0] + tri[2][0]) / 3.0;
+            let cy = (tri[0][1] + tri[1][1] + tri[2][1]) / 3.0;
+            if cy < 100.0 || cx > 900.0 {
+                m.triangles[i].flags[0] |= ROAD_BIT;
+            }
+        }
+        let b = Budget::new(1 << 24);
+        let (a, z) = ([50.0, 50.0, 0.0], [950.0, 950.0, 0.0]);
+        let open = way_weighed_roads(vec![&m], |_, _| None, a, z, &[], 1.0, 1.0, &b).unwrap();
+        // Without the weight: about the diagonal, across the open ground.
+        assert!(open.length < 1400.0, "{}", open.length);
+        let road =
+            way_weighed_roads(vec![&m], |_, _| None, a, z, &[], 1.0, OFF_ROAD_WEIGHT, &b).unwrap();
+        // With it: along the bottom row, then up the right column.
+        assert!(
+            road.points.iter().all(|p| p[1] <= 100.0 || p[0] >= 900.0),
+            "{:?}",
+            road.points
+        );
+        assert!(road.length > open.length);
+        // A road more than the weight's times longer is not followed: the
+        // walker's corner to a goal across the open ground beside it.
+        let (a2, z2) = ([50.0, 550.0, 0.0], [850.0, 550.0, 0.0]);
+        let w = way_weighed_roads(vec![&m], |_, _| None, a2, z2, &[], 1.0, OFF_ROAD_WEIGHT, &b)
+            .unwrap();
+        assert!(w.length < 1000.0, "{:?}", w.points);
     }
 
     /// A place refused where the walker stands keeps the triangles about it

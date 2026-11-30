@@ -187,7 +187,16 @@ fn run() -> Result<(), E> {
             .collect();
         let refs: Vec<&Mesh> = held.iter().collect();
         let way = |a: [f64; 3], z: [f64; 3]| {
-            route::way_over(&refs, &store, a, z, &[], route::WATER_WEIGHT, &b.child())
+            route::way_over(
+                &refs,
+                &store,
+                a,
+                z,
+                &[],
+                route::WATER_WEIGHT,
+                1.0,
+                &b.child(),
+            )
         };
         if let Some(first) = pts.first() {
             match way(*first, goal) {

@@ -159,6 +159,26 @@ pub fn wants_of(t: &Table, quest: &FormKey, stage: i32, depth: usize) -> Vec<Wan
     out
 }
 
+/// The quest whose stage the run set last (the run's quest log read from
+/// its end) while it still runs, for `play_objective_waits_latest_stage_v1`:
+/// with no objective displayed, the aid names what that quest's next stages
+/// wait for. `None` when the run set no stage of a quest that runs.
+pub fn latest_stage_quest(w: &fo4_vm::world::World) -> Option<FormKey> {
+    w.quests.log.iter().rev().find_map(|(o, ch)| {
+        if !matches!(ch, fo4_vm::quest::Change::StageSet(_)) {
+            return None;
+        }
+        let key = w.objects.get(*o)?.key.as_deref()?;
+        let k = fo4_vm::data::key_record(key)?;
+        let running = w
+            .quests
+            .states
+            .get(&fo4_vm::bind::record_key(&k))
+            .is_some_and(|s| s.running == Some(true));
+        running.then(|| norm(&k))
+    })
+}
+
 /// The stages a quest waits on under `play_objective_waits_setters_v1`:
 /// its stages after the highest one `done` says is done, not done
 /// themselves, in stage order, up to [`NEXT_STAGES`] (all from the start

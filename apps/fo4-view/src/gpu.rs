@@ -2395,6 +2395,8 @@ fn hud_update(
                     _ => c,
                 }
             });
+            // With a way to the objective, the side to go round.
+            let cue = cue.map(|c| crate::hud::blocked_with_way(c, seen.objective_aim.as_deref()));
             platform.or(cue)
         }
         None => platform,

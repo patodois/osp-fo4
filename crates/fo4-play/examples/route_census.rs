@@ -177,6 +177,7 @@ fn run() -> Result<(), E> {
                 to,
                 avoid: Vec::new(),
                 wet: 1.0,
+                off_road: 1.0,
             };
             let r = cache.way(&store, &ask, &b.child());
             let secs = started.elapsed().as_secs_f64();

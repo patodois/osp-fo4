@@ -51,6 +51,11 @@ pub mod rules {
     /// bit 2 is water and the way avoids it while a dry way exists
     /// (`--play-objective-route-dry`, [`crate::route::WATER_BIT`]).
     pub const OBJECTIVE_ROUTE_DRY: &str = "play_objective_route_water_flag_v1";
+    /// Under `OBJECTIVE_ROUTE`, a stored triangle whose flag byte 16 sets
+    /// bit 1 is a road and the way keeps to the roads while a way along
+    /// them is not much longer (`--play-objective-route-roads`,
+    /// [`crate::route::ROAD_BIT`]).
+    pub const OBJECTIVE_ROUTE_ROADS: &str = "play_objective_route_road_flag_v1";
     /// A static whose model is a leaf has its own collision out of the
     /// walking world while the collision marker boxes meeting it are all
     /// down (`--play-static-leaf-collision`, [`crate::live::Live::with_leaves`]).
@@ -59,6 +64,11 @@ pub mod rules {
     /// the quest's next stages not done wait for, from the stage-setter
     /// table (`--play-objective-waits`, [`crate::waits`]).
     pub const OBJECTIVE_WAITS: &str = "play_objective_waits_setters_v1";
+    /// Under `OBJECTIVE_WAITS`, with no objective displayed the aid names
+    /// what the next stages of the quest whose stage the run set last wait
+    /// for (`--play-objective-waits-latest`,
+    /// [`crate::waits::latest_stage_quest`]).
+    pub const OBJECTIVE_WAITS_LATEST: &str = "play_objective_waits_latest_stage_v1";
     /// Under `OBJECTIVE_AIM`, a target whose stored conditions are false
     /// for the run's quest state is not pointed at
     /// (`--play-objective-target-conditions`,
@@ -285,7 +295,7 @@ pub mod rules {
     /// terrain) is not taken: the walker stands, held (`--play-land-edge`).
     pub const LAND_EDGE: &str = "play_walk_held_at_land_edge_v1";
     /// Every rule above.
-    pub const ALL: [&str; 44] = [
+    pub const ALL: [&str; 46] = [
         PLAYER_FEET,
         RUN_CLOCK,
         ACTIVATE_RAY,
@@ -326,8 +336,10 @@ pub mod rules {
         OBJECTIVE_AIM,
         OBJECTIVE_ROUTE,
         OBJECTIVE_ROUTE_DRY,
+        OBJECTIVE_ROUTE_ROADS,
         STATIC_LEAF_COLLISION,
         OBJECTIVE_WAITS,
+        OBJECTIVE_WAITS_LATEST,
         OBJECTIVE_TARGET_CONDITIONS,
         OBJECTIVE_DISTANCE,
     ];

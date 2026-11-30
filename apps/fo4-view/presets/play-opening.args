@@ -143,9 +143,18 @@
 # water and the way's search weighs them 8 times, so a dry way (the channel's
 # footbridge) is taken while one exists (play_objective_route_water_flag_v1).
 --play-objective-route-dry
+# Of the stored triangles, those whose flag byte 16 does not set bit 1 are read
+# as off the roads and the way's search weighs them 2 times, so a way along the
+# roads a person can see is taken while it is not much longer than one across
+# open ground (play_objective_route_road_flag_v1).
+--play-objective-route-roads
 # At the target, the aid names what the quest's next stages not done wait
 # for, from the stage-setter table (play_objective_waits_setters_v1).
 --play-objective-waits
+# With no objective displayed, the aid names what the next stages of the quest
+# whose stage the run set last wait for, with the subject's distance and side
+# (play_objective_waits_latest_stage_v1).
+--play-objective-waits-latest
 # Of the objective's targets, one whose stored conditions are false for the
 # run's stages is not pointed at: a target placed along the road whose stage
 # window has passed no longer turns the line back toward it
