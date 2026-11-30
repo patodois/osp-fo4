@@ -459,15 +459,85 @@ pub type LegEnd = ([f64; 3], bool, Option<fo4_walk::controller::ProbeStop>);
 pub type RoomPlans = ([f64; 3], Vec<(Room, [[f64; 3]; 3])>);
 
 /// The side of a held way a walk round the place found room on (a
-/// viewer's words: `pass it on the left`, `on the right`, or turn back).
+/// viewer's words: `pass it on the left`, `on the right`, or back off).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Room {
     Left,
     Right,
-    /// No walk round passed; the side to try ([`Walker::room_beside`]).
-    TryLeft,
-    TryRight,
+    /// No walk round the place passed; from the walker's feet a copy got
+    /// past it after backing off `units` along its facing, then on the
+    /// side `left` names (`None`: no side within [`GO_ROUND_BACK`]'s
+    /// last distance; [`Walker::go_round`], since the forty-fifth round).
+    Back {
+        units: u16,
+        left: Option<bool>,
+    },
     Neither,
+}
+
+/// Where a walker held at its feet gets past what holds it, from its own
+/// collision test ([`Walker::go_round`]): back off `back` units along the
+/// facing (0: from where it stands), then step to the side `left` names
+/// (`None`: no side passed from any distance tried).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GoRound {
+    pub back: f64,
+    pub left: Option<bool>,
+}
+
+/// How far to the side (units on the ground) a copy of the walker steps
+/// from its feet before it walks on past what holds it
+/// ([`Walker::go_round`]; a viewer's policy since the forty-fifth round),
+/// how far on it walks, and from how far back along the facing it tries.
+pub const GO_ROUND_ASIDE: [f64; 4] = [48.0, 96.0, 160.0, 240.0];
+pub const GO_ROUND_ON: f64 = 160.0;
+pub const GO_ROUND_BACK: [f64; 4] = [0.0, 64.0, 128.0, 192.0];
+
+impl Room {
+    /// The words a person is told for this room at a hold: `pass it on the
+    /// left`, `pass it on the right`, `back off 60 units, then pass it on
+    /// the left`, `back off 200 units`; `None` for [`Room::Neither`].
+    pub fn words(&self) -> Option<String> {
+        match *self {
+            Room::Left => Some("pass it on the left".into()),
+            Room::Right => Some("pass it on the right".into()),
+            Room::Back { units, left } => {
+                let g = GoRound {
+                    back: f64::from(units),
+                    left,
+                };
+                Some(match left {
+                    Some(_) if units == 0 => format!("pass it {}", g.words()),
+                    Some(_) => g.words().replacen(", then on", ", then pass it on", 1),
+                    None => g.words(),
+                })
+            }
+            Room::Neither => None,
+        }
+    }
+}
+
+impl GoRound {
+    /// The words a person is told: `on the left`, `on the right`, `back
+    /// off 64 units, then on the left`, `back off 200 units` (the distance
+    /// rounded to tens; the last tried rounded up when no side passed).
+    pub fn words(&self) -> String {
+        let side = |l: bool| if l { "on the left" } else { "on the right" };
+        match self.left {
+            Some(l) if self.back < 1.0 => side(l).to_string(),
+            Some(l) => format!(
+                "back off {:.0} units, then {}",
+                (self.back / 10.0).round() * 10.0,
+                side(l)
+            ),
+            None => format!("back off {:.0} units", (self.back / 100.0).ceil() * 100.0),
+        }
+    }
+}
+
+/// The ground distance between two points.
+fn ground2(a: [f64; 3], b: [f64; 3]) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
 }
 
 /// The angle (degrees, seen from the feet) between the shown way's next
@@ -2201,21 +2271,122 @@ impl Walker {
         if let Some(side) = self.room_by_slide(points, at) {
             return side;
         }
-        // No walk passes: the side whose walks got farther past the place,
-        // to try (since the forty-fourth round: the 42nd L stood at a
-        // creek bank reading `held 264 units ahead` with no side, tried
-        // both, and passed it by a wider step to the side whose walks here
-        // get farther); the side the contact suggests when neither got on.
+        // No walk round the place passes: what the walker's own collision
+        // test finds from its feet toward the place (since the forty-fifth
+        // round: round 44 said a side to try where no walk passed, and the
+        // 43rd L at a creek tried `try passing it on the right` and only
+        // moved sideways). The side whose walks round got farther is tried
+        // first.
         let r = self.character.as_ref().map_or(0.0, |c| c.params.radius);
-        match far {
-            [l, rr] if l.max(rr) > r && l >= rr + r => Room::TryLeft,
-            [l, rr] if l.max(rr) > r && rr >= l + r => Room::TryRight,
+        let prefer = match far {
+            [l, rr] if l.max(rr) > r && l >= rr + r => Some(true),
+            [l, rr] if l.max(rr) > r && rr >= l + r => Some(false),
             _ => match first {
-                Some(Room::Left | Room::TryLeft) => Room::TryLeft,
-                Some(Room::Right | Room::TryRight) => Room::TryRight,
-                _ => Room::Neither,
+                Some(Room::Left) => Some(true),
+                Some(Room::Right) => Some(false),
+                _ => None,
             },
+        };
+        let Some(c) = self.character.as_ref() else {
+            return Room::Neither;
+        };
+        // From the feet when they stand near the place, facing it; else
+        // from a radius before it along the way's leg, facing along it.
+        let Some((near, _)) = self.room_plans(points, at, None) else {
+            return Room::Neither;
+        };
+        let to = [at[0] - c.feet[0], at[1] - c.feet[1]];
+        let (from, d) = if to[0].hypot(to[1]) > 0.5 * r && ground2(c.feet, at) <= GO_ROUND_ON {
+            (c.feet, to)
+        } else {
+            (near, [at[0] - near[0], at[1] - near[1]])
+        };
+        match self.go_round(from, d, prefer, Some(points)) {
+            Some(GoRound {
+                back,
+                left: Some(l),
+            }) if back < 1.0 => {
+                if l {
+                    Room::Left
+                } else {
+                    Room::Right
+                }
+            }
+            Some(g) => Room::Back {
+                units: g.back.round().clamp(0.0, f64::from(u16::MAX)) as u16,
+                left: g.left,
+            },
+            None => Room::Neither,
         }
+    }
+
+    /// Where the walker, held at `feet` facing `forward` (a horizontal
+    /// direction, any length), gets past what holds it by its own
+    /// collision test (a viewer's policy since the forty-fifth round: the
+    /// 43rd F, held at a low piece, read `go round: ... bear right`, bore
+    /// right and did not move, then read the same hold with `to the left`;
+    /// left cleared it). From the feet, and then from [`GO_ROUND_BACK`]
+    /// units back along the facing (a copy walking there first), a copy
+    /// steps [`GO_ROUND_ASIDE`] units to one side and walks
+    /// [`GO_ROUND_ON`] units on past the feet's line across the facing
+    /// ([`Walker::walks_path_from`]), and with a way (`way`) on from there
+    /// back onto it, [`GO_ROUND_ON`] and twice the step past where it began
+    /// along it ([`point_along`]; a side that does not lead back to the way
+    /// does not count, as for [`Walker::room_beside`]); the nearest step
+    /// that passes wins, `prefer`'s side (`Some(true)`: left) first at the
+    /// same step. No pass from any distance: the last distance and no side.
+    /// `None` before the walker stands or with no facing. Reading only.
+    pub fn go_round(
+        &self,
+        feet: [f64; 3],
+        forward: [f64; 2],
+        prefer: Option<bool>,
+        way: Option<&[[f64; 3]]>,
+    ) -> Option<GoRound> {
+        let c = self.character.as_ref()?;
+        let l = forward[0].hypot(forward[1]);
+        if l <= 1e-9 {
+            return None;
+        }
+        let f = [forward[0] / l, forward[1] / l];
+        let r = c.params.radius;
+        let order = match prefer {
+            Some(false) => [false, true],
+            _ => [true, false],
+        };
+        for back in GO_ROUND_BACK {
+            let start = [feet[0] - f[0] * back, feet[1] - f[1] * back, feet[2]];
+            if back > 0.0 && self.walks_path_from(feet, &[start]) != Some(true) {
+                // Nothing to back off into: no farther distance helps.
+                return Some(GoRound { back, left: None });
+            }
+            for o in GO_ROUND_ASIDE {
+                for left in order {
+                    // Left of the facing is a quarter turn counter-clockwise.
+                    let s = if left { [-f[1], f[0]] } else { [f[1], -f[0]] };
+                    let p1 = [start[0] + s[0] * o, start[1] + s[1] * o, start[2]];
+                    let on = back + GO_ROUND_ON + r;
+                    let p2 = [p1[0] + f[0] * on, p1[1] + f[1] * on, p1[2]];
+                    let passes = match way.filter(|w| w.len() >= 2) {
+                        Some(w) => {
+                            let p3 = point_along(w, feet, GO_ROUND_ON + r + 2.0 * o);
+                            self.walks_path_from(start, &[p1, p2, p3])
+                        }
+                        None => self.walks_path_from(start, &[p1, p2]),
+                    };
+                    if passes == Some(true) {
+                        return Some(GoRound {
+                            back,
+                            left: Some(left),
+                        });
+                    }
+                }
+            }
+        }
+        Some(GoRound {
+            back: GO_ROUND_BACK[GO_ROUND_BACK.len() - 1],
+            left: None,
+        })
     }
 
     /// The side a walker steering along the way past a held place slides
@@ -2304,7 +2475,7 @@ impl Walker {
         }
         let back = [at[0] - d[0] * r, at[1] - d[1] * r, at[2]];
         let order = match first {
-            Some(Room::Right | Room::TryRight) => [Room::Right, Room::Left],
+            Some(Room::Right) => [Room::Right, Room::Left],
             _ => [Room::Left, Room::Right],
         };
         let side_of = |side: Room| match side {
@@ -5035,9 +5206,15 @@ mod tests {
         // Ends at y -100: room on the right only, whatever is tried first.
         let w = walled(-100.0, 2000.0);
         assert_eq!(w.room_beside(&way, at, Some(Room::Left)), Room::Right);
-        // Across the whole ground: no room.
+        // Across the whole ground: no room; back off.
         let w = walled(-2000.0, 2000.0);
-        assert_eq!(w.room_beside(&way, at, None), Room::Neither);
+        assert_eq!(
+            w.room_beside(&way, at, None),
+            Room::Back {
+                units: 192,
+                left: None
+            }
+        );
     }
 
     /// The 38th session's side led beside the hold but not back to the
@@ -5051,9 +5228,16 @@ mod tests {
         let at = [1000.0 - 17.0, 0.0, 0.0];
         let fenced =
             |x1: f64| walled_hulls(&[[980.0, 1020.0, -100.0, 2000.0], [1020.0, x1, -60.0, -40.0]]);
-        // The right's walks get beside the hold, not back: a side to try
-        // (since the forty-fourth round; none before).
-        assert_eq!(fenced(3000.0).room_beside(&way, at, None), Room::TryRight);
+        // The right gets beside the hold, not back onto the way: no side
+        // (round 44 said one to try); back off (since the forty-fifth
+        // round).
+        assert_eq!(
+            fenced(3000.0).room_beside(&way, at, None),
+            Room::Back {
+                units: 192,
+                left: None
+            }
+        );
         assert_eq!(fenced(1100.0).room_beside(&way, at, None), Room::Right);
         assert_eq!(
             point_along(&way, [600.0, 30.0, 5.0], 2000.0),
@@ -5090,26 +5274,63 @@ mod tests {
         assert!(c.refused.is_none() && c.whole, "{c:?}");
     }
 
-    /// The 42nd L's line said `held 264 units ahead` at a creek bank with
-    /// no side: no walk round the place passed, and the person passed it by
-    /// a wider step to one side. Where no walk passes, the side whose walks
-    /// got farther past the place is said to try.
+    /// The 43rd L read `held 34 units to the right, try passing it on the
+    /// right` at a creek: no walk round passed and the side said was one
+    /// to try (round 44); the person moved sideways and never forward. The
+    /// side said is one the walker's own collision test passes from where
+    /// it stands; where none does, how far to back off.
     #[test]
-    fn a_hold_no_walk_passes_has_a_side_to_try() {
+    fn a_side_said_at_a_hold_is_one_the_walker_passes() {
         let way = [[500.0, 0.0, 0.0], [2000.0, 0.0, 0.0]];
         let at = [1000.0 - 17.0, 0.0, 0.0];
         // A wall across the way, open far on the right (-Y), and a second
         // wall across the whole ground beyond it: the walks round on the
-        // right get past the first wall, those on the left do not.
+        // right get past the first wall but nothing gets back onto the way.
         let w = walled_hulls(&[
             [980.0, 1020.0, -200.0, 2000.0],
             [1100.0, 1120.0, -2000.0, 2000.0],
         ]);
-        assert_eq!(w.room_beside(&way, at, None), Room::TryRight);
-        // Across the whole ground, nothing got on: the contact's side.
+        let room = w.room_beside(&way, at, None);
+        assert_eq!(
+            room,
+            Room::Back {
+                units: 192,
+                left: None
+            }
+        );
+        // The walker's own test from its feet against a wall ending 120
+        // units to its right: right, and stable whichever side is
+        // preferred; a wall across everything: back off, no side.
+        let w = walled(-120.0, 2000.0);
+        let feet = [980.0 - 17.0, 0.0, 0.0];
+        for prefer in [None, Some(true), Some(false)] {
+            let g = w.go_round(feet, [1.0, 0.0], prefer, Some(&way)).unwrap();
+            assert_eq!(g.left, Some(false), "{prefer:?}");
+            assert!(g.back < 1.0);
+            assert_eq!(g.words(), "on the right");
+        }
         let w = walled(-2000.0, 2000.0);
-        assert_eq!(w.room_beside(&way, at, None), Room::Neither);
-        assert_eq!(w.room_beside(&way, at, Some(Room::Left)), Room::TryLeft);
+        let g = w
+            .go_round(feet, [1.0, 0.0], Some(false), Some(&way))
+            .unwrap();
+        assert_eq!(g.left, None);
+        assert_eq!(g.words(), "back off 200 units");
+        // With no way to rejoin, the same wall across everything: no side;
+        // a side found only after backing off says the distance first.
+        let w = walled_hulls(&[[980.0, 1020.0, -2000.0, 2000.0]]);
+        assert!(w
+            .go_round(feet, [1.0, 0.0], None, None)
+            .unwrap()
+            .left
+            .is_none());
+        assert_eq!(
+            GoRound {
+                back: 64.0,
+                left: Some(true)
+            }
+            .words(),
+            "back off 60 units, then on the left"
+        );
     }
 
     /// The 37th A's return flipped back while the person stood on a leg

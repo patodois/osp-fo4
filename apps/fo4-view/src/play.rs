@@ -1611,6 +1611,10 @@ mod enabled {
         /// `--play-objective-aim`: where the displayed objective's target
         /// lies from the walker ([`aim_line`]; the status line's aid).
         pub objective_aim: Option<String>,
+        /// With the aid's way: where the walker held now gets past what
+        /// holds it, by its own collision test (`on the left`, `back off 200
+        /// units`; [`go_round_kept`]), said with the held cue.
+        pub go_round: Option<String>,
         /// The walker's walking world is being built again (the run is
         /// busy with it): the HUD says loading.
         pub building: bool,
@@ -1832,6 +1836,9 @@ mod enabled {
         distance: bool,
         /// The last report line of the distance waits.
         distance_said: String,
+        /// The way round what holds the walker said with the held cue
+        /// ([`go_round_kept`], since the forty-fifth round).
+        go_round: Option<GoRoundKept>,
         lists: BTreeMap<(FormKey, i32), Vec<Vec<fo4_plugin::condition::Condition>>>,
         /// The manifest file the rows' process reads
         /// ([`waits_rows_in_a_process`]).
@@ -2215,48 +2222,29 @@ mod enabled {
                 // (since the forty-fourth round: the 42nd L read `held 78
                 // units ahead` past the fence's opening it was held at, the
                 // distance counted back along the way).
-                let (left, points) = match way.and_then(|w| w.as_ref().ok()) {
+                let left = match way.and_then(|w| w.as_ref().ok()) {
                     Some(w) => match fo4_play::route::hold_ahead(&w.points, feet, *at) {
-                        Some(l) => (l, Some(&w.points)),
+                        Some(l) => l,
                         None => return line,
                     },
-                    None => (c.checked, None),
+                    None => c.checked,
                 };
                 if left > HOLD_SAID_WITHIN {
                     return line;
                 }
                 let at_side = hold_where(feet, heading, *at);
-                use fo4_play::walker::Room;
-                // Every hold said carries a side (since the forty-fourth
-                // round): where no walk round passed, the side to try.
-                let room = match c.room {
-                    Some(Room::Neither) | None => {
-                        match points.and_then(|p| room_first(p, *at, c.wall)) {
-                            Some(Room::Left) => Some(Room::TryLeft),
-                            Some(Room::Right) => Some(Room::TryRight),
-                            _ => c.room,
-                        }
-                    }
-                    r => r,
-                };
-                match room {
+                // The side said is one the walker's own collision test
+                // passes (since the forty-fifth round: round 44 said a side
+                // to try where no walk passed, and the 43rd L at a creek
+                // moved sideways only); where none passes, how far to back
+                // off (`fo4_play::walker::Walker::go_round`).
+                match c.room.and_then(|r| r.words()) {
                     _ if door => format!("a door {left:.0} units {at_side}, open it"),
-                    Some(Room::Left) => {
-                        format!("held {left:.0} units {at_side}, pass it on the left")
-                    }
-                    Some(Room::Right) => {
-                        format!("held {left:.0} units {at_side}, pass it on the right")
-                    }
-                    Some(Room::TryLeft) => {
-                        format!("held {left:.0} units {at_side}, try passing it on the left")
-                    }
-                    Some(Room::TryRight) => {
-                        format!("held {left:.0} units {at_side}, try passing it on the right")
-                    }
-                    // No side at all (no walk got on and no contact):
-                    // never `turn back` while the way ahead is checked up
-                    // to it (since the forty-first round).
-                    Some(Room::Neither) | None => format!("held {left:.0} units {at_side}"),
+                    Some(w) => format!("held {left:.0} units {at_side}, {w}"),
+                    // No side at all (before the walker stands): never
+                    // `turn back` while the way ahead is checked up to it
+                    // (since the forty-first round).
+                    None => format!("held {left:.0} units {at_side}"),
                 }
             }
             (None, true) => "checked".to_string(),
@@ -2291,6 +2279,78 @@ mod enabled {
             Some(head) if head.contains("(way ") => format!("{head}, {words})"),
             _ => line,
         }
+    }
+
+    /// The way round a hold said with the held cue ([`go_round_kept`]):
+    /// the feet it was found from, the hold's second, the side's direction
+    /// on the ground and what was found.
+    #[derive(Debug, Clone, Copy)]
+    pub struct GoRoundKept {
+        pub feet: [f64; 3],
+        pub since: f64,
+        pub side: Option<[f64; 2]>,
+        pub go: fo4_play::walker::GoRound,
+    }
+
+    /// How far (units on the ground) the feet may get from where the way
+    /// round a hold was found and it still be said for the same obstacle
+    /// ([`go_round_kept`]), and how far toward the side said they must have
+    /// got, held again, for that side to count as tried and failed.
+    pub const GO_ROUND_KEEP: f64 = 96.0;
+    pub const GO_ROUND_TRIED: f64 = 16.0;
+
+    /// The words of the way round what holds the walker (viewer policy since
+    /// the forty-fifth round: the 43rd F, held at a low piece, read `go
+    /// round: ... bear right` from the way's next turn, bore right and did
+    /// not move, then read the same hold with `to the left`): once held for
+    /// [`crate::hud::HELD_SECONDS`], the walker's own collision test from
+    /// its feet facing its heading (`probe`: `Walker::go_round`) gives the
+    /// side that gets past, else how far to back off; the words stay while
+    /// the feet stay within [`GO_ROUND_KEEP`] of where it was found, found
+    /// again only when a new hold comes after the person went
+    /// [`GO_ROUND_TRIED`] units or more toward the side said (that side
+    /// tried and failed: the other preferred). `None` with no hold found.
+    pub fn go_round_kept(
+        kept: &mut Option<GoRoundKept>,
+        held: Option<fo4_play::walker::Held>,
+        feet: [f64; 3],
+        heading: Option<f64>,
+        now: f64,
+        probe: impl FnOnce([f64; 3], [f64; 2], Option<bool>) -> Option<fo4_play::walker::GoRound>,
+    ) -> Option<String> {
+        let ground = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        if kept.is_some_and(|k| ground(k.feet, feet) > GO_ROUND_KEEP) {
+            *kept = None;
+        }
+        if let Some(h) = held.filter(|h| now - h.since >= crate::hud::HELD_SECONDS) {
+            let tried = kept.and_then(|k| {
+                let s = k.side?;
+                let v = [feet[0] - k.feet[0], feet[1] - k.feet[1]];
+                (h.since > k.since && v[0] * s[0] + v[1] * s[1] >= GO_ROUND_TRIED)
+                    .then_some(k.go.left)
+                    .flatten()
+            });
+            if kept.is_none() || tried.is_some() {
+                let forward = heading
+                    .map(|d| [d.to_radians().cos(), d.to_radians().sin()])
+                    .or(h.toward);
+                if let Some(f) = forward {
+                    let prefer = tried.map(|l| !l);
+                    if let Some(go) = probe(feet, f, prefer) {
+                        let side = go
+                            .left
+                            .map(|l| if l { [-f[1], f[0]] } else { [f[1], -f[0]] });
+                        *kept = Some(GoRoundKept {
+                            feet,
+                            since: h.since,
+                            side,
+                            go,
+                        });
+                    }
+                }
+            }
+        }
+        kept.map(|k| k.go.words())
     }
 
     /// Where a held place said lies from the person's facing (viewer policy
@@ -3975,6 +4035,7 @@ mod enabled {
                         lists,
                         distance: _,
                         distance_said: _,
+                        go_round: _,
                     } = &mut *a;
                     let cells = cells.get_or_insert_with(|| fo4_vm::track::Cells::read(store));
                     let ids = targets.entry((q.clone(), o)).or_insert_with(|| {
@@ -4705,7 +4766,7 @@ mod enabled {
             // No objective to point at (or at its target with no act
             // named): the distance a registration of the run waits for,
             // before the latest quest's acts.
-            let line = match (feet, space) {
+            let line = match (feet, space.clone()) {
                 (Some(feet), Some(space))
                     if a.distance
                         && (latest
@@ -4753,8 +4814,31 @@ mod enabled {
                 }
                 _ => line,
             };
+            // Where the walker, held, gets past what holds it (since the
+            // forty-fifth round), with the way shown in this space.
+            let go = match (feet, space.as_ref()) {
+                (Some(feet), Some(space)) => {
+                    let points = a
+                        .way
+                        .as_ref()
+                        .filter(|(q, _)| &q.space == space)
+                        .and_then(|(_, w)| w.as_ref().ok())
+                        .map(|w| w.points.clone());
+                    let walker = &self.walker;
+                    go_round_kept(
+                        &mut a.go_round,
+                        walker.held(),
+                        feet,
+                        heading,
+                        run.now(),
+                        |f, d, prefer| walker.go_round(f, d, prefer, points.as_deref()),
+                    )
+                }
+                _ => None,
+            };
             if let Ok(mut s) = self.seen.lock() {
                 s.objective_aim = line;
+                s.go_round = go;
             }
         }
 
@@ -6627,9 +6711,11 @@ mod enabled {
             })
             .ends_with(" - held 300 units to the left (way 1800)"));
             // The 37th's sides: said where a walk round the place found
-            // room; else, since the forty-fourth round, the side to try
-            // (the walks', else the contact's normal). The place lies to the
-            // left of the facing (+X) on the way's first leg.
+            // room; since the forty-fifth round no side to try (round 44's
+            // `try passing it on the right` from the contact's normal) but,
+            // where the walker's own test passes none, how far to back off.
+            // The place lies to the left of the facing (+X) on the way's
+            // first leg.
             use fo4_play::walker::Room;
             let held = |room: Option<Room>| {
                 line(WayCheck {
@@ -6640,23 +6726,27 @@ mod enabled {
                     ..part.clone()
                 })
             };
-            assert!(held(None).ends_with(
-                " - held 300 units to the left, try passing it on the right (way 1800)"
-            ));
+            assert!(held(None).ends_with(" - held 300 units to the left (way 1800)"));
             assert_eq!(
                 held(Some(Room::Right)),
                 "objective: 1000 units - held 300 units to the left, pass it on the right (way 1800)"
             );
             assert!(held(Some(Room::Left))
                 .ends_with("held 300 units to the left, pass it on the left (way 1800)"));
-            assert!(held(Some(Room::TryLeft))
-                .ends_with("held 300 units to the left, try passing it on the left (way 1800)"));
-            // No walk found room: the contact's side to try, never `turn
-            // back` while the way is checked up to the hold (the 39th B's
-            // open gate, since the forty-first round).
-            assert!(held(Some(Room::Neither)).ends_with(
-                " - held 300 units to the left, try passing it on the right (way 1800)"
-            ));
+            assert!(held(Some(Room::Back {
+                units: 64,
+                left: Some(true)
+            }))
+            .ends_with("held 300 units to the left, back off 60 units, then pass it on the left (way 1800)"));
+            assert!(held(Some(Room::Back {
+                units: 192,
+                left: None
+            }))
+            .ends_with("held 300 units to the left, back off 200 units (way 1800)"));
+            // No room known: no side, never `turn back` while the way is
+            // checked up to the hold (the 39th B's open gate, since the
+            // forty-first round).
+            assert!(held(Some(Room::Neither)).ends_with(" - held 300 units to the left (way 1800)"));
             assert!(!held(Some(Room::Neither)).contains("turn back"));
             // The 37th's `held 4318 units ahead`: too far to say; and the
             // held place counts down as the walker walks toward it (B's
@@ -6700,6 +6790,108 @@ mod enabled {
             assert_eq!(
                 route_line_checked([0.0; 3], Some(0.0), &Aim::Target(to), Some(&none), None),
                 "objective: 1000 units ahead (no stored way: straight line)"
+            );
+        }
+
+        /// The 43rd F, held at a low piece, bore right as the line said and
+        /// stood held, then read the same hold with the other side. The way
+        /// round a hold comes from the walker's own test from its feet; it
+        /// stays while the feet stay at the same obstacle, and is found
+        /// again, the other side first, only after the side said was tried
+        /// (the feet went toward it) and a new hold came.
+        #[test]
+        fn the_way_round_a_hold_stays_until_its_side_is_tried() {
+            use fo4_play::walker::{GoRound, Held};
+            let hold = |since: f64, at: [f64; 3]| Held {
+                since,
+                at,
+                top: Some(20.0),
+                edge: false,
+                toward: Some([1.0, 0.0]),
+                source: None,
+            };
+            let mut kept = None;
+            let calls = std::cell::RefCell::new(Vec::new());
+            let probe = |left: bool| {
+                let calls = &calls;
+                move |f: [f64; 3], d: [f64; 2], prefer: Option<bool>| {
+                    calls.borrow_mut().push((f, d, prefer));
+                    Some(GoRound {
+                        back: 0.0,
+                        left: Some(left),
+                    })
+                }
+            };
+            let feet = [0.0, 0.0, 0.0];
+            // Not held long enough: nothing found, nothing said.
+            assert_eq!(
+                go_round_kept(
+                    &mut kept,
+                    Some(hold(10.0, feet)),
+                    feet,
+                    Some(0.0),
+                    10.2,
+                    probe(true)
+                ),
+                None
+            );
+            assert!(calls.borrow().is_empty());
+            // Held: found once, facing the heading (+X).
+            assert_eq!(
+                go_round_kept(
+                    &mut kept,
+                    Some(hold(10.0, feet)),
+                    feet,
+                    Some(0.0),
+                    10.6,
+                    probe(true)
+                )
+                .as_deref(),
+                Some("on the left")
+            );
+            assert_eq!(calls.borrow().len(), 1);
+            assert!((calls.borrow()[0].1[0] - 1.0).abs() < 1e-9);
+            // Turning (the line naming the way's turn on the other side) and
+            // a few units of shuffle at the same obstacle: the same words, no
+            // new test.
+            let near = [3.0, -6.0, 0.0];
+            for heading in [-40.0, 40.0] {
+                assert_eq!(
+                    go_round_kept(
+                        &mut kept,
+                        Some(hold(11.5, near)),
+                        near,
+                        Some(heading),
+                        12.5,
+                        probe(false)
+                    )
+                    .as_deref(),
+                    Some("on the left")
+                );
+            }
+            assert_eq!(calls.borrow().len(), 1);
+            // The left tried (the feet 30 units toward +Y) and held again:
+            // found again, the right preferred.
+            let tried = [0.0, 30.0, 0.0];
+            assert_eq!(
+                go_round_kept(
+                    &mut kept,
+                    Some(hold(14.0, tried)),
+                    tried,
+                    Some(0.0),
+                    14.6,
+                    probe(false)
+                )
+                .as_deref(),
+                Some("on the right")
+            );
+            assert_eq!(calls.borrow().len(), 2);
+            assert_eq!(calls.borrow()[1].2, Some(false));
+            // Gone past it: nothing said once the feet are far.
+            let far = [400.0, 0.0, 0.0];
+            assert_eq!(
+                go_round_kept(&mut kept, None, far, Some(0.0), 20.0, probe(true)),
+                None
             );
         }
 

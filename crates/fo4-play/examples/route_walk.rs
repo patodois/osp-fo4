@@ -540,9 +540,15 @@ impl Follow {
                 self.walker.room_beside(w, feet, None)
             });
             let step = match room {
-                walker::Room::Left | walker::Room::TryLeft => [-d[1], d[0]],
-                walker::Room::Right | walker::Room::TryRight => [d[1], -d[0]],
-                walker::Room::Neither => [-d[0], -d[1]],
+                walker::Room::Left
+                | walker::Room::Back {
+                    left: Some(true), ..
+                } => [-d[1], d[0]],
+                walker::Room::Right
+                | walker::Room::Back {
+                    left: Some(false), ..
+                } => [d[1], -d[0]],
+                walker::Room::Back { left: None, .. } | walker::Room::Neither => [-d[0], -d[1]],
             };
             let to = [feet[0] + step[0] * 80.0, feet[1] + step[1] * 80.0, feet[2]];
             let _ = writeln!(
@@ -665,13 +671,11 @@ impl Follow {
         };
         let words = match (left, self.hold_said.as_ref()) {
             (Some(l), Some(h)) => {
-                let side = match h.side {
-                    Some(walker::Room::Left) => ", pass it on the left",
-                    Some(walker::Room::Right) => ", pass it on the right",
-                    Some(walker::Room::TryLeft) => ", try passing it on the left",
-                    Some(walker::Room::TryRight) => ", try passing it on the right",
-                    _ => "",
-                };
+                let side = h
+                    .side
+                    .and_then(|r| r.words())
+                    .map(|w| format!(", {w}"))
+                    .unwrap_or_default();
                 // As the window since the forty-fourth round: where the
                 // place lies from the facing.
                 let at_side = match side_of(feet, self.heading, h.at) {

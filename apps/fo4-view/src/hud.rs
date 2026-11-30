@@ -454,19 +454,40 @@ pub fn held_words(status: &str, side: Option<&str>) -> String {
 /// the line after its distance (`next turn N units SIDE`, a hold to pass,
 /// the side of the aimed point), so the side to go round is said. Without
 /// a line, or with a line that names no way, the cue alone.
-pub fn blocked_with_way(cue: String, aim: Option<&str>) -> String {
-    let Some(aim) = aim.filter(|_| cue.starts_with("blocked")) else {
-        return cue;
-    };
-    if !aim.contains("(way ") {
+///
+/// Since the forty-fifth round `round` (the play thread's
+/// `crate::play::go_round_kept`: the walker's own collision test from its
+/// feet) comes first when known, the way's instruction after it: `go round
+/// on the left, then next turn ...`, or `back off 200 units, then next turn
+/// ...` (the 43rd F bore right as `go round: next turn 451 units ahead, bear
+/// right` said and stood held; the way's next turn named no side to go
+/// round).
+pub fn blocked_with_way(cue: String, aim: Option<&str>, round: Option<&str>) -> String {
+    if !cue.starts_with("blocked") {
         return cue;
     }
-    let what = match aim.split_once(" - ") {
-        Some((_, rest)) => rest,
-        None => aim.strip_prefix("objective: ").unwrap_or(aim),
-    };
-    let what = what.split(" (way ").next().unwrap_or(what);
-    format!("{cue} - go round: {what}")
+    let what = aim.filter(|a| a.contains("(way ")).map(|aim| {
+        let what = match aim.split_once(" - ") {
+            Some((_, rest)) => rest,
+            None => aim.strip_prefix("objective: ").unwrap_or(aim),
+        };
+        what.split(" (way ").next().unwrap_or(what)
+    });
+    match (round, what) {
+        (Some(r), w) => {
+            let first = if r.starts_with("on the") {
+                format!("go round {r}")
+            } else {
+                r.to_string()
+            };
+            match w {
+                Some(w) => format!("{cue} - {first}, then {w}"),
+                None => format!("{cue} - {first}"),
+            }
+        }
+        (None, Some(w)) => format!("{cue} - go round: {w}"),
+        (None, None) => cue,
+    }
 }
 
 /// The kind word the held cue adds for what holds the walker (viewer
@@ -872,14 +893,16 @@ mod tests {
         assert_eq!(
             blocked_with_way(
                 cue.clone(),
-                Some("objective: 3507 units - next turn 311 units to the left (way 4310, checked)")
+                Some("objective: 3507 units - next turn 311 units to the left (way 4310, checked)"),
+                None
             ),
             "blocked - ahead (a fixed piece) - go round: next turn 311 units to the left"
         );
         assert_eq!(
             blocked_with_way(
                 cue.clone(),
-                Some("objective: 300 units to the right (way 310)")
+                Some("objective: 300 units to the right (way 310)"),
+                None
             ),
             "blocked - ahead (a fixed piece) - go round: 300 units to the right"
         );
@@ -887,17 +910,44 @@ mod tests {
         assert_eq!(
             blocked_with_way(
                 cue.clone(),
-                Some("objective: 300 units ahead (no stored way: straight line)")
+                Some("objective: 300 units ahead (no stored way: straight line)"),
+                None
             ),
             cue
         );
-        assert_eq!(blocked_with_way(cue.clone(), None), cue);
+        assert_eq!(blocked_with_way(cue.clone(), None, None), cue);
         assert_eq!(
             blocked_with_way(
                 "platform moving".into(),
-                Some("objective: 3 units ahead (way 3)")
+                Some("objective: 3 units ahead (way 3)"),
+                Some("on the left")
             ),
             "platform moving"
+        );
+    }
+
+    /// The 43rd F held at a low piece read `go round: next turn 451 units
+    /// ahead, bear right`, bore right and stood held: the way's next turn is
+    /// not a side to go round. The walker's own test's side comes first,
+    /// the way's instruction after it; where no side passes, how far to back
+    /// off.
+    #[test]
+    fn a_blocked_cue_says_the_side_the_walker_passes_first() {
+        let cue = "blocked - low obstacle ahead (a fixed piece)".to_string();
+        let aim = Some(
+            "objective: 3507 units - next turn 451 units ahead, bear right (way 4310, checked)",
+        );
+        assert_eq!(
+            blocked_with_way(cue.clone(), aim, Some("on the left")),
+            "blocked - low obstacle ahead (a fixed piece) - go round on the left, then next turn 451 units ahead, bear right"
+        );
+        assert_eq!(
+            blocked_with_way(cue.clone(), aim, Some("back off 200 units")),
+            "blocked - low obstacle ahead (a fixed piece) - back off 200 units, then next turn 451 units ahead, bear right"
+        );
+        assert_eq!(
+            blocked_with_way(cue.clone(), None, Some("on the right")),
+            "blocked - low obstacle ahead (a fixed piece) - go round on the right"
         );
     }
 
