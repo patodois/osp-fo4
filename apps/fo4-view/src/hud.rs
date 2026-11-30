@@ -480,7 +480,9 @@ pub fn blocked_with_way(cue: String, aim: Option<&str>, round: Option<&str>) -> 
             } else {
                 r.to_string()
             };
-            match w {
+            // The way's own words for a hold the walker is at say the
+            // same thing again: the walker's alone.
+            match w.filter(|w| !w.starts_with("held ")) {
                 Some(w) => format!("{cue} - {first}, then {w}"),
                 None => format!("{cue} - {first}"),
             }
@@ -948,6 +950,15 @@ mod tests {
         assert_eq!(
             blocked_with_way(cue.clone(), None, Some("on the right")),
             "blocked - low obstacle ahead (a fixed piece) - go round on the right"
+        );
+        // The way's line already a hold: said once, the walker's words.
+        assert_eq!(
+            blocked_with_way(
+                cue.clone(),
+                Some("objective: 3239 units - held 35 units to the right, back off 200 units (way 4257)"),
+                Some("back off 200 units")
+            ),
+            "blocked - low obstacle ahead (a fixed piece) - back off 200 units"
         );
     }
 
