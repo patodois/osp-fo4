@@ -159,6 +159,35 @@ pub(super) fn game_setting_float(store: &Store, b: &Budget, edid: &str) -> Resul
     Err("no game setting of that editor ID".into())
 }
 
+/// [`quest_by_editor_id`], found once a run and kept in the run's quest
+/// table (`Quests::editor_ids`): a caller's gated actions ask for the same
+/// editor IDs at every slice, and each search reads every quest record
+/// (round 43's profile of a replay: most of the run's own time).
+pub(super) fn quest_by_editor_id_in(
+    vm: &mut Vm<'_>,
+    store: &Store,
+    b: &Budget,
+    edid: &str,
+) -> Result<FormKey, E> {
+    quest_by_editor_id_kept(&mut vm.world.quests.editor_ids, store, b, edid)
+}
+
+/// [`quest_by_editor_id_in`] over the table `kept`.
+pub(super) fn quest_by_editor_id_kept(
+    kept: &mut BTreeMap<String, Option<FormKey>>,
+    store: &Store,
+    b: &Budget,
+    edid: &str,
+) -> Result<FormKey, E> {
+    let key = edid.to_ascii_lowercase();
+    if let Some(k) = kept.get(&key) {
+        return k.clone().ok_or_else(|| "no quest of that editor ID".into());
+    }
+    let found = quest_by_editor_id(store, b, edid).ok();
+    kept.insert(key, found.clone());
+    found.ok_or_else(|| "no quest of that editor ID".into())
+}
+
 pub(super) fn quest_by_editor_id(store: &Store, b: &Budget, edid: &str) -> Result<FormKey, E> {
     Ok(store
         .winners()
@@ -233,5 +262,85 @@ pub(super) fn time_scale(vm: &Vm<'_>, store: &Store, g: &FormKey, _b: &Budget) -
             }
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod editor_id_tests {
+    use super::*;
+    use fo4_core::{Limits, ReadAt, SliceSource};
+
+    struct Owned(Vec<u8>);
+    impl ReadAt for Owned {
+        fn name(&self) -> &str {
+            "test.esm"
+        }
+        fn len(&self) -> u64 {
+            self.0.len() as u64
+        }
+        fn read_exact_at(&self, o: u64, out: &mut [u8]) -> fo4_core::Result<()> {
+            SliceSource {
+                name: self.name(),
+                bytes: &self.0,
+            }
+            .read_exact_at(o, out)
+        }
+    }
+
+    fn sub(sig: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut v = sig.to_vec();
+        v.extend((data.len() as u16).to_le_bytes());
+        v.extend(data);
+        v
+    }
+
+    fn record(sig: &[u8; 4], id: u32, data: &[u8]) -> Vec<u8> {
+        let mut out = sig.to_vec();
+        out.extend((data.len() as u32).to_le_bytes());
+        out.extend(0u32.to_le_bytes());
+        out.extend(id.to_le_bytes());
+        out.extend(0u32.to_le_bytes());
+        out.extend(131u16.to_le_bytes());
+        out.extend(0u16.to_le_bytes());
+        out.extend(data);
+        out
+    }
+
+    /// Round 43's profile of a replay: the gated callers searched every
+    /// quest record for the same editor IDs at every slice. The quest an
+    /// editor ID names is found once and kept, and so is a miss.
+    #[test]
+    fn a_quest_found_by_its_editor_id_is_kept() {
+        let mut hedr = 0.95f32.to_le_bytes().to_vec();
+        hedr.extend(2u32.to_le_bytes());
+        hedr.extend(0x900u32.to_le_bytes());
+        let mut plugin = record(b"TES4", 0, &sub(b"HEDR", &hedr));
+        plugin[8..12].copy_from_slice(&fo4_plugin::MASTER.to_le_bytes());
+        plugin.extend(record(b"QUST", 0x900, &sub(b"EDID", b"QA\0")));
+        plugin.extend(record(b"QUST", 0x910, &sub(b"EDID", b"QB\0")));
+        let sources: Vec<(String, Box<dyn ReadAt>)> =
+            vec![("test.esm".into(), Box::new(Owned(plugin)))];
+        let store = Store::from_sources(
+            fo4_core::Game::Fallout4,
+            sources,
+            Limits::default(),
+            &Budget::new(8 << 20),
+        )
+        .unwrap();
+        let b = Budget::new(1 << 20);
+        let mut kept = BTreeMap::new();
+        let qb = quest_by_editor_id_kept(&mut kept, &store, &b, "qb").unwrap();
+        assert_eq!(qb, quest_by_editor_id(&store, &b, "QB").unwrap());
+        assert_eq!(kept.get("qb"), Some(&Some(qb.clone())));
+        assert!(quest_by_editor_id_kept(&mut kept, &store, &b, "QZ").is_err());
+        assert_eq!(kept.get("qz"), Some(&None));
+        // What is kept is answered without the search: a key put there
+        // stands for its editor ID.
+        let qa = quest_by_editor_id(&store, &b, "QA").unwrap();
+        kept.insert("qb".into(), Some(qa.clone()));
+        assert_eq!(
+            quest_by_editor_id_kept(&mut kept, &store, &b, "QB").unwrap(),
+            qa
+        );
     }
 }

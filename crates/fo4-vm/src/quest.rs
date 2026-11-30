@@ -699,6 +699,10 @@ pub struct Quests {
     /// By record key ([`bind::record_key`]).
     pub states: BTreeMap<String, QuestState>,
     pub infos: BTreeMap<String, Option<Rc<QuestInfo>>>,
+    /// The quest each editor ID a caller named resolves to, found once
+    /// (lower case; `None`: no quest of that editor ID). A cache of the
+    /// store, not a state of the run.
+    pub editor_ids: BTreeMap<String, Option<FormKey>>,
     pub queue: VecDeque<Job>,
     /// (quest handle, change) in order.
     pub log: Vec<(ObjId, Change)>,

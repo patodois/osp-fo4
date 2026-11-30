@@ -12,7 +12,7 @@ pub(super) fn gate_done(vm: &mut Vm<'_>, store: &Store, x: &Caller, b: &Budget) 
 
 /// Whether that stage of the quest of that editor ID is done in the run.
 pub(super) fn stage_done(vm: &mut Vm<'_>, store: &Store, q: &str, n: i32, b: &Budget) -> bool {
-    let Ok(k) = quest_by_editor_id(store, b, q) else {
+    let Ok(k) = quest_by_editor_id_in(vm, store, b, q) else {
         return false;
     };
     vm.world
@@ -110,7 +110,7 @@ pub(super) fn act(
                     "assumption from the command line: a stage set from outside any script after the start"
                 },
             );
-            let k = quest_by_editor_id(store, b, edid)?;
+            let k = quest_by_editor_id_in(vm, store, b, edid)?;
             let o = quest::quest_object(vm, store, &k, b)?;
             let reply = quest::set_stage(vm, store, o, *n);
             let _ = writeln!(names, "## --then {edid}:{n}{when}: {reply:?}");
@@ -722,7 +722,7 @@ pub(super) fn alias_target(
     let (edid, id) = key
         .split_once('#')
         .ok_or("an alias is given as EDITOR_ID#ALIAS")?;
-    let q = quest_by_editor_id(store, b, edid)?;
+    let q = quest_by_editor_id_in(vm, store, b, edid)?;
     let id: i32 = id.parse()?;
     let v = crate::quest::alias_value(store, store.limits.max_memory, &mut vm.world, &q, id, 0);
     let used = vm.world.quests.fill_used.borrow().clone();

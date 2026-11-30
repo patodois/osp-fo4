@@ -24,7 +24,7 @@ pub(super) fn next_blockers(
     // stage order after the highest one done (up to NEXT_STAGES).
     let mut seen = std::collections::BTreeSet::new();
     for edid in quests {
-        let k = quest_by_editor_id(store, &b, edid)?;
+        let k = quest_by_editor_id_in(vm, store, &b, edid)?;
         if !seen.insert(k.clone()) {
             continue;
         }
