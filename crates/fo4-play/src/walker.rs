@@ -450,12 +450,23 @@ pub fn best_refused(
     Some(out)
 }
 
+/// A leg's end in [`Walker::walk_path_trace`]: the copy's feet, whether it
+/// got there, why it stopped.
+pub type LegEnd = ([f64; 3], bool, Option<fo4_walk::controller::ProbeStop>);
+
+/// The walks round a held place ([`Walker::room_plans`]): where they start
+/// and, for each, its side and the three points it walks to.
+pub type RoomPlans = ([f64; 3], Vec<(Room, [[f64; 3]; 3])>);
+
 /// The side of a held way a walk round the place found room on (a
 /// viewer's words: `pass it on the left`, `on the right`, or turn back).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Room {
     Left,
     Right,
+    /// No walk round passed; the side to try ([`Walker::room_beside`]).
+    TryLeft,
+    TryRight,
     Neither,
 }
 
@@ -501,8 +512,20 @@ pub fn point_along(points: &[[f64; 3]], from: [f64; 3], along: f64) -> [f64; 3] 
 /// How far to the side (units on the ground) a walk round a held place
 /// steps before it walks on past it ([`Walker::room_beside`]; a viewer's
 /// policy), and how far past it walks.
-pub const ROOM_ASIDE: [f64; 3] = [48.0, 96.0, 160.0];
+pub const ROOM_ASIDE: [f64; 5] = [48.0, 96.0, 160.0, 240.0, 320.0];
 pub const ROOM_PAST: f64 = 160.0;
+/// How far before a held place (units along the way's leg) the second walk
+/// round it begins ([`Walker::room_plans_back`]; a viewer's policy since
+/// the forty-fourth round): six of the walker's radii, where a person told
+/// of a hold a few steps ahead steps aside.
+pub const ROOM_BACK: f64 = 96.0;
+/// How far off the leg's line (units on the ground) a walker steered past
+/// a held place may slide and still pass it ([`Walker::room_by_slide`];
+/// four radii, the check's own allowance before the thirty-eighth round),
+/// and how far to one side it must stand where it passes for that side to
+/// be said.
+pub const ROOM_SLIDE: f64 = 64.0;
+pub const ROOM_SLIDE_SIDE: f64 = 4.0;
 
 /// A check of a way being walked ([`Walker::check_way_start`],
 /// [`Walker::check_way_more`]): the walker's copy, the next corner, what
@@ -513,6 +536,65 @@ pub struct WayWalk {
     next: usize,
     pub out: WayCheck,
     pub done: bool,
+}
+
+/// How far off a leg's line (radii) a copy of the walker steered toward the
+/// leg's end each tick may stray and the leg still pass the way's check
+/// after the straight walk slid off it ([`steer_leg`]; a viewer's policy
+/// since the forty-fourth round).
+pub const CHECK_STEER_RADII: f64 = 3.0;
+
+/// A leg walked by a copy of the walker's character (`c`, at the leg's
+/// start) steered each tick toward `to` as a person steers
+/// ([`Walker::trace_leg`]'s ticks): the copy at the end when it gets
+/// within half a radius of `to` in the probe's ticks, never more than
+/// [`CHECK_STEER_RADII`] radii off the line from its start to `to` nor more
+/// than its height below the lower end. The way's check refused the 42nd
+/// L's way at the fence's torn opening for a slide off the leg its straight
+/// walk made at a post; the person, steering along it, walked through.
+pub fn steer_leg<W: fo4_walk::Space + ?Sized>(
+    world: &W,
+    c: &fo4_walk::controller::Character,
+    to: [f64; 3],
+) -> Option<fo4_walk::controller::Character> {
+    let mut c = c.clone();
+    let from = c.feet;
+    let r = c.params.radius;
+    let d = [to[0] - from[0], to[1] - from[1]];
+    let len = d[0].hypot(d[1]);
+    if len <= 0.5 * r || r <= 0.0 {
+        return None;
+    }
+    let u = [d[0] / len, d[1] / len];
+    c.velocity = [0.0; 3];
+    let speed = c.params.run_speed.max(c.params.walk_speed);
+    if speed <= 0.0 {
+        return None;
+    }
+    c.settings.tick = fo4_walk::controller::WALK_PROBE_TICK.min(0.5 * r / speed);
+    let ticks = (len / (0.5 * r)).ceil() as usize * 3 + 20;
+    let low = from[2].min(to[2]) - c.params.height;
+    for _ in 0..ticks {
+        let heading = (to[1] - c.feet[1]).atan2(to[0] - c.feet[0]);
+        let s = c.tick(
+            world,
+            fo4_walk::Input {
+                forward: 1.0,
+                right: 0.0,
+                heading,
+                run: true,
+            },
+        );
+        let v = [s.feet[0] - from[0], s.feet[1] - from[1]];
+        if (u[0] * v[1] - u[1] * v[0]).abs() > CHECK_STEER_RADII * r || s.feet[2] < low {
+            return None;
+        }
+        if (s.feet[0] - to[0]).hypot(s.feet[1] - to[1]) <= 0.5 * r {
+            c.velocity = [0.0; 3];
+            return Some(c);
+        }
+    }
+    None
 }
 
 /// The unit horizontal direction from the walker toward a wall contact
@@ -2002,12 +2084,22 @@ impl Walker {
             if walk.out.checked >= until {
                 return false;
             }
+            let before = walk.c.clone();
             let c = &mut walk.c;
             let from = c.feet;
             // Brushing along a wall is walking: only a stop, a drop or a
             // slide of several radii off the leg refuses it.
             let slide = slide_radii * c.params.radius;
-            let p = c.walk_toward_within(world, *to, slide);
+            let mut p = c.walk_toward_within(world, *to, slide);
+            // A slide off the leg: walked again as a person steers, toward
+            // the corner each tick (since the forty-fourth round).
+            if !p.reached && p.stop == Some(fo4_walk::controller::ProbeStop::Slid) {
+                if let Some(steered) = steer_leg(world, &before, *to) {
+                    *c = steered;
+                    p.reached = true;
+                    p.feet = c.feet;
+                }
+            }
             walk.out.checked += ground(from, p.feet);
             walk.next += 1;
             if !p.reached {
@@ -2040,6 +2132,31 @@ impl Walker {
             }
         }
         Some(true)
+    }
+
+    /// Measurement only: [`Walker::walks_path_from`] with each leg's end
+    /// (the copy's feet, whether it reached the point and why it stopped),
+    /// up to the first refused leg. `None` before the walker stands.
+    pub fn walk_path_trace(&self, from: [f64; 3], points: &[[f64; 3]]) -> Option<Vec<LegEnd>> {
+        let mut c = self.character.as_ref()?.clone();
+        c.feet = from;
+        c.velocity = [0.0; 3];
+        c.grounded = true;
+        let world = self.live.space();
+        let slide = CHECK_SLIDE_RADII * c.params.radius;
+        let mut out = Vec::new();
+        for p in points {
+            if !self.loaded_at(*p) {
+                out.push((c.feet, false, None));
+                break;
+            }
+            let w = c.walk_toward_within(world, *p, slide);
+            out.push((w.feet, w.reached, w.stop));
+            if !w.reached {
+                break;
+            }
+        }
+        Some(out)
     }
 
     /// Measurement only: a copy of the walker's character set down at
@@ -2118,9 +2235,116 @@ impl Walker {
     /// when no walk passes, or before the walker stands. A viewer's words,
     /// nothing the game says.
     pub fn room_beside(&self, points: &[[f64; 3]], at: [f64; 3], first: Option<Room>) -> Room {
-        let Some(c) = self.character.as_ref() else {
-            return Room::Neither;
-        };
+        let tries = [
+            self.room_plans(points, at, first),
+            self.room_plans_back(points, at, first),
+        ];
+        // How far past its start along the leg toward the place each side's
+        // walks got, for a side to try when none passes.
+        let mut far = [0.0f64; 2];
+        for (start, plans) in tries.into_iter().flatten() {
+            let d = [at[0] - start[0], at[1] - start[1]];
+            let l = d[0].hypot(d[1]).max(1e-9);
+            let d = [d[0] / l, d[1] / l];
+            for (side, legs) in plans {
+                let Some(tr) = self.walk_path_trace(start, &legs) else {
+                    return Room::Neither;
+                };
+                if tr.len() == legs.len() && tr.iter().all(|x| x.1) {
+                    return side;
+                }
+                let got = tr
+                    .iter()
+                    .map(|x| (x.0[0] - start[0]) * d[0] + (x.0[1] - start[1]) * d[1])
+                    .fold(0.0, f64::max);
+                let k = usize::from(side != Room::Left);
+                far[k] = far[k].max(got);
+            }
+        }
+        if let Some(side) = self.room_by_slide(points, at) {
+            return side;
+        }
+        // No walk passes: the side whose walks got farther past the place,
+        // to try (since the forty-fourth round: the 42nd L stood at a
+        // creek bank reading `held 264 units ahead` with no side, tried
+        // both, and passed it by a wider step to the side whose walks here
+        // get farther); the side the contact suggests when neither got on.
+        let r = self.character.as_ref().map_or(0.0, |c| c.params.radius);
+        match far {
+            [l, rr] if l.max(rr) > r && l >= rr + r => Room::TryLeft,
+            [l, rr] if l.max(rr) > r && rr >= l + r => Room::TryRight,
+            _ => match first {
+                Some(Room::Left | Room::TryLeft) => Room::TryLeft,
+                Some(Room::Right | Room::TryRight) => Room::TryRight,
+                _ => Room::Neither,
+            },
+        }
+    }
+
+    /// The side a walker steering along the way past a held place slides
+    /// by it on (a viewer's policy since the forty-fourth round): a copy
+    /// set down a radius before the place, steered each tick toward the
+    /// way's point [`ROOM_PAST`] units past it ([`Walker::trace_leg`]),
+    /// that gets there within [`ROOM_SLIDE`] units of the leg's line, with
+    /// no drop of more than its height, passed the place on the side its
+    /// feet stood when they crossed the place's line across the leg. The
+    /// way's check refuses a leg slid off by more than a radius
+    /// ([`CHECK_SLIDE_RADII`]); a person following the way slides past a
+    /// thin post the same way (the 42nd L walked through the fence's torn
+    /// opening, past the post the check slid off, while the line said the
+    /// hold with no side). `None` when it does not get there, strays, or
+    /// passes straight through.
+    pub fn room_by_slide(&self, points: &[[f64; 3]], at: [f64; 3]) -> Option<Room> {
+        let c = self.character.as_ref()?;
+        let r = c.params.radius;
+        let (back, _) = self.room_plans(points, at, None)?;
+        let d = [at[0] - back[0], at[1] - back[1]];
+        let l = d[0].hypot(d[1]);
+        if l <= 1e-9 {
+            return None;
+        }
+        let d = [d[0] / l, d[1] / l];
+        let to = point_along(points, back, r + ROOM_PAST);
+        let ground = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        let dist = ground(back, to);
+        if dist <= r {
+            return None;
+        }
+        let ticks = (dist / (0.5 * r)).ceil() as usize * 3 + 20;
+        let low = back[2].min(to[2]) - c.params.height;
+        let mut crossed = None;
+        for (f, _, _) in self.trace_leg(back, to, ticks)? {
+            let v = [f[0] - back[0], f[1] - back[1]];
+            // Left of the leg's direction is positive.
+            let off = d[0] * v[1] - d[1] * v[0];
+            if off.abs() > ROOM_SLIDE || f[2] < low {
+                return None;
+            }
+            if crossed.is_none() && d[0] * v[0] + d[1] * v[1] >= r {
+                crossed = Some(off);
+            }
+            if ground(f, to) <= 0.5 * r {
+                return match crossed {
+                    Some(o) if o >= ROOM_SLIDE_SIDE => Some(Room::Left),
+                    Some(o) if o <= -ROOM_SLIDE_SIDE => Some(Room::Right),
+                    _ => None,
+                };
+            }
+        }
+        None
+    }
+
+    /// The walks round a held place [`Walker::room_beside`] tries, in
+    /// order: where they start and, for each, its side and the three
+    /// points it walks to. `None` before the walker stands or for a way of
+    /// no leg.
+    pub fn room_plans(
+        &self,
+        points: &[[f64; 3]],
+        at: [f64; 3],
+        first: Option<Room>,
+    ) -> Option<RoomPlans> {
+        let c = self.character.as_ref()?;
         let r = c.params.radius;
         // The way's leg nearest the held place, as a unit direction.
         let mut best = (f64::INFINITY, [0.0, 0.0]);
@@ -2139,31 +2363,78 @@ impl Walker {
         }
         let d = best.1;
         if !best.0.is_finite() {
-            return Room::Neither;
+            return None;
         }
         let back = [at[0] - d[0] * r, at[1] - d[1] * r, at[2]];
         let order = match first {
-            Some(Room::Right) => [Room::Right, Room::Left],
+            Some(Room::Right | Room::TryRight) => [Room::Right, Room::Left],
             _ => [Room::Left, Room::Right],
         };
-        for side in order {
+        let side_of = |side: Room| match side {
             // Left of the leg's direction is the direction turned a
             // quarter counter-clockwise.
-            let s = match side {
-                Room::Left => [-d[1], d[0]],
-                _ => [d[1], -d[0]],
-            };
+            Room::Left => [-d[1], d[0]],
+            _ => [d[1], -d[0]],
+        };
+        let mut plans = Vec::new();
+        for side in order {
+            let s = side_of(side);
             for o in ROOM_ASIDE {
                 let p1 = [back[0] + s[0] * o, back[1] + s[1] * o, back[2]];
                 let on = ROOM_PAST + o;
                 let p2 = [p1[0] + d[0] * on, p1[1] + d[1] * on, p1[2]];
                 let p3 = point_along(points, back, ROOM_PAST + 2.0 * o);
-                if self.walks_path_from(back, &[p1, p2, p3]) == Some(true) {
-                    return side;
-                }
+                plans.push((side, [p1, p2, p3]));
             }
         }
-        Room::Neither
+        Some((back, plans))
+    }
+
+    /// [`Walker::room_plans`] begun further back (since the forty-fourth
+    /// round): from the way's leg [`ROOM_BACK`] units before the held place
+    /// (no further back than the walker's feet, no nearer than a radius),
+    /// the step aside taken there and the walk past as long again. The 42nd
+    /// L's copy slid off a thin post beside a fence; a step aside from
+    /// against the post met the post or the fence, both sides, and the line
+    /// said `held 78 units ahead` with no side while the ground beside the
+    /// post lay open to a person stepping aside before it.
+    pub fn room_plans_back(
+        &self,
+        points: &[[f64; 3]],
+        at: [f64; 3],
+        first: Option<Room>,
+    ) -> Option<RoomPlans> {
+        let c = self.character.as_ref()?;
+        let r = c.params.radius;
+        let (near, plans) = self.room_plans(points, at, first)?;
+        let d = [at[0] - near[0], at[1] - near[1]];
+        let l = d[0].hypot(d[1]);
+        if l <= 1e-9 {
+            return None;
+        }
+        let d = [d[0] / l, d[1] / l];
+        let feet = c.feet;
+        let k = ROOM_BACK
+            .min((at[0] - feet[0]).hypot(at[1] - feet[1]))
+            .max(r);
+        if k <= r + 1e-6 {
+            return None;
+        }
+        let start = [at[0] - d[0] * k, at[1] - d[1] * k, at[2]];
+        let out = plans
+            .into_iter()
+            .map(|(side, [p1, _, _])| {
+                // The same side and step as the plan from near the place.
+                let s = [p1[0] - near[0], p1[1] - near[1]];
+                let o = s[0].hypot(s[1]);
+                let q1 = [start[0] + s[0], start[1] + s[1], start[2]];
+                let on = k + ROOM_PAST + o;
+                let q2 = [q1[0] + d[0] * on, q1[1] + d[1] * on, q1[2]];
+                let q3 = point_along(points, start, k + ROOM_PAST + 2.0 * o);
+                (side, [q1, q2, q3])
+            })
+            .collect();
+        Some((start, out))
     }
 
     /// The horizontal push away from the steep solids (walls, posts, not
@@ -4736,6 +5007,40 @@ mod tests {
 
     /// [`walled`] with boxes of these spans `[x0, x1, y0, y1]`, 200 high.
     fn walled_hulls(hulls: &[[f64; 4]]) -> Walker {
+        let solids: Vec<Vec<[f64; 3]>> = hulls
+            .iter()
+            .map(|&[x0, x1, y0, y1]| {
+                (0..8)
+                    .map(|i| {
+                        [
+                            if i & 1 == 0 { x0 } else { x1 },
+                            if i & 2 == 0 { y0 } else { y1 },
+                            if i & 4 == 0 { 0.0 } else { 200.0 },
+                        ]
+                    })
+                    .collect()
+            })
+            .collect();
+        walled_solids(&solids)
+    }
+
+    /// An upright post of four sides about `[x, y]`, a corner toward each
+    /// axis `r` from its centre, 200 high, as hull points.
+    fn post(x: f64, y: f64, r: f64) -> Vec<[f64; 3]> {
+        (0..8)
+            .map(|i| {
+                let a = (i % 4) as f64 * std::f64::consts::FRAC_PI_2;
+                [
+                    x + r * a.cos(),
+                    y + r * a.sin(),
+                    if i < 4 { 0.0 } else { 200.0 },
+                ]
+            })
+            .collect()
+    }
+
+    /// [`walled_hulls`] with hulls given by their points.
+    fn walled_solids(solids: &[Vec<[f64; 3]>]) -> Walker {
         let b = Budget::new(1 << 24);
         let mut world = World::new();
         world
@@ -4756,23 +5061,8 @@ mod tests {
                 &b,
             )
             .unwrap();
-        for [x0, x1, y0, y1] in hulls.iter().copied() {
-            world
-                .add_hull(
-                    &(0..8)
-                        .map(|i| {
-                            [
-                                if i & 1 == 0 { x0 } else { x1 },
-                                if i & 2 == 0 { y0 } else { y1 },
-                                if i & 4 == 0 { 0.0 } else { 200.0 },
-                            ]
-                        })
-                        .collect::<Vec<_>>(),
-                    0.0,
-                    "wall",
-                    &b,
-                )
-                .unwrap();
+        for points in solids {
+            world.add_hull(points, 0.0, "wall", &b).unwrap();
         }
         world.rebuild(256.0, &b).unwrap();
         let land: std::collections::BTreeSet<[i32; 2]> = [[0, 0], [0, -1]].into_iter().collect();
@@ -4824,7 +5114,9 @@ mod tests {
         let at = [1000.0 - 17.0, 0.0, 0.0];
         let fenced =
             |x1: f64| walled_hulls(&[[980.0, 1020.0, -100.0, 2000.0], [1020.0, x1, -60.0, -40.0]]);
-        assert_eq!(fenced(3000.0).room_beside(&way, at, None), Room::Neither);
+        // The right's walks get beside the hold, not back: a side to try
+        // (since the forty-fourth round; none before).
+        assert_eq!(fenced(3000.0).room_beside(&way, at, None), Room::TryRight);
         assert_eq!(fenced(1100.0).room_beside(&way, at, None), Room::Right);
         assert_eq!(
             point_along(&way, [600.0, 30.0, 5.0], 2000.0),
@@ -4834,6 +5126,55 @@ mod tests {
             point_along(&way, [600.0, 30.0, 5.0], 100.0),
             [700.0, 0.0, 5.0]
         );
+    }
+
+    /// The 42nd L's way through the fence's torn opening was held where the
+    /// check's straight walk slid off a post by more than a radius; the
+    /// person, steering along the way, walked through. A leg the straight
+    /// walk slides off and a copy steered toward its end passes within
+    /// [`CHECK_STEER_RADII`] radii of the line is not refused; one whose
+    /// steered copy strays farther, or is stopped, still is.
+    #[test]
+    fn a_leg_a_steered_walk_passes_is_not_refused_for_a_slide() {
+        let way = [[500.0, 0.0, 0.0], [2000.0, 0.0, 0.0]];
+        // A post whose side meets the walker's line a little off its
+        // centre: the straight walk slides off it by more than a radius.
+        let w = walled_solids(&[post(1000.0, 8.0, 30.0)]);
+        let straight = w.check_way_with(&way, 4000.0, CHECK_SLIDE_RADII);
+        let c = straight.unwrap();
+        assert!(c.refused.is_none(), "{c:?}");
+        assert!(c.whole);
+        // The same leg walked straight only (the check before the
+        // forty-fourth round) is refused for the slide.
+        let mut k = w.character.as_ref().unwrap().clone();
+        let p = k.walk_toward_within(w.live.space(), way[1], CHECK_SLIDE_RADII * 16.0);
+        assert_eq!(p.stop, Some(fo4_walk::controller::ProbeStop::Slid));
+        // A wall across with only a gap far to the side: stopped.
+        let shut = walled_hulls(&[[980.0, 1020.0, -2000.0, 150.0]]);
+        let c = shut.check_way(&way, 4000.0).unwrap();
+        assert!(c.refused.is_some());
+    }
+
+    /// The 42nd L's line said `held 264 units ahead` at a creek bank with
+    /// no side: no walk round the place passed, and the person passed it by
+    /// a wider step to one side. Where no walk passes, the side whose walks
+    /// got farther past the place is said to try.
+    #[test]
+    fn a_hold_no_walk_passes_has_a_side_to_try() {
+        let way = [[500.0, 0.0, 0.0], [2000.0, 0.0, 0.0]];
+        let at = [1000.0 - 17.0, 0.0, 0.0];
+        // A wall across the way, open far on the right (-Y), and a second
+        // wall across the whole ground beyond it: the walks round on the
+        // right get past the first wall, those on the left do not.
+        let w = walled_hulls(&[
+            [980.0, 1020.0, -200.0, 2000.0],
+            [1100.0, 1120.0, -2000.0, 2000.0],
+        ]);
+        assert_eq!(w.room_beside(&way, at, None), Room::TryRight);
+        // Across the whole ground, nothing got on: the contact's side.
+        let w = walled(-2000.0, 2000.0);
+        assert_eq!(w.room_beside(&way, at, None), Room::Neither);
+        assert_eq!(w.room_beside(&way, at, Some(Room::Left)), Room::TryLeft);
     }
 
     /// The 37th A's return flipped back while the person stood on a leg

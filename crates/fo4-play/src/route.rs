@@ -789,6 +789,37 @@ pub fn ahead_along(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> Option<
     (off <= HOLD_KEPT_OFF && s >= f).then_some(s - f)
 }
 
+/// How far along the way `points` a held place `at` lies ahead of the
+/// feet (their places on the way as [`ahead_along`] finds them, however
+/// far off the way either lies), down to 0 within [`HOLD_PASSED_SLACK`]
+/// behind; `None` once the feet are farther past it (a viewer's policy
+/// since the forty-fourth round: a hold behind the walker is not said).
+pub fn hold_ahead(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> Option<f64> {
+    if points.len() < 2 {
+        return Some(ground(feet, at));
+    }
+    let place = |p: [f64; 3]| {
+        let mut best = (f64::INFINITY, 0.0);
+        let mut start = 0.0;
+        for w in points.windows(2) {
+            let (q, u) = nearest_on_segment(p, w[0], w[1]);
+            let d = ground(p, q);
+            let len = ground(w[0], w[1]);
+            if d <= best.0 + 1e-9 {
+                best = (d, start + u * len);
+            }
+            start += len;
+        }
+        best.1
+    };
+    let (s, f) = (place(at), place(feet));
+    (s + HOLD_PASSED_SLACK >= f).then_some((s - f).max(0.0))
+}
+
+/// How far behind the feet along the way a held place may lie and still
+/// be said, as held at the feet ([`hold_ahead`]).
+pub const HOLD_PASSED_SLACK: f64 = 16.0;
+
 /// Whether a held place `at` comes no later along the way `points` from
 /// the feet than the way's next turn ([`next_turn`]), or there is no
 /// turn: then the hold is the one instruction said (a viewer's policy

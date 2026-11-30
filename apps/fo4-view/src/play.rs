@@ -2184,24 +2184,52 @@ mod enabled {
                 // Counted along the way from the feet as they move; said
                 // only near enough to act on, with a side only where a
                 // walk round it found room.
-                let left = match way.and_then(|w| w.as_ref().ok()) {
-                    Some(w) => fo4_play::route::along(&w.points, feet, *at),
-                    None => c.checked,
+                // A place the feet have passed along the way is not said
+                // (since the forty-fourth round: the 42nd L read `held 78
+                // units ahead` past the fence's opening it was held at, the
+                // distance counted back along the way).
+                let (left, points) = match way.and_then(|w| w.as_ref().ok()) {
+                    Some(w) => match fo4_play::route::hold_ahead(&w.points, feet, *at) {
+                        Some(l) => (l, Some(&w.points)),
+                        None => return line,
+                    },
+                    None => (c.checked, None),
                 };
                 if left > HOLD_SAID_WITHIN {
                     return line;
                 }
+                let at_side = hold_where(feet, heading, *at);
                 use fo4_play::walker::Room;
-                match c.room {
-                    _ if door => format!("a door {left:.0} units ahead, open it"),
-                    Some(Room::Left) => format!("held {left:.0} units ahead, pass it on the left"),
-                    Some(Room::Right) => {
-                        format!("held {left:.0} units ahead, pass it on the right")
+                // Every hold said carries a side (since the forty-fourth
+                // round): where no walk round passed, the side to try.
+                let room = match c.room {
+                    Some(Room::Neither) | None => {
+                        match points.and_then(|p| room_first(p, *at, c.wall)) {
+                            Some(Room::Left) => Some(Room::TryLeft),
+                            Some(Room::Right) => Some(Room::TryRight),
+                            _ => c.room,
+                        }
                     }
-                    // No side found: the hold said alone, never `turn
-                    // back` while the way ahead is checked up to it
-                    // (since the forty-first round).
-                    Some(Room::Neither) | None => format!("held {left:.0} units ahead"),
+                    r => r,
+                };
+                match room {
+                    _ if door => format!("a door {left:.0} units {at_side}, open it"),
+                    Some(Room::Left) => {
+                        format!("held {left:.0} units {at_side}, pass it on the left")
+                    }
+                    Some(Room::Right) => {
+                        format!("held {left:.0} units {at_side}, pass it on the right")
+                    }
+                    Some(Room::TryLeft) => {
+                        format!("held {left:.0} units {at_side}, try passing it on the left")
+                    }
+                    Some(Room::TryRight) => {
+                        format!("held {left:.0} units {at_side}, try passing it on the right")
+                    }
+                    // No side at all (no walk got on and no contact):
+                    // never `turn back` while the way ahead is checked up
+                    // to it (since the forty-first round).
+                    Some(Room::Neither) | None => format!("held {left:.0} units {at_side}"),
                 }
             }
             (None, true) => "checked".to_string(),
@@ -2235,6 +2263,20 @@ mod enabled {
         match line.strip_suffix(')') {
             Some(head) if head.contains("(way ") => format!("{head}, {words})"),
             _ => line,
+        }
+    }
+
+    /// Where a held place said lies from the person's facing (viewer policy
+    /// since the forty-fourth round: the 42nd F stood held in a corner
+    /// reading `held 121 units ahead` while the place lay behind its left
+    /// shoulder, and pressed W into the wall): `ahead` within the
+    /// straight-on cone and its bear-left or bear-right widening, else
+    /// [`cue_side`]'s `to the left`, `to the right` or `behind you`; `ahead`
+    /// with no facing known.
+    pub fn hold_where(feet: [f64; 3], heading: Option<f64>, at: [f64; 3]) -> &'static str {
+        match cue_side(feet, heading, at) {
+            s @ ("to the left" | "to the right" | "behind you") => s,
+            _ => "ahead",
         }
     }
 
@@ -2277,7 +2319,9 @@ mod enabled {
             return None;
         };
         if let Some((at, _, _)) = check.and_then(|c| c.refused.clone()) {
-            if fo4_play::route::along(&w.points, feet, at) <= HOLD_SAID_WITHIN {
+            if fo4_play::route::hold_ahead(&w.points, feet, at)
+                .is_some_and(|l| l <= HOLD_SAID_WITHIN)
+            {
                 *said = Some(fo4_play::route::HoldSaid {
                     space: space.clone(),
                     at,
@@ -4559,8 +4603,22 @@ mod enabled {
                                         <= HOLD_SAID_WITHIN
                                     {
                                         let first = room_first(&w.points, at, c.wall);
-                                        c.room =
-                                            Some(self.walker.room_beside(&w.points, at, first));
+                                        let room = self.walker.room_beside(&w.points, at, first);
+                                        println!(
+                                            "play: objective route at {:.3} s of the run: the hold {:.0} units on at {:.0},{:.0} (feet {:.0},{:.0}{}): room {room:?}",
+                                            run.now(),
+                                            fo4_play::route::along(&w.points, feet, at),
+                                            at[0],
+                                            at[1],
+                                            feet[0],
+                                            feet[1],
+                                            c.refused
+                                                .as_ref()
+                                                .and_then(|r| r.2.as_ref())
+                                                .map(|k| format!(", {}", fo4_scene::timeline::key_text(k)))
+                                                .unwrap_or_default()
+                                        );
+                                        c.room = Some(room);
                                     }
                                 }
                             }
@@ -5786,10 +5844,20 @@ mod enabled {
             let first = say([0.0; 3], &after);
             assert!(first.contains("next turn 400 units"), "{first}");
             assert!(!first.contains("held"), "{first}");
-            // Past the turn: the hold alone, counting down.
+            // Past the turn, facing along the leg (+Y): the hold alone,
+            // counting down.
             let lines: Vec<String> = [20.0, 70.0, 120.0]
                 .iter()
-                .map(|y| say([400.0, *y, 0.0], &after))
+                .map(|y| {
+                    route_line_door(
+                        [400.0, *y, 0.0],
+                        Some(90.0),
+                        &Aim::Target(to),
+                        Some(&w),
+                        Some(&after),
+                        false,
+                    )
+                })
                 .collect();
             for (l, n) in lines.iter().zip([130, 80, 30]) {
                 assert!(
@@ -6502,10 +6570,11 @@ mod enabled {
                 checked: 300.0,
                 ..part.clone()
             })
-            .ends_with(" - held 300 units ahead (way 1800)"));
-            // The 37th's sides: said only where a walk round the place
-            // found room, else turn back; the contact's normal alone says
-            // no side.
+            .ends_with(" - held 300 units to the left (way 1800)"));
+            // The 37th's sides: said where a walk round the place found
+            // room; else, since the forty-fourth round, the side to try
+            // (the walks', else the contact's normal). The place lies to the
+            // left of the facing (+X) on the way's first leg.
             use fo4_play::walker::Room;
             let held = |room: Option<Room>| {
                 line(WayCheck {
@@ -6516,17 +6585,23 @@ mod enabled {
                     ..part.clone()
                 })
             };
-            assert!(held(None).ends_with(" - held 300 units ahead (way 1800)"));
+            assert!(held(None).ends_with(
+                " - held 300 units to the left, try passing it on the right (way 1800)"
+            ));
             assert_eq!(
                 held(Some(Room::Right)),
-                "objective: 1000 units - held 300 units ahead, pass it on the right (way 1800)"
+                "objective: 1000 units - held 300 units to the left, pass it on the right (way 1800)"
             );
             assert!(held(Some(Room::Left))
-                .ends_with("held 300 units ahead, pass it on the left (way 1800)"));
-            // No side found: never `turn back` while the way is checked
-            // up to the hold (the 39th B's open gate, since the
-            // forty-first round).
-            assert!(held(Some(Room::Neither)).ends_with(" - held 300 units ahead (way 1800)"));
+                .ends_with("held 300 units to the left, pass it on the left (way 1800)"));
+            assert!(held(Some(Room::TryLeft))
+                .ends_with("held 300 units to the left, try passing it on the left (way 1800)"));
+            // No walk found room: the contact's side to try, never `turn
+            // back` while the way is checked up to the hold (the 39th B's
+            // open gate, since the forty-first round).
+            assert!(held(Some(Room::Neither)).ends_with(
+                " - held 300 units to the left, try passing it on the right (way 1800)"
+            ));
             assert!(!held(Some(Room::Neither)).contains("turn back"));
             // The 37th's `held 4318 units ahead`: too far to say; and the
             // held place counts down as the walker walks toward it (B's
@@ -6570,6 +6645,61 @@ mod enabled {
             assert_eq!(
                 route_line_checked([0.0; 3], Some(0.0), &Aim::Target(to), Some(&none), None),
                 "objective: 1000 units ahead (no stored way: straight line)"
+            );
+        }
+
+        /// The 42nd L read `held 78 units ahead` past the fence's opening the
+        /// way's check was held at: the distance counted back along the way.
+        /// A held place the feet have passed is not said; one ahead is said
+        /// with where it lies from the facing (the 42nd F pressed W into a
+        /// wall reading `held 121 units ahead` with the place behind its
+        /// left shoulder).
+        #[test]
+        fn a_hold_passed_is_not_said_and_one_ahead_says_where_it_lies() {
+            use fo4_play::objective::Aim;
+            use fo4_play::route::Way;
+            use fo4_play::walker::{Room, WayCheck};
+            let to = [0.0, 1000.0, 0.0];
+            let w = Ok(Way {
+                length: 0.0,
+                points: vec![[0.0, 0.0, 0.0], [0.0, 400.0, 0.0], [600.0, 400.0, 0.0], to],
+                cells: 1,
+                meshes: 1,
+                triangles: 1,
+                expanded: 1,
+                snapped: [0.0; 2],
+            });
+            let hold = WayCheck {
+                checked: 100.0,
+                whole: false,
+                refused: Some(([0.0, 100.0, 0.0], None, None)),
+                wall: None,
+                room: Some(Room::Right),
+            };
+            let line = |feet: [f64; 3], heading: f64| {
+                route_line_checked(feet, Some(heading), &Aim::Target(to), Some(&w), Some(&hold))
+            };
+            // Facing along the leg (+Y): ahead, counting down.
+            assert!(line([0.0, 0.0, 0.0], 90.0)
+                .contains(" - held 100 units ahead, pass it on the right (way "));
+            assert!(line([0.0, 60.0, 0.0], 90.0)
+                .contains(" - held 40 units ahead, pass it on the right (way "));
+            // Facing away: where it lies.
+            assert!(line([0.0, 0.0, 0.0], -90.0)
+                .contains(" - held 100 units behind you, pass it on the right (way "));
+            assert!(line([0.0, 0.0, 0.0], 0.0)
+                .contains(" - held 100 units to the left, pass it on the right (way "));
+            // Passed: not said, the next turn is.
+            let past = line([300.0, 410.0, 0.0], 0.0);
+            assert!(!past.contains("held"), "{past}");
+            assert!(past.contains("next turn"), "{past}");
+            assert_eq!(
+                fo4_play::route::hold_ahead(
+                    &w.as_ref().unwrap().points,
+                    [300.0, 410.0, 0.0],
+                    [0.0, 100.0, 0.0]
+                ),
+                None
             );
         }
 

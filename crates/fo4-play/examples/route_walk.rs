@@ -81,6 +81,8 @@ struct Follow {
     way: Option<Vec<[f64; 3]>>,
     /// `FO4_ROUTE_WALK_DUMP=1`: every way's points after its line.
     dump: bool,
+    /// `FO4_ROUTE_WALK_ROOM=1`: each walk round a hold said, leg by leg.
+    room_trace: bool,
     /// `FO4_ROUTE_WALK_PERSON=1`: a person who reads the line (see
     /// [`Person`]) instead of the autopilot.
     person: Option<Person>,
@@ -538,8 +540,8 @@ impl Follow {
                 self.walker.room_beside(w, feet, None)
             });
             let step = match room {
-                walker::Room::Left => [-d[1], d[0]],
-                walker::Room::Right => [d[1], -d[0]],
+                walker::Room::Left | walker::Room::TryLeft => [-d[1], d[0]],
+                walker::Room::Right | walker::Room::TryRight => [d[1], -d[0]],
                 walker::Room::Neither => [-d[0], -d[1]],
             };
             let to = [feet[0] + step[0] * 80.0, feet[1] + step[1] * 80.0, feet[2]];
@@ -666,9 +668,22 @@ impl Follow {
                 let side = match h.side {
                     Some(walker::Room::Left) => ", pass it on the left",
                     Some(walker::Room::Right) => ", pass it on the right",
+                    Some(walker::Room::TryLeft) => ", try passing it on the left",
+                    Some(walker::Room::TryRight) => ", try passing it on the right",
                     _ => "",
                 };
-                format!("held {:.0} units ahead{side}", (l / 10.0).round() * 10.0)
+                // As the window since the forty-fourth round: where the
+                // place lies from the facing.
+                let at_side = match side_of(feet, self.heading, h.at) {
+                    "left" => "to the left",
+                    "right" => "to the right",
+                    "behind" => "behind you",
+                    _ => "ahead",
+                };
+                format!(
+                    "held {:.0} units {at_side}{side}",
+                    (l / 10.0).round() * 10.0
+                )
             }
             _ => {
                 self.hold_said = None;
@@ -902,6 +917,9 @@ impl Follow {
                             if let Some((at, _, _)) = c.refused.clone() {
                                 if route::along(w, feet, at) <= 600.0 {
                                     let room = self.walker.room_beside(w, at, None);
+                                    if self.room_trace {
+                                        trace_room(&mut out, &self.walker, w, feet, at, t);
+                                    }
                                     self.hold_said = Some(route::HoldSaid {
                                         space: space.clone(),
                                         at,
@@ -950,6 +968,94 @@ impl Follow {
             }
             break;
         }
+    }
+}
+
+/// `FO4_ROUTE_WALK_ROOM=1`: the walks round the hold at `at`
+/// (`Walker::room_plans`, `Walker::room_plans_back`), each leg's end and
+/// why it stopped.
+fn trace_room(
+    out: &mut String,
+    walker: &Walker,
+    way: &[[f64; 3]],
+    feet: [f64; 3],
+    at: [f64; 3],
+    t: f64,
+) {
+    let tries = [
+        walker.room_plans(way, at, None),
+        walker.room_plans_back(way, at, None),
+    ];
+    for (start, plans) in tries.into_iter().flatten() {
+        let _ = writeln!(
+            out,
+            "{t:.3}\troom round {:.0},{:.0},{:.0} from {:.0},{:.0} (feet {:.0},{:.0})",
+            at[0], at[1], at[2], start[0], start[1], feet[0], feet[1]
+        );
+        for (side, legs) in plans {
+            let tr = walker.walk_path_trace(start, &legs).unwrap_or_default();
+            let mut s = String::new();
+            for (k, (f, ok, why)) in tr.iter().enumerate() {
+                let p = legs[k];
+                let _ = write!(
+                    s,
+                    " | to {:.0},{:.0}: at {:.0},{:.0},{:.0} {}",
+                    p[0],
+                    p[1],
+                    f[0],
+                    f[1],
+                    f[2],
+                    if *ok {
+                        "ok".to_string()
+                    } else {
+                        format!("{why:?}")
+                    }
+                );
+            }
+            let _ = writeln!(out, "\t  {side:?}{s}");
+        }
+    }
+    let _ = writeln!(
+        out,
+        "\t  by a slide past it: {:?}",
+        walker.room_by_slide(way, at)
+    );
+    if let Some(nt) = route::next_turn(way, feet) {
+        let tr = walker.trace_leg(feet, nt.at, 120).unwrap_or_default();
+        let mut s = String::new();
+        for (f, g, b) in tr.iter().step_by(4) {
+            let _ = write!(
+                s,
+                " {:.0},{:.0},{:.0}{}{}",
+                f[0],
+                f[1],
+                f[2],
+                if *g { "" } else { "a" },
+                if *b { "b" } else { "" }
+            );
+        }
+        let _ = writeln!(
+            out,
+            "\t  steered from the feet toward the next turn {:.0},{:.0}:{s}",
+            nt.at[0], nt.at[1]
+        );
+    }
+    if let Some((back, _)) = walker.room_plans(way, at, None) {
+        let to = walker::point_along(way, back, 16.0 + walker::ROOM_PAST);
+        let tr = walker.trace_leg(back, to, 80).unwrap_or_default();
+        let mut s = String::new();
+        for (f, g, b) in tr.iter().step_by(4) {
+            let _ = write!(
+                s,
+                " {:.0},{:.0},{:.0}{}{}",
+                f[0],
+                f[1],
+                f[2],
+                if *g { "" } else { "a" },
+                if *b { "b" } else { "" }
+            );
+        }
+        let _ = writeln!(out, "\t  slide toward {:.0},{:.0}:{s}", to[0], to[1]);
     }
 }
 
@@ -1015,6 +1121,7 @@ fn run() -> Result<(), E> {
         unsettled: std::env::var("FO4_ROUTE_WALK_UNSETTLED").is_ok_and(|v| v == "1"),
         way: None,
         dump: std::env::var("FO4_ROUTE_WALK_DUMP").is_ok_and(|v| v == "1"),
+        room_trace: std::env::var("FO4_ROUTE_WALK_ROOM").is_ok_and(|v| v == "1"),
         person: std::env::var("FO4_ROUTE_WALK_PERSON")
             .is_ok_and(|v| v == "1")
             .then(|| Person {
