@@ -1614,3 +1614,37 @@ fn a_walk_probe_begun_in_the_air_is_not_refused_as_too_far() {
     c.settle(&walled, 600);
     assert!(!c.clone().walk_toward(&walled, [400.0, 0.0, 0.0]).reached);
 }
+
+/// A leg off a deck to a point on the ground below it: the plain probe
+/// walks it (the target is low, the drop no lower than it), a probe with a
+/// fall limit refuses it as dropped (forty-eighth round: the play mode's
+/// way led off a deck's approach to the ground under the deck).
+#[test]
+fn a_walk_probe_with_a_fall_limit_refuses_a_leg_off_a_deck() {
+    use crate::controller::ProbeStop;
+    let b = budget();
+    let mut w = World::new();
+    floor(&mut w, &b);
+    w.add_hull(
+        &cuboid([-500.0, -100.0, 0.0], [100.0, 100.0, 300.0]),
+        0.0,
+        "deck",
+        &b,
+    )
+    .unwrap();
+    w.rebuild(256.0, &b).unwrap();
+    let mut c = character([0.0, 0.0, 305.0]);
+    c.settle(&w, 600);
+    assert!(c.grounded && near(c.feet[2], 300.0, 1.0), "{:?}", c.feet);
+    let to = [400.0, 0.0, 0.0];
+    let plain = c.clone().walk_toward_within(&w, to, 1e9);
+    assert!(plain.reached, "{plain:?}");
+    let limited = c.clone().walk_toward_falls(&w, to, 1e9, 150.0);
+    assert!(!limited.reached, "{limited:?}");
+    assert_eq!(limited.stop, Some(ProbeStop::Dropped));
+    // On the deck itself: walked.
+    let on = c
+        .clone()
+        .walk_toward_falls(&w, [-400.0, 0.0, 300.0], 1e9, 150.0);
+    assert!(on.reached, "{on:?}");
+}

@@ -622,7 +622,23 @@ impl Character {
         to: V3,
         slide: f64,
     ) -> WalkProbe {
+        self.walk_toward_falls(world, to, slide, f64::INFINITY)
+    }
+
+    /// [`Character::walk_toward_within`] that also stops, as
+    /// [`ProbeStop::Dropped`], once the feet have come down more than
+    /// `fall` units below where they last left the ground (a caller's
+    /// policy: a fall the character cannot climb back, whatever the leg's
+    /// ends; since the forty-eighth round, for the play mode's way checks).
+    pub fn walk_toward_falls<W: Space + ?Sized>(
+        &mut self,
+        world: &W,
+        to: V3,
+        slide: f64,
+        fall: f64,
+    ) -> WalkProbe {
         let c = self;
+        let mut aloft: Option<f64> = None;
         // A tick moves the copy at most half a radius: a longer move
         // raised by the step height crosses more than one riser of a
         // flight of steps and is refused where the walker, at its own
@@ -672,15 +688,22 @@ impl Character {
         // As far as WALK_PROBE_MAX_TICKS ticks of WALK_PROBE_TICK go.
         let most = (WALK_PROBE_MAX_TICKS as f64 * WALK_PROBE_TICK / tick).ceil() as u64;
         for _ in 0..ticks.min(most) {
+            let z0 = c.feet[2];
             let s = c.tick(world, input);
             out.feet = s.feet;
             let rel = [s.feet[0] - from[0], s.feet[1] - from[1]];
             let off = (rel[0] * dir[1] - rel[1] * dir[0]).abs();
+            if s.grounded {
+                aloft = None;
+            } else if aloft.is_none() {
+                aloft = Some(z0);
+            }
+            let fell = aloft.is_some_and(|z| z - s.feet[2] > fall);
             let stop = if s.blocked {
                 Some(ProbeStop::Blocked)
             } else if off > slide {
                 Some(ProbeStop::Slid)
-            } else if s.feet[2] < floor {
+            } else if s.feet[2] < floor || fell {
                 Some(ProbeStop::Dropped)
             } else {
                 None
@@ -693,6 +716,26 @@ impl Character {
             // Reached: as far along the line as the target, less the
             // reach (a tick may step past it).
             if rel[0] * dir[0] + rel[1] * dir[1] >= len - reach {
+                // Reached in the air with a fall limit: let it come down
+                // first (no key), the fall still counted.
+                if let (Some(z), true) = (aloft, fall.is_finite()) {
+                    let still = Input {
+                        forward: 0.0,
+                        ..input
+                    };
+                    for _ in 0..WALK_PROBE_SLACK_TICKS * 4 {
+                        let s = c.tick(world, still);
+                        out.feet = s.feet;
+                        if z - s.feet[2] > fall {
+                            out.stop = Some(ProbeStop::Dropped);
+                            out.wall = s.wall;
+                            return out;
+                        }
+                        if s.grounded {
+                            break;
+                        }
+                    }
+                }
                 out.reached = true;
                 return out;
             }
