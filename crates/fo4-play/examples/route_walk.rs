@@ -161,8 +161,10 @@ struct Follow {
     line: String,
     /// The next turn's place the record's line named last (`turn:` rows).
     turn_said: Option<[f64; 3]>,
-    /// The shown way's water crossings (`route::Way::crossings`).
+    /// The shown way's water crossings (`route::Way::crossings`) and
+    /// narrow stretches (`route::Way::narrows`).
     crossings: Vec<[[f64; 3]; 2]>,
+    narrows: Vec<[[f64; 3]; 2]>,
     /// The session's refused places, the hold said, whether the shown
     /// way's check was refused, the hold words said last.
     refused: route::Refused,
@@ -844,6 +846,7 @@ impl Follow {
             expanded: 0,
             snapped: [0.0; 2],
             crossings: self.crossings.clone(),
+            narrows: self.narrows.clone(),
         });
         let said = match (self.hold_said.as_ref(), self.way.as_ref()) {
             (Some(h), Some(w)) => h
@@ -1148,6 +1151,7 @@ impl Follow {
                 expanded: 0,
                 snapped: [0.0; 2],
                 crossings: self.crossings.clone(),
+                narrows: self.narrows.clone(),
             };
             let cross = match route::crossing_ahead(
                 &w,
@@ -1461,6 +1465,21 @@ impl Follow {
                                 if held_now { ", held" } else { "" }
                             );
                         }
+                        self.narrows = self.walker.narrows(&shown, 6000.0);
+                        if !self.narrows.is_empty() {
+                            let _ = writeln!(
+                                out,
+                                "{t:.3}\tnarrow: {}",
+                                self.narrows
+                                    .iter()
+                                    .map(|[a, z]| format!(
+                                        "{:.0},{:.0} to {:.0},{:.0}",
+                                        a[0], a[1], z[0], z[1]
+                                    ))
+                                    .collect::<Vec<_>>()
+                                    .join("; ")
+                            );
+                        }
                         self.way = Some(shown);
                         self.crossings = shown_crossings;
                         self.shown_check = shown_check.clone();
@@ -1707,6 +1726,7 @@ fn run() -> Result<(), E> {
         line: String::new(),
         turn_said: None,
         crossings: Vec::new(),
+        narrows: Vec::new(),
         refused: route::Refused::default(),
         hold_said: None,
         tally: route::HeldTally::default(),

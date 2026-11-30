@@ -245,7 +245,9 @@ pub fn route_line(
     }
 }
 
-/// The words for water the way crosses before its next turn
+/// The words for water the way crosses before its next turn, else for a
+/// narrow stretch of it (`narrow crossing 300 units ahead, bear right,
+/// then `; [`crate::route::narrow_ahead`])
 /// (`turn`: that turn's distance; viewer policy since the forty-fifth
 /// round, `crate::route::crossing_ahead`): `cross the water 300
 /// units ahead, bear left, then ` (the side from the facing, as
@@ -267,7 +269,18 @@ pub fn crossing_words(
             l,
             cue_side(feet, heading, at)
         ),
-        None => String::new(),
+        // Narrow ground with a drop on both sides (since the forty-sixth
+        // round: a small bridge over a creek the 44th L did not take for
+        // the way).
+        None => match crate::route::narrow_ahead(w, feet, within) {
+            Some((_, l)) if l < 1.0 => "narrow crossing here, then ".to_string(),
+            Some((at, l)) => format!(
+                "narrow crossing {:.0} units {}, then ",
+                l,
+                cue_side(feet, heading, at)
+            ),
+            None => String::new(),
+        },
     }
 }
 
@@ -591,6 +604,7 @@ mod tests {
             expanded: 0,
             snapped: [0.0; 2],
             crossings: Vec::new(),
+            narrows: Vec::new(),
         };
         // Facing +X with the way's first corner behind: turned back.
         let line = route_line(
@@ -617,6 +631,7 @@ mod tests {
             expanded: 0,
             snapped: [0.0; 2],
             crossings: Vec::new(),
+            narrows: Vec::new(),
         };
         let end = [1000.0, 1000.0, 0.0];
         let w = way(vec![
@@ -645,5 +660,47 @@ mod tests {
             Some(&Ok(w)),
         );
         assert!(!reading(&line).turn_back, "{line}");
+    }
+
+    #[test]
+    fn a_narrow_stretch_of_the_way_is_said_before_the_turn() {
+        use crate::objective::Aim;
+        let to = [600.0, 1200.0, 0.0];
+        let w = crate::route::Way {
+            points: vec![[0.0; 3], [0.0, 1200.0, 0.0], to],
+            length: 1800.0,
+            cells: 0,
+            meshes: 0,
+            triangles: 0,
+            expanded: 0,
+            snapped: [0.0; 2],
+            crossings: Vec::new(),
+            narrows: vec![[[0.0, 400.0, 0.0], [0.0, 520.0, 0.0]]],
+        };
+        let line = route_line([0.0; 3], Some(90.0), &Aim::Target(to), Some(&Ok(w.clone())));
+        assert!(
+            line.contains(" - narrow crossing 400 units ahead, then next turn 1200 units ahead"),
+            "{line}"
+        );
+        let r = reading(&line);
+        assert_eq!((r.walk, r.turn), (400.0, 0.0));
+        // On it, then past it.
+        let on = route_line(
+            [0.0, 450.0, 0.0],
+            Some(90.0),
+            &Aim::Target(to),
+            Some(&Ok(w.clone())),
+        );
+        assert!(
+            on.contains(" - narrow crossing here, then next turn"),
+            "{on}"
+        );
+        let past = route_line(
+            [0.0, 600.0, 0.0],
+            Some(90.0),
+            &Aim::Target(to),
+            Some(&Ok(w)),
+        );
+        assert!(!past.contains("narrow"), "{past}");
     }
 }

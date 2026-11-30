@@ -216,6 +216,12 @@ pub struct Way {
     /// enters it and where it leaves it (the middles of the crossed edges,
     /// or the way's ends); empty for a way found otherwise.
     pub crossings: Vec<[[f64; 3]; 2]>,
+    /// Where the walkable ground along the way is narrow with a drop on
+    /// both sides (`crate::walker::Walker::narrows`, looked for by the
+    /// caller once the way is shown; since the forty-sixth round): each
+    /// stretch as where it begins and ends along the way; empty until
+    /// looked.
+    pub narrows: Vec<[[f64; 3]; 2]>,
 }
 
 /// The way from `from` to `to` over `meshes` (`resolve` maps an edge
@@ -425,6 +431,7 @@ pub fn way_weighed_roads(
         expanded: c.expanded,
         snapped: [ground(from, start), ground(to, goal)],
         crossings,
+        narrows: Vec::new(),
     })
 }
 
@@ -907,10 +914,29 @@ pub const HOLD_PASSED_SLACK: f64 = 16.0;
 /// whose entry lies no farther along the way than `within`; its entry (the
 /// feet when they stand in it) and how far along the way that lies.
 pub fn crossing_ahead(w: &Way, feet: [f64; 3], within: f64) -> Option<([f64; 3], f64)> {
-    w.crossings.iter().find_map(|[a, z]| {
+    stretch_ahead(&w.points, &w.crossings, feet, within)
+}
+
+/// The narrow stretch the way `w` crosses next from the feet
+/// ([`Way::narrows`]), read as [`crossing_ahead`] reads water (since the
+/// forty-sixth round).
+pub fn narrow_ahead(w: &Way, feet: [f64; 3], within: f64) -> Option<([f64; 3], f64)> {
+    stretch_ahead(&w.points, &w.narrows, feet, within)
+}
+
+/// The first of `stretches` along the way `points` the feet have not left
+/// behind, whose entry lies no farther along the way than `within`: its
+/// entry (the feet when they stand in it) and how far along the way.
+fn stretch_ahead(
+    points: &[[f64; 3]],
+    stretches: &[[[f64; 3]; 2]],
+    feet: [f64; 3],
+    within: f64,
+) -> Option<([f64; 3], f64)> {
+    stretches.iter().find_map(|[a, z]| {
         // Left behind once the feet are past where the way leaves it.
-        hold_ahead(&w.points, feet, *z).filter(|l| *l > 0.0)?;
-        match hold_ahead(&w.points, feet, *a) {
+        hold_ahead(points, feet, *z).filter(|l| *l > 0.0)?;
+        match hold_ahead(points, feet, *a) {
             Some(l) if l <= within => Some((*a, l)),
             Some(_) => None,
             // Past the entry, before the exit: in it.

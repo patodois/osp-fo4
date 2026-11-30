@@ -4303,6 +4303,14 @@ mod enabled {
                                                     run.now()
                                                 );
                                             } else {
+                                                // Narrow ground along it
+                                                // (since the forty-sixth round).
+                                                let got = got.map(|mut w| {
+                                                    w.narrows = self
+                                                        .walker
+                                                        .narrows(&w.points, ROUTE_CHECK_MOST);
+                                                    w
+                                                });
                                                 *way = Some((ask, got));
                                                 *way_check = check;
                                                 *way_walk = walk;
@@ -5604,6 +5612,7 @@ mod enabled {
                 expanded: 0,
                 snapped: [0.0, 0.0],
                 crossings: Vec::new(),
+                narrows: Vec::new(),
             });
             let c = WayCheck {
                 checked: 300.0,
@@ -5685,6 +5694,7 @@ mod enabled {
                 expanded: 0,
                 snapped: [0.0, 0.0],
                 crossings: Vec::new(),
+                narrows: Vec::new(),
             });
             let hold = |at: [f64; 3]| WayCheck {
                 checked: 0.0,
@@ -6154,6 +6164,7 @@ mod enabled {
                 expanded: 1,
                 snapped: [0.0; 2],
                 crossings: Vec::new(),
+                narrows: Vec::new(),
             };
             // Heading +X; the target 1000 units ahead, behind a wall the way
             // goes round: first 400 units to the left, then on.
@@ -6297,6 +6308,7 @@ mod enabled {
                         expanded: 1,
                         snapped: [0.0; 2],
                         crossings: Vec::new(),
+                        narrows: Vec::new(),
                     }),
                 )
             };
@@ -6411,6 +6423,7 @@ mod enabled {
                 expanded: 1,
                 snapped: [0.0; 2],
                 crossings: Vec::new(),
+                narrows: Vec::new(),
             });
             let line = |c: WayCheck| {
                 route_line_checked([0.0; 3], Some(0.0), &Aim::Target(to), Some(&w), Some(&c))
@@ -6544,6 +6557,7 @@ mod enabled {
                     expanded: 1,
                     snapped: [0.0; 2],
                     crossings,
+                    narrows: Vec::new(),
                 })
             };
             let creek = way(vec![[[0.0, 400.0, 0.0], [0.0, 520.0, 0.0]]]);
@@ -6704,6 +6718,7 @@ mod enabled {
                 expanded: 1,
                 snapped: [0.0; 2],
                 crossings: Vec::new(),
+                narrows: Vec::new(),
             });
             let hold = WayCheck {
                 checked: 100.0,
@@ -6754,6 +6769,7 @@ mod enabled {
                 expanded: 1,
                 snapped: [0.0; 2],
                 crossings: Vec::new(),
+                narrows: Vec::new(),
             };
             // Heading +X; the next corner 300 units ahead, where the way
             // doubles back to the left (a junction's far branch).

@@ -773,6 +773,17 @@ pub fn next_slide(
     })
 }
 
+/// How the walker looks for narrow ground along a way ([`Walker::narrows`];
+/// a viewer's policy): every this many units along it, this far to either
+/// side across it, from this high above the ground under the way (below a
+/// rail, above a kerb), a side this far below the ground counting as a
+/// drop, and a stretch at least this long.
+pub const NARROW_STEP: f64 = 32.0;
+pub const NARROW_SIDE: f64 = 128.0;
+pub const NARROW_SIDE_FROM: f64 = 16.0;
+pub const NARROW_DROP: f64 = 96.0;
+pub const NARROW_MIN: f64 = 64.0;
+
 /// Why the walker stopped when its commands' source closed.
 pub const SOURCE_CLOSED: &str = "the commands' source closed";
 
@@ -2926,6 +2937,83 @@ impl Walker {
     pub fn walks_to(&self, to: [f64; 3]) -> Option<bool> {
         let c = self.character.as_ref()?;
         Some(c.walks_to(self.live.space(), to))
+    }
+
+    /// The stretches of the way `points` (its first `most` units, as far
+    /// as the walking world is loaded) where the walkable ground is narrow
+    /// with a drop on both sides (a viewer's policy since the forty-sixth
+    /// round: the 44th L stood at a creek reading `next turn 256 units
+    /// ahead, bear left` with a small bridge to the right and could not
+    /// tell it was the way): every [`NARROW_STEP`] units along it the
+    /// ground under the way and, [`NARROW_SIDE`] units to either side across
+    /// it, the highest surface below [`NARROW_SIDE_FROM`] above that ground;
+    /// a place is narrow when both sides have none or lie more than
+    /// [`NARROW_DROP`] below it, and a run of narrow places at least
+    /// [`NARROW_MIN`] long is a stretch (where it begins and ends). Reads
+    /// only.
+    pub fn narrows(&self, points: &[[f64; 3]], most: f64) -> Vec<[[f64; 3]; 2]> {
+        let mut out = Vec::new();
+        let mut run: Option<([f64; 3], [f64; 3])> = None;
+        let mut along = 0.0;
+        let mut close = |run: &mut Option<([f64; 3], [f64; 3])>| {
+            if let Some((a, z)) = run.take() {
+                if ground2(a, z) >= NARROW_MIN {
+                    out.push([a, z]);
+                }
+            }
+        };
+        'legs: for w in points.windows(2) {
+            let (a, b) = (w[0], w[1]);
+            let len = ground2(a, b);
+            if len < 1e-6 {
+                continue;
+            }
+            let d = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
+            let n = [-d[1], d[0]];
+            let mut u = 0.0;
+            while u < len {
+                if along + u > most {
+                    break 'legs;
+                }
+                let p = [
+                    a[0] + d[0] * u,
+                    a[1] + d[1] * u,
+                    a[2] + (b[2] - a[2]) * u / len,
+                ];
+                if self.loaded_at(p) && self.narrow_at(p, n) {
+                    run = Some(match run {
+                        Some((first, _)) => (first, p),
+                        None => (p, p),
+                    });
+                } else {
+                    close(&mut run);
+                }
+                u += NARROW_STEP;
+            }
+            along += len;
+        }
+        close(&mut run);
+        out
+    }
+
+    /// Whether the ground under the way at `p` is narrow ([`Walker::narrows`]),
+    /// `n` the unit direction across the way.
+    fn narrow_at(&self, p: [f64; 3], n: [f64; 2]) -> bool {
+        let Some((h, _)) = self.ground_below([p[0], p[1], p[2] + NARROW_SIDE_FROM]) else {
+            return false;
+        };
+        if (p[2] - h).abs() > NARROW_SIDE_FROM {
+            return false;
+        }
+        [1.0, -1.0].iter().all(|s| {
+            let q = [
+                p[0] + s * NARROW_SIDE * n[0],
+                p[1] + s * NARROW_SIDE * n[1],
+                h + NARROW_SIDE_FROM,
+            ];
+            self.ground_below(q)
+                .is_none_or(|(z, _)| z < h - NARROW_DROP)
+        })
     }
 
     /// The highest surface of the walking world as the walker stands in it
@@ -5505,6 +5593,7 @@ mod tests {
             expanded: 1,
             snapped: [0.0; 2],
             crossings: Vec::new(),
+            narrows: Vec::new(),
         };
         let check = |checked: f64| WayCheck {
             checked,
@@ -5606,6 +5695,60 @@ mod tests {
     /// The hold the window's status line reads: it begins at a blocked
     /// tick, goes on while the feet stay put (blocked or not), ends with
     /// progress or with the keys let go.
+    /// A small bridge over a creek: the way over its deck is narrow, the
+    /// banks and a lane between two walls are not.
+    #[test]
+    fn narrow_ground_with_a_drop_on_both_sides_is_found_along_the_way() {
+        let b = Budget::new(1 << 24);
+        let mut world = World::new();
+        let quad = |x0: f64, x1: f64, y0: f64, y1: f64, z: f64| {
+            [
+                [[x0, y0, z], [x1, y0, z], [x1, y1, z]],
+                [[x0, y0, z], [x1, y1, z], [x0, y1, z]],
+            ]
+        };
+        for (n, q) in [
+            quad(-1000.0, 0.0, -1000.0, 1000.0, 200.0),
+            quad(400.0, 1400.0, -1000.0, 1000.0, 200.0),
+            quad(0.0, 400.0, -1000.0, 1000.0, 0.0),
+            quad(0.0, 400.0, -50.0, 50.0, 200.0),
+        ]
+        .iter()
+        .enumerate()
+        {
+            world.add_triangles(q, &format!("part{n}"), &b).unwrap();
+        }
+        // Two walls along a lane on the far bank.
+        for y in [-90.0_f64, 90.0] {
+            let corners: Vec<[f64; 3]> = (0..8)
+                .map(|i| {
+                    [
+                        if i & 1 == 0 { 800.0 } else { 1200.0 },
+                        y + if i & 2 == 0 { -10.0 } else { 10.0 },
+                        if i & 4 == 0 { 200.0 } else { 400.0 },
+                    ]
+                })
+                .collect();
+            world.add_hull(&corners, 0.0, "wall", &b).unwrap();
+        }
+        world.rebuild(256.0, &b).unwrap();
+        let w = Walker::new(
+            world,
+            vec![None; 6],
+            Script::parse("0 end\n").unwrap(),
+            Options::default(),
+        )
+        .unwrap();
+        let way = [[-500.0, 0.0, 200.0], [1300.0, 0.0, 200.0]];
+        let n = w.narrows(&way, 6000.0);
+        assert_eq!(n.len(), 1, "{n:?}");
+        let [a, z] = n[0];
+        assert!(a[0] >= -32.0 && a[0] <= 32.0, "{a:?}");
+        assert!(z[0] >= 368.0 && z[0] <= 432.0, "{z:?}");
+        // Only as far as asked.
+        assert!(w.narrows(&way, 300.0).is_empty());
+    }
+
     #[test]
     fn a_slide_along_a_wall_over_short_presses_is_a_hold() {
         // Three presses of 0.7 s into a wall at a slant, each sliding 11
