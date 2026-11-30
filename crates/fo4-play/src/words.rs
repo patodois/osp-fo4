@@ -21,7 +21,21 @@ pub fn route_line_door(
     check: Option<&crate::walker::WayCheck>,
     door: bool,
 ) -> String {
-    let line = route_line(feet, heading, aim, way);
+    route_line_door_pick(feet, heading, aim, way, check, door, false)
+}
+
+/// [`route_line_door`] naming with `raw` the way's next corner as it is
+/// ([`route_line_pick`]).
+fn route_line_door_pick(
+    feet: [f64; 3],
+    heading: Option<f64>,
+    aim: &crate::objective::Aim,
+    way: Option<&Result<crate::route::Way, String>>,
+    check: Option<&crate::walker::WayCheck>,
+    door: bool,
+    raw: bool,
+) -> String {
+    let line = route_line_pick(feet, heading, aim, way, raw);
     let Some(c) = check.filter(|_| matches!(way, Some(Ok(_)))) else {
         return line;
     };
@@ -381,6 +395,20 @@ pub fn route_line(
     aim: &crate::objective::Aim,
     way: Option<&Result<crate::route::Way, String>>,
 ) -> String {
+    route_line_pick(feet, heading, aim, way, false)
+}
+
+/// [`route_line`], naming with `raw` the way's next corner as it is
+/// (`crate::route::next_turn_folding` with nothing folded) instead of the
+/// next turn of its simplification (since the forty-eighth round, where
+/// the straight walk to that turn falls: [`Edges::on`]).
+fn route_line_pick(
+    feet: [f64; 3],
+    heading: Option<f64>,
+    aim: &crate::objective::Aim,
+    way: Option<&Result<crate::route::Way, String>>,
+    raw: bool,
+) -> String {
     use crate::objective::Aim;
     let (door, to) = match aim {
         Aim::Target(p) => ("", *p),
@@ -394,7 +422,7 @@ pub fn route_line(
             "objective: {door}{d:.0} units {} (no stored way: straight line)",
             cue_side(feet, heading, to)
         ),
-        Some(Ok(w)) => match crate::route::next_turn(&w.points, feet) {
+        Some(Ok(w)) => match pick_turn(&w.points, feet, raw) {
             Some(t) if t.last => format!(
                 "objective: {door}{d:.0} units {} (way {:.0})",
                 cue_side(feet, heading, t.at),
@@ -417,7 +445,7 @@ pub fn route_line(
                 let then =
                     match narrow_after_turn(w, feet, heading, &t).filter(|_| cross.is_empty()) {
                         Some(n) => n,
-                        None => turn_after(&crate::route::turns(&w.points), feet, t.at)
+                        None => turn_after(&pick_points(&w.points, raw), feet, t.at)
                             .map(|s| format!(", then {s}"))
                             .unwrap_or_default(),
                     };
@@ -470,6 +498,26 @@ pub fn crossing_words(
             ),
             None => String::new(),
         },
+    }
+}
+
+/// The way's next turn from the feet ([`crate::route::next_turn`]), or with
+/// `raw` its next corner as it is.
+fn pick_turn(points: &[[f64; 3]], feet: [f64; 3], raw: bool) -> Option<crate::route::Turn> {
+    if raw {
+        crate::route::next_turn_folding(points, feet, false, false)
+    } else {
+        crate::route::next_turn(points, feet)
+    }
+}
+
+/// The corners a turn is named among: the way's simplification
+/// ([`crate::route::turns`]), or with `raw` the way's own.
+fn pick_points(points: &[[f64; 3]], raw: bool) -> Vec<[f64; 3]> {
+    if raw {
+        points.to_vec()
+    } else {
+        crate::route::turns(points)
     }
 }
 
@@ -883,12 +931,17 @@ pub struct Edges {
     pub left: bool,
     pub right: bool,
     pub past: bool,
+    /// The straight walk to the turn itself falls within [`EDGE_LOOK_ON`]
+    /// (the turn folded over corners that go round a drop): the line names
+    /// the way's next corner as it is instead ([`route_line_opening`]).
+    pub on: bool,
 }
 
 /// How far (units) and how many degrees off the turn's bearing the walks
 /// of [`Edges`] look; how far the feet move or the facing turns (units,
 /// degrees) before [`EdgeCache`] looks again.
 pub const EDGE_LOOK: f64 = 300.0;
+pub const EDGE_LOOK_ON: f64 = 1200.0;
 pub const EDGE_AIM: f64 = 20.0;
 pub const EDGE_AGAIN: f64 = 32.0;
 pub const EDGE_AGAIN_TURN: f64 = 10.0;
@@ -919,17 +972,21 @@ pub fn edges(
         left: falls(feet, b + EDGE_AIM, look),
         right: falls(feet, b - EDGE_AIM, look),
         past: !last && falls(to, b, d.min(EDGE_LOOK)),
+        on: falls(feet, b, d.min(EDGE_LOOK_ON)),
     }
 }
 
-/// [`Edges`] kept between frames: looked for again when the turn changes,
-/// the feet move [`EDGE_AGAIN`] units or the facing turns
-/// [`EDGE_AGAIN_TURN`] degrees.
+/// [`Edges`] kept between frames, for the two turns last asked about (the
+/// next turn and the way's next corner): looked for again when the feet
+/// move [`EDGE_AGAIN`] units or the facing turns [`EDGE_AGAIN_TURN`]
+/// degrees.
 #[derive(Debug, Clone, Default)]
 pub struct EdgeCache {
-    at: Option<([f64; 3], Option<f64>, [f64; 3])>,
-    edges: Edges,
+    kept: Vec<(EdgeAsked, Edges)>,
 }
+
+/// What [`EdgeCache`] keeps an answer for: the feet, the facing, the turn.
+type EdgeAsked = ([f64; 3], Option<f64>, [f64; 3]);
 
 impl EdgeCache {
     /// The edges about the turn at `to` ([`edges`]), looked for again only
@@ -942,27 +999,30 @@ impl EdgeCache {
         last: bool,
         falls: impl Fn([f64; 3], f64, f64) -> bool,
     ) -> Edges {
-        let due = self.at.is_none_or(|(f, h, t)| {
-            t != to
-                || (f[0] - feet[0]).hypot(f[1] - feet[1]) > EDGE_AGAIN
-                || match (h, heading) {
+        let fresh = |(f, h, _): &EdgeAsked| {
+            (f[0] - feet[0]).hypot(f[1] - feet[1]) <= EDGE_AGAIN
+                && match (*h, heading) {
                     (Some(a), Some(b)) => {
-                        ((a - b + 180.0).rem_euclid(360.0) - 180.0).abs() > EDGE_AGAIN_TURN
+                        ((a - b + 180.0).rem_euclid(360.0) - 180.0).abs() <= EDGE_AGAIN_TURN
                     }
-                    (a, b) => a.is_some() != b.is_some(),
+                    (a, b) => a.is_some() == b.is_some(),
                 }
-        });
-        if due {
-            self.edges = edges(feet, heading, to, last, falls);
-            self.at = Some((feet, heading, to));
+        };
+        if let Some((_, e)) = self.kept.iter().find(|(k, _)| k.2 == to && fresh(k)) {
+            return *e;
         }
-        self.edges
+        let e = edges(feet, heading, to, last, falls);
+        self.kept.retain(|(k, _)| k.2 != to);
+        if self.kept.len() >= 2 {
+            self.kept.remove(0);
+        }
+        self.kept.push(((feet, heading, to), e));
+        e
     }
 
     /// Forgets the edges (no way shown).
     pub fn clear(&mut self) {
-        self.at = None;
-        self.edges = Edges::default();
+        self.kept.clear();
     }
 }
 
@@ -1174,8 +1234,10 @@ impl Opening {
 
 /// [`route_line_door`] at the opening ([`Opening`]): where its next turn
 /// lies behind the facing (`turn back`), the words from the facing turned
-/// about, after `face about, then `; else the line as it is. `drops`
-/// gives the drop words ([`with_edges`]) for the facing it is said from.
+/// about, after `face about, then `; else the line as it is. `drops(facing,
+/// turn, last)` gives the drop words ([`with_edges`]) about a turn from a
+/// facing; where the straight walk to the next turn falls ([`Edges::on`])
+/// the line names the way's next corner as it is, with its own drop words.
 #[allow(clippy::too_many_arguments)]
 pub fn route_line_opening(
     feet: [f64; 3],
@@ -1185,14 +1247,19 @@ pub fn route_line_opening(
     check: Option<&crate::walker::WayCheck>,
     door: bool,
     opening: bool,
-    mut drops: impl FnMut(Option<f64>) -> Option<Edges>,
+    mut drops: impl FnMut(Option<f64>, [f64; 3], bool) -> Option<Edges>,
 ) -> String {
+    let points = match way {
+        Some(Ok(w)) => Some(&w.points[..]),
+        _ => None,
+    };
+    let turn = |raw: bool| points.and_then(|p| pick_turn(p, feet, raw));
     let line = route_line_door(feet, heading, aim, way, check, door);
     let about = heading.map(|h| (h + 180.0).rem_euclid(360.0));
     if opening && line.contains("turn back, next turn ") {
         let l = route_line_door(feet, about, aim, way, check, door);
         if l.contains("next turn ") && !l.contains("turn back, ") {
-            let l = match drops(about) {
+            let l = match turn(false).and_then(|t| drops(about, t.at, t.last)) {
                 Some(e) => with_edges(&l, e),
                 None => l,
             };
@@ -1202,7 +1269,20 @@ pub fn route_line_opening(
             return out;
         }
     }
-    match drops(heading) {
+    let Some(t) = turn(false) else {
+        return line;
+    };
+    match drops(heading, t.at, t.last) {
+        Some(e) if e.on => match turn(true).filter(|r| r.at != t.at) {
+            Some(r) => {
+                let l = route_line_door_pick(feet, heading, aim, way, check, door, true);
+                match drops(heading, r.at, r.last) {
+                    Some(e) => with_edges(&l, e),
+                    None => l,
+                }
+            }
+            None => with_edges(&line, e),
+        },
         Some(e) => with_edges(&line, e),
         None => line,
     }
@@ -1702,7 +1782,8 @@ mod tests {
                 ahead: true,
                 left: true,
                 right: false,
-                past: false
+                past: false,
+                on: false
             }
         );
         let line = route_line(
@@ -1812,7 +1893,7 @@ mod tests {
             None,
             false,
             false,
-            |_| None,
+            |_, _, _| None,
         );
         assert!(
             plain.contains("turn back, next turn 1016 units behind you"),
@@ -1826,7 +1907,7 @@ mod tests {
             None,
             false,
             true,
-            |_| None,
+            |_, _, _| None,
         );
         assert!(
             said.contains(" - face about, then next turn 1016 units ahead, then turn right"),
@@ -1869,5 +1950,58 @@ mod tests {
             line.contains("next turn 500 units ahead, then turn right"),
             "{line}"
         );
+    }
+
+    /// The sloppy person from the lift read `next turn 729 units ahead`,
+    /// walked straight at it and fell off a ledge 645 units on: the turn
+    /// was folded over the corners that go round the ledge. Where the
+    /// straight walk to the next turn falls, the line names the way's next
+    /// corner as it is (forty-eighth round).
+    #[test]
+    fn a_turn_whose_straight_walk_falls_is_named_by_the_way_s_own_corner() {
+        use crate::objective::Aim;
+        // Corners 40 units off the straight line (folded), round a ledge.
+        let w = way_of(vec![
+            [0.0; 3],
+            [300.0, 40.0, 0.0],
+            [600.0, 40.0, 0.0],
+            [900.0, 0.0, 0.0],
+            [900.0, 900.0, 0.0],
+        ]);
+        let aim = Aim::Target([900.0, 900.0, 0.0]);
+        let w = Ok(w);
+        let plain = route_line_opening(
+            [0.0; 3],
+            Some(0.0),
+            &aim,
+            Some(&w),
+            None,
+            false,
+            false,
+            |_, _, _| None,
+        );
+        assert!(plain.contains("next turn 900 units ahead"), "{plain}");
+        // The straight walk along y 0 falls past x 400; along the corners not.
+        let falls = |f: [f64; 3], h: f64, u: f64| {
+            let (sn, cs) = h.to_radians().sin_cos();
+            (0..=20).any(|k| {
+                let d = u * f64::from(k) / 20.0;
+                let (x, y) = (f[0] + cs * d, f[1] + sn * d);
+                x > 400.0 && x < 500.0 && y.abs() < 20.0
+            })
+        };
+        let mut c = EdgeCache::default();
+        let said = route_line_opening(
+            [0.0; 3],
+            Some(0.0),
+            &aim,
+            Some(&w),
+            None,
+            false,
+            false,
+            |h, at, last| Some(c.get([0.0; 3], h, at, last, falls)),
+        );
+        assert!(said.contains("next turn 303 units ahead"), "{said}");
+        assert!(!said.contains("900 units"), "{said}");
     }
 }

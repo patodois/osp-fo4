@@ -975,7 +975,7 @@ impl Follow {
         let opening = !self.no_opening && t >= self.after && self.opening.stands(feet, heading);
         let line = match way {
             Some(w) => {
-                let nt = route::next_turn(&w.points, feet).filter(|_| !self.no_edges);
+                let no_edges = self.no_edges;
                 let walker = &self.walker;
                 let cache = &mut self.edge_cache;
                 fo4_play::words::route_line_opening(
@@ -986,9 +986,9 @@ impl Follow {
                     check.as_ref(),
                     false,
                     opening,
-                    |h| {
-                        nt.map(|nt| {
-                            cache.get(feet, h, nt.at, nt.last, |f, hh, u| {
+                    |h, at, last| {
+                        (!no_edges).then(|| {
+                            cache.get(feet, h, at, last, |f, hh, u| {
                                 walker.keys_fall(f, hh, u) == Some(true)
                             })
                         })

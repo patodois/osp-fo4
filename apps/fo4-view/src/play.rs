@@ -4533,11 +4533,7 @@ mod enabled {
                             // The drop words about the next turn and a
                             // later start's opening (since the
                             // forty-eighth round).
-                            let nt = match answer.map(|w| &w.1) {
-                                Some(Ok(w)) => fo4_play::route::next_turn(&w.points, feet),
-                                _ => None,
-                            };
-                            if nt.is_none() {
+                            if !matches!(answer.map(|w| &w.1), Some(Ok(_))) {
                                 edges.clear();
                             }
                             let opening = from_at.is_some_and(|at| seen_t >= at)
@@ -4552,12 +4548,10 @@ mod enabled {
                                     said,
                                     door,
                                     opening,
-                                    |h| {
-                                        nt.map(|t| {
-                                            edges.get(feet, h, t.at, t.last, |f, hh, u| {
-                                                walker.keys_fall(f, hh, u) == Some(true)
-                                            })
-                                        })
+                                    |h, at, last| {
+                                        Some(edges.get(feet, h, at, last, |f, hh, u| {
+                                            walker.keys_fall(f, hh, u) == Some(true)
+                                        }))
                                     },
                                 )
                             })
