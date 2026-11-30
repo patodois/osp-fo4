@@ -193,6 +193,48 @@ pub struct WalkProbe {
 }
 /// Most ticks one [`Character::step`] runs; a longer frame drops the rest.
 pub const MAX_TICKS_PER_STEP: u32 = 30;
+
+/// The fixed step's clock (AGENTS.md, One step for everything that moves;
+/// `spec/play.md`): the seconds a caller's frames give are spent in whole
+/// steps of `tick` seconds, and what is left waits for the next frame. A
+/// frame decides only how many steps run now, never how long a step is: at
+/// most [`MAX_TICKS_PER_STEP`] a frame, a longer frame dropping the rest
+/// (what moves then runs behind the wall clock, by whole steps).
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct StepClock {
+    accumulator: f64,
+    /// Steps given since the clock was made.
+    pub steps: u64,
+}
+
+impl StepClock {
+    /// A frame of `dt` seconds: the whole steps of `tick` seconds to run
+    /// now (none for a `tick` that is not positive).
+    pub fn take(&mut self, dt: f64, tick: f64) -> u32 {
+        if !(tick.is_finite() && tick > 0.0) {
+            return 0;
+        }
+        if dt.is_finite() && dt > 0.0 {
+            self.accumulator += dt;
+        }
+        let mut n = 0;
+        while self.accumulator + 1e-9 >= tick {
+            if n == MAX_TICKS_PER_STEP {
+                self.accumulator = 0.0;
+                break;
+            }
+            self.accumulator -= tick;
+            n += 1;
+        }
+        self.steps += u64::from(n);
+        n
+    }
+
+    /// The seconds not yet spent are dropped.
+    pub fn reset(&mut self) {
+        self.accumulator = 0.0;
+    }
+}
 /// Most substeps of one move.
 const MAX_SUBSTEPS: f64 = 4096.0;
 /// Halvings of a ground-probe substep when looking for the first touch:
@@ -209,7 +251,7 @@ pub struct Character {
     pub grounded: bool,
     pub ground: Option<Ground>,
     pub ticks: u64,
-    accumulator: f64,
+    clock: StepClock,
     scratch: Vec<u32>,
     contacts: Vec<Contact>,
 }
@@ -236,7 +278,7 @@ impl Character {
             grounded: false,
             ground: None,
             ticks: 0,
-            accumulator: 0.0,
+            clock: StepClock::default(),
             scratch: Vec::new(),
             contacts: Vec::new(),
         })
@@ -572,20 +614,9 @@ impl Character {
     /// Advances by `dt` seconds of wall time in whole fixed ticks (at most
     /// [`MAX_TICKS_PER_STEP`]); the remainder waits for the next call.
     pub fn step<W: Space + ?Sized>(&mut self, world: &W, input: Input, dt: f64) -> State {
-        if dt.is_finite() && dt > 0.0 {
-            self.accumulator += dt;
-        }
-        let tick = self.settings.tick;
         let mut last = self.state();
-        let mut n = 0;
-        while self.accumulator + 1e-9 >= tick {
-            if n == MAX_TICKS_PER_STEP {
-                self.accumulator = 0.0;
-                break;
-            }
+        for _ in 0..self.clock.take(dt, self.settings.tick) {
             last = self.tick(world, input);
-            self.accumulator -= tick;
-            n += 1;
         }
         last
     }
@@ -650,7 +681,7 @@ impl Character {
             WALK_PROBE_TICK
         };
         c.settings.tick = tick;
-        c.accumulator = 0.0;
+        c.clock.reset();
         c.velocity = [0.0; 3];
         let from = c.feet;
         let d = [to[0] - from[0], to[1] - from[1]];

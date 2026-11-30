@@ -183,12 +183,20 @@ pub fn spawn(args: Vec<String>) -> std::io::Result<(Sender<ToRun>, Receiver<Stat
 }
 
 /// The window's side of the loop, without the window: the play clock (the
-/// sum of the frames' seconds, `play_run_clock_input_seconds_v1`) and the
-/// walker's feet each frame made into slices as [`crate::walker::Walker`]
-/// makes them (`play_player_point_walker_feet_v1`).
+/// frames' seconds spent in whole steps of the walker's tick,
+/// `play_run_clock_input_seconds_v1`; since the fiftieth round, before it
+/// the sum of the frames' seconds: AGENTS.md, One step for everything that
+/// moves) and the walker's feet each frame made into slices as
+/// [`crate::walker::Walker`] makes them (`play_player_point_walker_feet_v1`).
+/// The window's walker spends the same frames in the same whole steps
+/// (`fo4_walk::StepClock`), so a point's second is the step its feet
+/// belong to.
 #[derive(Debug, Clone)]
 pub struct Frames {
     pub t: f64,
+    start: f64,
+    tick: f64,
+    clock: fo4_walk::StepClock,
     space: FormKey,
     last: crate::Point,
 }
@@ -199,6 +207,9 @@ impl Frames {
     pub fn new(first: crate::Point) -> Frames {
         Frames {
             t: first.t,
+            start: first.t,
+            tick: fo4_walk::Settings::DEFAULT.tick,
+            clock: fo4_walk::StepClock::default(),
             space: first.space.clone(),
             last: first,
         }
@@ -211,12 +222,12 @@ impl Frames {
 
     /// One frame of `dt` seconds after which the walker's feet are at
     /// `feet`; `activated`: the reference the activation key met this
-    /// frame (at the frame's end).
+    /// frame (at the frame's last whole step). The clock moves by the
+    /// whole steps the frame gives.
     pub fn frame(&mut self, dt: f64, feet: [f64; 3], activated: Option<FormKey>) -> Slice {
         let t0 = self.t;
-        if dt.is_finite() && dt > 0.0 {
-            self.t += dt;
-        }
+        self.clock.take(dt, self.tick);
+        self.t = self.start + self.clock.steps as f64 * self.tick;
         let mut points = Vec::new();
         let moved = fo4_walk::geometry::length(fo4_walk::geometry::sub(feet, self.last.pos));
         if moved > crate::walker::STILL && self.t > t0 {
@@ -289,24 +300,61 @@ mod tests {
             pos: [0.0; 3],
             facing: None,
         };
+        let tick = fo4_walk::Settings::DEFAULT.tick;
+        let at = |n: u64| n as f64 * tick;
         let mut f = Frames::new(first);
-        // Two still frames, then a move, a still frame and an activation.
+        // Two still frames, then a move, a still frame and an activation;
+        // the clock moves by the frames' whole steps.
         let s = f.frame(0.5, [0.0; 3], None);
-        assert!(s.points.is_empty() && s.until == 0.5);
+        assert!(s.points.is_empty() && s.until == at(30));
         let s = f.frame(0.5, [0.0; 3], None);
-        assert!(s.points.is_empty() && s.until == 1.0);
+        assert!(s.points.is_empty() && s.until == at(60));
         let s = f.frame(0.25, [10.0, 0.0, 0.0], None);
-        // The stand's end at 1 s, then the move's end.
+        // The stand's end, then the move's end.
         assert_eq!(s.points.len(), 2);
-        assert_eq!((s.points[0].t, s.points[0].pos[0]), (1.0, 0.0));
-        assert_eq!((s.points[1].t, s.points[1].pos[0]), (1.25, 10.0));
+        assert_eq!((s.points[0].t, s.points[0].pos[0]), (at(60), 0.0));
+        assert_eq!((s.points[1].t, s.points[1].pos[0]), (at(75), 10.0));
         let s = f.frame(0.25, [10.0, 0.0, 0.0], Some(key(9)));
         assert!(s.points.is_empty());
         assert_eq!(s.actions.len(), 1);
-        assert_eq!((s.actions[0].at, &s.actions[0].reference), (1.5, &key(9)));
+        assert_eq!(
+            (s.actions[0].at, &s.actions[0].reference),
+            (at(90), &key(9))
+        );
         // A frame of no time adds no second.
         let s = f.frame(0.0, [20.0, 0.0, 0.0], None);
-        assert!(s.points.is_empty() && s.until == 1.5);
+        assert!(s.points.is_empty() && s.until == at(90));
+    }
+
+    /// One step for everything that moves (AGENTS.md): the play clock the
+    /// window gives the run stands on the walker's steps whatever the
+    /// frames; 30 and 144 frames a second reach the same seconds.
+    #[test]
+    fn the_frames_clock_stands_on_whole_steps() {
+        let first = crate::Point {
+            t: 0.0,
+            space: key(1),
+            pos: [0.0; 3],
+            facing: None,
+        };
+        let tick = fo4_walk::Settings::DEFAULT.tick;
+        let seconds = |fps: f64| {
+            let mut f = Frames::new(first.clone());
+            let mut seen = Vec::new();
+            for n in 0..(2.0 * fps) as u32 {
+                let s = f.frame(1.0 / fps, [f64::from(n), 0.0, 0.0], None);
+                seen.extend(s.points.iter().map(|p| p.t));
+            }
+            (f.t, seen)
+        };
+        let (end30, at30) = seconds(30.0);
+        let (end144, at144) = seconds(144.0);
+        assert_eq!(end30, end144);
+        assert_eq!(end30, 120.0 * tick);
+        for t in at30.iter().chain(&at144) {
+            let n = t / tick;
+            assert!((n - n.round()).abs() < 1e-6, "{t}");
+        }
     }
 
     #[test]

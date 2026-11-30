@@ -45,8 +45,9 @@ impl WalkView {
     }
 
     /// One frame: the mouse turns the view as in fly mode; W/A/S/D walk
-    /// along the view's heading on the ground, Shift runs. Then
-    /// [`WalkView::recover`].
+    /// along the view's heading on the ground, Shift runs, in the
+    /// controller's whole steps. Then [`WalkView::recover`] over the
+    /// steps' seconds.
     pub fn step<W: Space + ?Sized>(
         &mut self,
         world: &W,
@@ -61,6 +62,7 @@ impl WalkView {
             fast: false,
         };
         let turned = self.look.step(turn, settings, dt);
+        let before = self.character.ticks;
         self.character.step(
             world,
             Input {
@@ -71,7 +73,10 @@ impl WalkView {
             },
             dt,
         );
-        self.recover(world, dt);
+        // The recovery counts the steps' seconds, not the frame's (AGENTS.md,
+        // One step for everything that moves).
+        let stepped = (self.character.ticks - before) as f64 * self.character.settings.tick;
+        self.recover(world, stepped);
         self.look = FlyState {
             eye: self.character.eye(),
             ..turned

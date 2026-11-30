@@ -20,7 +20,7 @@ pub mod set;
 pub mod terrain;
 pub mod world;
 
-pub use controller::{Character, Ground, Input, Settings, State};
+pub use controller::{Character, Ground, Input, Settings, State, StepClock};
 pub use motion::Motion;
 pub use set::{Space, WorldSet};
 pub use world::{Contact, Prim, RayHit, Source, World};

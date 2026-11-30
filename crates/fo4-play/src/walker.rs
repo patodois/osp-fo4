@@ -5268,6 +5268,166 @@ mod tests {
         }
     }
 
+    /// The window's frame loop without the window (spec/play.md, One step
+    /// for everything that moves): frames presented `frames` seconds
+    /// apart (the pattern cycled) move the play clock as the window's gate
+    /// moves it, and a recorded input's commands are handed to the walker
+    /// as the clock passes their seconds, as the gate hands a record's
+    /// commands (`--play-keys-after`) and a person's.
+    struct FrameLoop {
+        frames: Vec<f64>,
+        next: usize,
+        clock: f64,
+        record: std::collections::VecDeque<Event>,
+        presented: Rc<RefCell<u64>>,
+    }
+
+    impl Arrivals for FrameLoop {
+        fn wait(&mut self, until: f64, _: f64, _: Option<[f64; 3]>) -> Option<(Vec<Event>, f64)> {
+            while self.clock < until {
+                self.clock += self.frames[self.next % self.frames.len()];
+                self.next += 1;
+                *self.presented.borrow_mut() += 1;
+            }
+            let mut out = Vec::new();
+            while self.record.front().is_some_and(|e| e.t <= self.clock) {
+                out.extend(self.record.pop_front());
+            }
+            Some((out, self.clock))
+        }
+    }
+
+    /// What a run is given and what its triggers read, as text: each
+    /// slice (points with their seconds and places, the second it reaches,
+    /// the activations), the walker's hold and stall after it, the track
+    /// as `play-track.txt` writes it, the walker's counts and the seconds
+    /// two trigger boxes hold the player (`fo4_vm::track::intervals`, the
+    /// run's own crossing reading).
+    fn run_text(w: &mut Walker, start: &Point) -> String {
+        use std::fmt::Write as _;
+        let mut out = String::new();
+        let mut now = start.t;
+        for _ in 0..10_000 {
+            match w.step(now, Some(start)).unwrap() {
+                Next::Slice(s) => {
+                    now = s.until;
+                    let _ = writeln!(out, "{s:?} held {:?} stall {:?}", w.held(), w.stall);
+                }
+                Next::Finish => break,
+                Next::Stop => panic!("stopped"),
+            }
+        }
+        let log = w.log.borrow();
+        out.push_str(&crate::report::track_text(&log.track));
+        let _ = writeln!(
+            out,
+            "ticks {} points {} blocked {} looks {:?}",
+            log.ticks, log.points, log.blocked, log.looks
+        );
+        let track = fo4_vm::track::Track {
+            points: log.track.clone(),
+        };
+        for (n, (centre, half)) in [([200.0, 0.0, 0.0], 60.0), ([-150.0, 150.0, 0.0], 90.0)]
+            .into_iter()
+            .enumerate()
+        {
+            let v = fo4_vm::track::Volume {
+                key: key(20 + n as u32),
+                space: key(1),
+                frame: fo4_scene::transform::Transform {
+                    translation: centre,
+                    ..fo4_scene::transform::Transform::IDENTITY
+                },
+                shape: fo4_vm::track::Shape::Box([half, half, 200.0]),
+            };
+            let _ = writeln!(
+                out,
+                "trigger {n}: {:?}",
+                fo4_vm::track::intervals(&track, &v, None)
+            );
+        }
+        out
+    }
+
+    /// The same recorded input through the frame loop at 30, 60 and 144
+    /// frames a second and at uneven frames (some as long as the window
+    /// lets one frame be) gives the run the same slices, positions,
+    /// seconds, holds, activations and trigger crossings, byte for byte,
+    /// as the input read whole from its file: the walker advances on its
+    /// own step, and the frames decide only how far it may go and when.
+    #[test]
+    fn one_record_gives_one_run_at_every_frame_rate() {
+        let text = "0 face 0\n0.2 pitch -3\n0.35 forward on\n4.6 forward off\n4.8 activate\n\
+                    5.03 face 90\n5.2 run on\n5.21 forward on\n5.9 left on\n6.4 left off\n\
+                    6.41 run off\n6.9 forward off\n7.2 toward -200 150\n13.3 face 200\n\
+                    13.5 back on\n14.25 back off\n14.3 right on\n14.9 right off\n15.5 end\n";
+        let start = Point {
+            t: 0.0,
+            space: key(1),
+            pos: [0.0, 0.0, 5.0],
+            facing: None,
+        };
+        let opts = Options {
+            reach: Some(250.0),
+            slice: 0.25,
+            stand: Some(0.1),
+            held_cue: true,
+            ..Options::default()
+        };
+        let refs = vec![None, Some(key(7))];
+        let script = Script::parse(text).unwrap();
+        let mut whole = Walker::new(floor(), refs.clone(), script.clone(), opts).unwrap();
+        let expected = run_text(&mut whole, &start);
+        // It walked into the post and was held, ran, stood and met the
+        // post with the activation; both boxes were entered.
+        assert!(expected.contains("held Some"), "{expected}");
+        assert!(expected.contains("action: Activate"), "{expected}");
+        assert!(!expected.contains("trigger 0: []"), "{expected}");
+        assert!(!expected.contains("trigger 1: []"), "{expected}");
+        let mut seed: u64 = 0x9E37_79B9_7F4A_7C15;
+        let uneven: Vec<f64> = (0..97)
+            .map(|n| {
+                seed = seed
+                    .wrapping_mul(6_364_136_223_846_793_005)
+                    .wrapping_add(1_442_695_040_888_963_407);
+                let r = (seed >> 33) as f64 / f64::from(1u32 << 31);
+                if n % 23 == 22 {
+                    0.25
+                } else {
+                    0.003 + 0.05 * r
+                }
+            })
+            .collect();
+        let mut presented = Vec::new();
+        for frames in [
+            vec![1.0 / 30.0],
+            vec![1.0 / 60.0],
+            vec![1.0 / 144.0],
+            uneven,
+        ] {
+            let count = Rc::new(RefCell::new(0));
+            let source = FrameLoop {
+                frames,
+                next: 0,
+                clock: 0.0,
+                record: script.events.iter().copied().collect(),
+                presented: count.clone(),
+            };
+            let mut w = Walker::new(floor(), refs.clone(), Script::default(), opts)
+                .unwrap()
+                .with_arrivals(Box::new(source))
+                .unwrap();
+            let got = run_text(&mut w, &start);
+            assert_eq!(got, expected);
+            presented.push(*count.borrow());
+        }
+        // The frame loops presented different numbers of frames.
+        assert!(
+            presented[0] * 4 < presented[2] && presented[0] < presented[1],
+            "{presented:?}"
+        );
+    }
+
     #[test]
     fn arriving_commands_need_the_standing_slice_and_no_script() {
         struct Never;

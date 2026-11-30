@@ -5127,7 +5127,7 @@ pub struct Script {
     /// Set for one frame: return to the start pose as R does.
     restart: bool,
     /// Seconds not yet walked in whole ticks.
-    accumulator: f64,
+    clock: fo4_walk::StepClock,
     /// The start and return frames' files (`--script-shots`).
     shots: Option<[std::fs::File; 2]>,
     /// The camera pose of the start frame, also used for the return frame.
@@ -5141,7 +5141,7 @@ impl Script {
             steer: Steer::new(path),
             phase: Phase::Loading,
             restart: false,
-            accumulator: 0.0,
+            clock: fo4_walk::StepClock::default(),
             shots,
             pose: None,
             captured: Arc::new(Mutex::new(None)),
@@ -5153,24 +5153,23 @@ impl Script {
     /// with the input the steering gives; the view looks along the walk.
     fn walk(&mut self, view: &mut WalkView, space: &fo4_walk::WorldSet<[i32; 2]>, dt: f64) {
         let tick = view.character.settings.tick;
-        if dt.is_finite() && dt > 0.0 {
-            self.accumulator += dt;
-        }
-        while self.accumulator >= tick {
-            self.accumulator -= tick;
+        let n = self.clock.take(dt, tick);
+        let mut stepped = 0.0;
+        for _ in 0..n {
             let c = &mut view.character;
             match self.steer.input(c.feet, c.params.run_speed, tick) {
                 Some(input) => {
                     c.tick(space, input);
                     view.look.yaw = input.heading;
+                    stepped += tick;
                 }
                 None => {
-                    self.accumulator = 0.0;
+                    self.clock.reset();
                     break;
                 }
             }
         }
-        view.recover(space, dt);
+        view.recover(space, stepped);
         view.look.eye = view.character.eye();
     }
 }

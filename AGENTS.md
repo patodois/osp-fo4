@@ -89,6 +89,17 @@ owner's decision.
 - Game installations are read-only: tools write only inside their output
   directory.
 
+## One step for everything that moves
+
+Every simulation that changes an outcome (walking, moving platforms, doors,
+timers, and later object physics and scripts) advances only on the fixed step
+(the walker's tick, 1/60 s; `fo4_walk::StepClock`, `fo4_play::walker`). Frame
+time may decide only how many steps run and what is drawn between them; the
+same recorded input gives the same stages, positions and times at any frame
+rate (`fo4_play::walker` test `one_record_gives_one_run_at_every_frame_rate`).
+Loading is never tied to frames. This is our own engineering rule, not a
+measurement of the game (`spec/play.md`, One step for everything that moves).
+
 ## Checks before a change is done
 
 ```sh

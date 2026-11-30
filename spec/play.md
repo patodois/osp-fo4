@@ -58,6 +58,34 @@ of the play mode, no game claim) the marks of those scenes are computed again on
 (`fo4_vm::scene::recheck_distance_marks`) and nothing is offered, so no wait is logged that `quest_run` does
 not log (checked below).
 
+### One step for everything that moves
+
+Our own engineering rule (AGENTS.md; no claim about the game): every simulation that changes an outcome
+(walking, moving platforms, doors, timers, and later object physics and scripts) advances only on the fixed
+step, the walker's tick of 1/60 s. Frame time decides only how many steps run (the window's gate lets the
+walker go as far as the frames drawn) and what is drawn between them; loading is never tied to frames. A
+command cuts a step at its own recorded second, so the same recorded input gives the same steps whatever
+the frames. The test `fo4_play::walker::tests::one_record_gives_one_run_at_every_frame_rate` (synthetic
+floor and post, no game files) hands one recorded input to the walker through a frame loop at 30, 60 and
+144 frames a second and at uneven frames up to the window's longest, and requires the slices, positions,
+seconds, holds, activations and two trigger boxes' crossings (`fo4_vm::track::intervals`, the run's own
+reading) to be the same byte for byte as the input read whole. The steps' clock is
+`fo4_walk::StepClock` (whole steps, the rest kept for the next frame, at most 30 a frame).
+
+What reads frame time in the viewer (fiftieth round):
+
+- moved to the step: the window's free walk (`WalkView::step`) walked in the controller's steps and its
+  fall recovery counted in the steps' seconds; the play mode without a walker of its own (`--play-run`
+  without `--play-input` or `--play-keys`, `fo4_play::link::Frames`): the run's clock in whole steps,
+  before the sum of the frames' seconds; the scripted path walk (`--script-path`) on the same clock;
+- frames only decide how far: the gate (`Gate::advance`, `Gate::submit`) moves the walker's horizon by
+  the frames drawn; a busy run is owed at most 0.25 s;
+- input, recorded as commands with their seconds and replayed from them: the person's keys and looks
+  stamped at the frame's play clock, the arrow keys' and the pad's look rates by the frame's seconds, the
+  pad's held View or B to end;
+- drawn only: the free camera, the actors eased clear of the eye (`ease_cast_clear`, by the run's
+  seconds), exposure, the status line's timings (the run's seconds).
+
 ### What `fo4-vm` gives the play mode
 
 The request the earlier steps wrote here is done: the play mode no longer compiles `quest_run`'s source

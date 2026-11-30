@@ -1648,3 +1648,45 @@ fn a_walk_probe_with_a_fall_limit_refuses_a_leg_off_a_deck() {
         .walk_toward_falls(&w, [-400.0, 0.0, 300.0], 1e9, 150.0);
     assert!(on.reached, "{on:?}");
 }
+
+/// One step for everything that moves (AGENTS.md): frames of any length
+/// give whole steps of the same length, the rest kept for the next frame;
+/// over the same seconds 30, 60 and 144 frames a second give the same
+/// steps, and a frame longer than the cap runs the cap's steps.
+#[test]
+fn frames_of_any_length_give_whole_steps() {
+    let tick = 1.0 / 60.0;
+    for fps in [30.0, 60.0, 144.0] {
+        let mut c = StepClock::default();
+        let mut n = 0;
+        for _ in 0..(2.0 * fps) as u32 {
+            n += c.take(1.0 / fps, tick);
+        }
+        assert_eq!((n, c.steps), (120, 120), "{fps}");
+    }
+    let mut c = StepClock::default();
+    assert_eq!(c.take(1.0, tick), controller::MAX_TICKS_PER_STEP);
+    assert_eq!(c.take(0.0, tick), 0);
+    assert_eq!(c.take(f64::NAN, tick), 0);
+    assert_eq!(c.take(1.0, 0.0), 0);
+    // A walker stepped by frames of 30 and 144 a second stands at the same
+    // feet after the same steps.
+    let b = budget();
+    let mut w = World::new();
+    floor(&mut w, &b);
+    w.rebuild(256.0, &b).unwrap();
+    let input = Input {
+        forward: 1.0,
+        right: 0.25,
+        heading: 30.0,
+        run: false,
+    };
+    let walk = |fps: f64| {
+        let mut ch = Character::new(P, Settings::DEFAULT, [0.0, 0.0, 0.0]).unwrap();
+        for _ in 0..(3.0 * fps) as u32 {
+            ch.step(&w, input, 1.0 / fps);
+        }
+        (ch.ticks, ch.feet)
+    };
+    assert_eq!(walk(30.0), walk(144.0));
+}
