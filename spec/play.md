@@ -2980,6 +2980,52 @@ and one back clear of the trunk, and arms and legs are drawn darker than the tru
 `fo4_render::timeline::FigurePart`, `FIGURE_LIMB_SHADE`), so a side view reads as a person, not a slab.
 Presentation: our own boxes, nothing measured.
 
+### The roads, fewer turns, one instruction at a hold, the way round a wall and the door with no objective (the forty-first-session step)
+
+**The roads.** The 41st F followed the next-turn line from the lower-town fork for about twelve minutes of run time
+and ended on a wooded slope, the line naming corners through brush that filled the view and bearing left and right by
+turns; round 42's headless walks took the same diagonal. The stored triangles under the lower town's streets carry
+byte 16 0x02 and those of the slope 0x00, and a map of byte 16 there (`nav_point_probe ... map`) shows 0x02 in narrow
+continuous bands that join the streets, the road up the hill and the residential streets. Under
+`play_objective_route_road_flag_v1` (`--play-objective-route-roads`, in the preset) the search counts entering a
+triangle without that bit twice a road triangle (`route::ROAD_BIT`, `route::OFF_ROAD_WEIGHT`,
+`route::way_weighed_roads`), so a way along the roads up to twice as long as one across open ground is taken. The
+weights stay at least 1, so the search stays exact. Interiors, all 0x00 here, keep their ways (a uniform weight).
+
+**Fewer turns.** The line names the turns of the way simplified within `route::FOLD_OFF` (`route::turns`: a stretch
+whose corners all lie within 64 units of the straight line between two kept corners is that line), not every corner;
+the kept corners are the way's own, so they do not move as the walker walks along one way. A turn within
+`route::TURN_REACHED` (128 units) of the feet counts as reached and the line names the next. The way left (`way N`) is
+still counted along the way itself. Viewer policy.
+
+**One instruction at a hold.** A hold said (`held N units ahead`, its side, or a door to open) that comes no later along
+the way than the next turn takes the turn's place in the line (`route::hold_comes_first`, `play::route_line_door`):
+`objective: D units - held N units ahead, pass it on the left (way W)`; a turn before the hold is said alone and the
+hold once the turn is passed, counting down. The 41st F read the hold's side and a turn to the other side together,
+followed the turn and never saw the hold count down. Viewer policy.
+
+**The place held at the feet.** Of the triangles about the walker's place on the meshes (`route::START_KEPT`), those
+whose centre lies toward a place refused within that distance of the feet are left out with it; the walker's own
+triangle is always kept. Round 41's pocket past the lift yard: every way asked there left through those triangles and
+the held place. Viewer policy.
+
+**The way round a wall.** The held cue (`blocked - ahead (a fixed piece)`) is followed, when the objective aid has a
+way, by the way's next instruction: `- go round: next turn N units to the left` (`hud::blocked_with_way`). The 41st B
+stood at the house's wall told why it stood, not where to go. Viewer policy.
+
+**No objective displayed.** The run displays no objective in the opening's house before its 789th second; at 517.3 s
+the 41st B stood before the shut front door the house's quest waited on with no line at all (round 42's door words come
+with a way, and no way was asked). Under `play_objective_waits_latest_stage_v1` (`--play-objective-waits-latest`, in
+the preset), with no objective displayed the line names what the next stages of the quest whose stage the run set last
+wait for, as at a target: `no objective shown - next: use NAME 209 units ahead` (`waits::latest_stage_quest`,
+`play::latest_line`); a distance registration the run waits for is said before it, and nothing when the records name
+no act.
+
+**The seek.** A profile of the 41st F's headless replay (`sample`, round 43) found nine tenths of the run's own thread
+in the callers' gates (`--action-after`): each slice asked for the quests of the same editor IDs, and each ask read
+every quest record. The quest an editor ID names is now found once a run and kept in the run's quest table
+(`Quests::editor_ids`); the run's outputs are unchanged.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;

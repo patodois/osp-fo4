@@ -478,6 +478,26 @@ own refusals (collision build, persistent join: a reference's data limit is that
 vault table is not seen; the containers' fields (drawing and collision together); a memo of parsed collision models
 for the dream's hold; the player's pod drawn open.
 
+Forty-third-round fixes (the forty-first sessions; `spec/play.md`, the forty-first-session step): the 41st F followed
+the line from the fork for about twelve minutes and ended on a wooded slope, the way cutting across it where a road
+climbs the same hill. Byte 16's bit 1 of the stored triangles marks narrow continuous bands along the streets and roads
+there (`nav_point_probe`), and under `play_objective_route_road_flag_v1` (`--play-objective-route-roads`, in the
+preset) the search weighs other triangles twice; the line names the turns of the way simplified within 64 units
+(`route::turns`), a turn within 128 units counted reached (`route::TURN_REACHED`). A hold said comes alone in the
+next turn's place when it comes first (`route::hold_comes_first`). Of the triangles about the walker, those toward a
+place held at its feet are left out with it (round 41's pocket past the lift yard). The held cue gives the way round
+(`hud::blocked_with_way`), and with no objective displayed the line names the latest quest's next act
+(`play_objective_waits_latest_stage_v1`, `--play-objective-waits-latest`: the 41st B's shut front door). The run's
+gated callers no longer read every quest record at each slice to find a quest by its editor ID
+(`Quests::editor_ids`): the 41st F's headless replay 196 s before, 114 s after, and the window's later start at the fork
+ready after about 165 wall s against 399 s with round 42's viewer, measured alone. Headless walks from the fork read
+65 to 72 cues against 90 to 96 (more of them 500 units or longer) and arrive in 159 to 164 s against 159 to 173 s;
+the way along the roads is about a seventh longer. Next: the lift yard's first fence opening (the line said `149
+units to the left` there, away from the torn gap; the person walked into the gap's post; nothing changed), the
+window's memory (peak 5154 MB at the fork's later start, 5306 MB with round 42's viewer, reached during the seek
+while the small allocations grow with the run's seconds: not bounded), the lower end of the first lift ride, a
+person to play the fork's return along the roads, and round 41's leftovers.
+
 Forty-second-round fixes (the fortieth sessions; `spec/play.md`, the fortieth-session step): after both later
 starts of the 40th sessions the objective line, the E prompt and the cast never came back. The window's own reading of
 the run waited while the run's second stood short of the start's, and that second moves only at the run's events: with
