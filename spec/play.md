@@ -3252,6 +3252,65 @@ line up only at the lip. Viewer policy.
 session's person read two block clauses in the small view and found them gone or changed by the full picture, after a
 short step. Viewer aid.
 
+### The way over the deck, a fall said before it is walked, the opening faced about, one piece at a hold and the crossing past the turn (the forty-sixth-session step)
+
+**Why the way left the deck's approach.** Read headless along the 46th F's record (`FO4_ROUTE_WALK_RECORD=1`, the
+probe `FO4_ROUTE_WALK_PROBE`), the way shown at 3852.8 s ran on the deck's approach: its corners lie at the deck's
+height and the walker's copy walks straight from the feet to the named turn, 955 units on at 121 degrees. The feet
+stood 140 units off the way on the drop's side, facing 146; the forward key held at 141 degrees or more from there
+comes down about 390 units within 300 units walked. The line said `ahead, bear right` (a turn measured in plan only),
+the person bore right by 7 degrees and stepped off. A second cause showed in the sloppy person's walks over the
+same approach (the deck walk below): at one place of the approach the feet were put on the meshes 149 units below
+them, under the deck (`route::snap` took the nearest triangle by ground distance plus height, within 200 units of
+height), and the way began there, so the first leg was a step off the approach. And a back-off said by the back
+key's sweep (`Walker::go_round_with`) counted a fall as walked: from the fork the person read `back off 200 units` on
+the approach and fell 467 units.
+
+**What changed.** The feet are put on a triangle no more than `route::SNAP_BELOW` (64) units below them when any lies
+within reach (`route::snap_feet`), else as before. A check of the way refuses a leg whose copy comes down more than
+`walker::KEYS_FALL` (150) units below where it left the ground, whatever the leg's ends
+(`fo4_walk::controller::Character::walk_toward_falls`, `ProbeStop::Dropped`; also for `Walker::walks_path_from`):
+the way is searched again round the place, as for any refused leg. The keys' walks of a way round cut a leg where
+its feet left the ground for such a fall and refuse a move that falls (`Walker::keys_walk_from_falls`,
+`Walker::keys_fall`): a back-off is what the back key walks short of the edge, less a radius. And the line says
+where a fall lies about the next turn (`words::Edges`, `words::edges`, `words::with_edges`, kept between frames by
+`words::EdgeCache` until the feet move `EDGE_AGAIN` (32) units or the facing turns `EDGE_AGAIN_TURN` (10) degrees):
+the forward key held along the facing (when it lies more than `CUE_STRAIGHT` off the turn's bearing), `EDGE_AIM`
+(20) degrees left and right of the bearing, and on past the turn along it, each for at most `EDGE_LOOK` (300) units;
+`drop ahead, ` after the distance when the facing falls, and after the turn's side `, drop on the left` (`on the
+right`, `on both sides`), `, drop past it`. Where the straight walk to the next turn itself falls within
+`EDGE_LOOK_ON` (1200) units (`Edges::on`: the turn folded over corners that go round a drop; the sloppy person from the
+lift read `next turn 729 units ahead`, walked straight at it and fell off a ledge 645 units on), the line names the
+way's next corner as it is instead (`words::route_line_opening`, nothing folded), with its own drop words. Along the 46th F's record the line at 3844.7 to 3858 s now reads
+`drop ahead, next turn 955 units ahead, bear right, drop on the left`. The sloppy person obeys the drop words: the
+words' exact look steps, one more away from a drop on one side, no more than a tenth over the distance with a drop
+past it (`words::Reading::drops`). Viewer policy.
+
+**The opening faced about.** From the hand-over of a later start (the window: `--play-from` reached) until the
+facing has turned `words::OPENING_TURNED` (120) degrees from its first or the feet moved `words::OPENING_MOVED` (96)
+units, a way whose next turn lies behind is said as a facing instruction from the facing turned about
+(`words::route_line_opening`, `words::Opening`): `face about, then next turn 1016 units ahead`, not `turn back, ...
+behind you`; it is not a return and is read as a turn of 180 degrees. The view is not turned. Viewer policy.
+
+**One piece at a hold.** A held cue's line says the way round and one piece of the way's words after it
+(`words::blocked_with_way`, `words::first_piece`: the first instruction, without `turn back, `, `drop ahead, ` and the
+drop and line-up words): `blocked - low obstacle at your left (a fixed piece) - back off 130 units, then on the
+right, then next turn 530 units behind you`; the rest returns when the block clears. The status line takes the first
+of its shorter forms that fits its two lines whole (`hud::status_wrap`, `words::shorter`: without the brackets'
+check, the brackets, the turn after the next, the drop words; a held cue's at last without the way's piece); the
+longest words either line builds fit a window 1280 wide (a test). The 46th F read two block lines cut at the window's
+edge. Viewer policy.
+
+**The crossing past the turn.** A narrow crossing that comes after the next turn within `route::NARROW_SAID_WITHIN`
+(600) units along the way is said with the turn, in place of how the way turns there (`words::narrow_after_turn`:
+`next turn 264 units to the left, then narrow crossing 220 units on`), and lining up is said within 600 units
+(`route::LINE_UP_WITHIN`, 400 before). The 46th L read `next turn 264 units to the left` 485 units from the
+footbridge's entrance and first read `narrow crossing` at 361. Viewer policy.
+
+**The cell behind the curtain.** While a later start's seek is behind its curtain the cell drawn is despawned as the
+walker's cell is asked (`gpu::curtain_drops`), not kept until the walker stands in the new cell: the window never shows
+it again. Viewer policy.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;

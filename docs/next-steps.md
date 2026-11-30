@@ -498,6 +498,24 @@ window's memory (peak 5154 MB at the fork's later start, 5306 MB with round 42's
 while the small allocations grow with the run's seconds: not bounded), the lower end of the first lift ride, a
 person to play the fork's return along the roads, and round 41's leftovers.
 
+Forty-eighth-round fixes (the forty-sixth sessions; `spec/play.md`, the forty-sixth-session step): the 46th F fell
+off the large wooden deck's approach where the line said `next turn 955 units ahead, bear right` for a turn 25
+degrees right of its facing; the way itself stayed on the approach (the cue was measured in plan only). The sloppy
+person's walks over the approach showed two more causes: the feet put on the meshes under the deck (`route::snap_feet`
+now keeps them at their height first) and a back-off counted as walked through a fall (the keys' walks and the way's
+checks now refuse falls of more than `walker::KEYS_FALL`, 150 units). The line says where a fall lies about the next
+turn (`drop ahead`, `drop on the left`, `drop past it`); a later start's opening says a way behind as `face about,
+then next turn N units ahead`; a held cue says the way round and one piece of the way; a narrow crossing past the next
+turn within 600 units is said with it; behind a later start's curtain the cell drawn goes as the next is asked.
+Seeds 1 to 10 (720 s), round 47's line against this round's: from the fork 10 of 10 arrive both, median 213.3 and 213.2
+s, opening `turn back` 10 and 0 (`face about` 10), falls over 150 units 3 and 2; from the lift 10 of 10 both, median
+117.5 and 121.7 s, falls 4 and 6 (the yard's ledge and the creek's banks: still the person's own aim and overshoot, the
+way's check refusing a fall only from where it was asked). The deck walk (the 46th F's record to 3784 s, then 400 s;
+`route_walk` with `sloppy48.sh deck`): round 47's line 9 of 10 arrive (median 129.1 s), 10 falls in 9 walks; this round's 8 of 10 (151.8 s), 9 falls in 8 walks (the person's turns of whole look steps and walks over the distance still step off the approach's edge; one walk stands where only falls lead on). The 46th's three records replay SAME (B to 549.3 s, L to 2191.3 s, F to
+2740.4 s). The window's peak at the fork's hand-over on the 45th F's record: 4505 MB (round 47: 5048). Next: the
+sloppy person's falls at the yard's ledge and on the deck's approach (a walk of the person's own aim beside a drop the
+line does not yet keep it from), a person to play the new words, the lift's underside.
+
 Forty-seventh-round fixes (the forty-fifth sessions; `spec/play.md`, the forty-fifth-session step): the sloppy
 person's stalls from the lift had one cause in two shapes: the way round a hold kept the words found from the facing
 the hold began with (`go round on the left` read after the person turned 105 degrees, into the wall), and the walker's
