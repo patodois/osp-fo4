@@ -364,6 +364,45 @@ mod enabled {
         }
     }
 
+    /// Whether the grid squares loaded about two exterior cells of one
+    /// worldspace meet (each cell's grid within `around` steps of a square
+    /// of the other's: at most twice `around` apart on either axis). `None`
+    /// when either is no exterior cell with a grid, or they lie in two
+    /// worldspaces.
+    pub fn squares_meet(from: Option<[i32; 2]>, to: Option<[i32; 2]>, around: u32) -> Option<bool> {
+        let (a, b) = (from?, to?);
+        let reach = 2 * i64::from(around);
+        let d = (i64::from(a[0]) - i64::from(b[0]))
+            .abs()
+            .max((i64::from(a[1]) - i64::from(b[1])).abs());
+        Some(d <= reach)
+    }
+
+    /// The kept assets are dropped before a cell load whose squares meet
+    /// none of the cell drawn's (viewer policy, since the fiftieth round):
+    /// both exterior cells, of two worldspaces or of one with no grid
+    /// square loaded about the one within `around` of the other (interior
+    /// cells keep them). The files, models and parsed graph the window
+    /// kept from a place it left (the first cell and the seek's casts at a
+    /// `--play-from` hand-over) are not read again there, and holding them
+    /// through the new cell's load and upload made the window's peak.
+    fn drops_kept(
+        store: &fo4_plugin::typed::Store,
+        from: &FormKey,
+        to: &FormKey,
+        around: u32,
+    ) -> bool {
+        let (Some(_), Some(_)) = (store.world(from), store.world(to)) else {
+            return false;
+        };
+        if !same_world(store, from, to) {
+            return true;
+        }
+        let b = fo4_core::Budget::new(1 << 24);
+        let grid = |k: &FormKey| fo4_scene::grid::grid_of(store, k, &b).ok().flatten();
+        squares_meet(grid(from), grid(to), around) == Some(false)
+    }
+
     /// What the play data thread does next of what it was asked (`queue`,
     /// in the order asked) and the first cell's read kept aside
     /// (`prepare`): a cell load first; else the newest cast, the older ones
@@ -448,6 +487,17 @@ mod enabled {
                         _ => false,
                     };
                     let cast_after = a.cast.take();
+                    if let (Ok(src), Some(from), true) = (&sources, &a.from, kept.assets.is_some())
+                    {
+                        if drops_kept(&src.store, from, &a.cell, a.scene.around) {
+                            kept.assets = None;
+                            println!(
+                                "play: the assets kept for the next load dropped before loading {}: its squares meet none of {}'s (viewer policy)",
+                                fo4_scene::timeline::key_text(&a.cell),
+                                fo4_scene::timeline::key_text(from)
+                            );
+                        }
+                    }
                     // Measurement only: the load's wall time against the
                     // CPU time this thread ran meanwhile.
                     let (wall0, cpu0) = (
@@ -5136,6 +5186,23 @@ mod enabled {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        /// The kept assets are dropped only before a load whose squares
+        /// meet none of the drawn cell's (round 50: the `--play-from`
+        /// hand-over held the first cell's assets through the new cell's
+        /// load and upload).
+        #[test]
+        fn kept_assets_go_only_where_no_square_is_shared() {
+            assert_eq!(squares_meet(Some([0, 0]), Some([2, -2]), 1), Some(true));
+            assert_eq!(squares_meet(Some([0, 0]), Some([3, 0]), 1), Some(false));
+            assert_eq!(squares_meet(Some([5, 5]), Some([0, 1]), 1), Some(false));
+            assert_eq!(squares_meet(Some([0, 0]), Some([4, 4]), 2), Some(true));
+            assert_eq!(squares_meet(None, Some([0, 0]), 1), None);
+            assert_eq!(
+                squares_meet(Some([i32::MIN, 0]), Some([i32::MAX, 0]), 3),
+                Some(false)
+            );
+        }
 
         /// Measurement only, with the game data (outputs outside git): the
         /// scripted play window's exposure per view at given views of one

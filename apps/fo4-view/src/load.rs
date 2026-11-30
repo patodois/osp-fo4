@@ -671,8 +671,12 @@ pub const KEPT_ASSETS_MAX: u64 = 768 << 20;
 /// the archives, the process's peak 2.5 GB against 2.4. 640 MiB since the
 /// thirty-eighth round, with the age ([`KEPT_LOADS`]): over the 36th A in
 /// the window the aged files sat at 450 to 750 MiB after the first squares
-/// and the loads read at most about a hundred files again.
-pub const KEPT_FILES_MAX: u64 = 640 << 20;
+/// and the loads read at most about a hundred files again. 320 MiB since
+/// the fiftieth round: on the 48th F's record the window's peak at the
+/// fork's hand-over was 4954 to 5010 MB with 640 MiB of files and 192 of
+/// models kept, 4389 MB with 320 and 96 (`FO4_VIEW_KEPT_FILES_MIB`,
+/// `FO4_VIEW_MODEL_MEMO_MIB`), the next loads' times within a second.
+pub const KEPT_FILES_MAX: u64 = 320 << 20;
 
 /// [`KEPT_FILES_MAX`], or `FO4_VIEW_KEPT_FILES_MIB` mebibytes when set
 /// (measurement only).
@@ -687,8 +691,9 @@ pub fn kept_files_max() -> u64 {
 /// read of the same model (`fo4_scene::Assets::keep_models`; viewer
 /// policy): each model's file bytes and its parse's credits. Not counted
 /// in [`KEPT_ASSETS_MAX`]'s measure. 192 MiB since the thirty-eighth
-/// round (256 before), with the age ([`KEPT_LOADS`]).
-pub const KEPT_MODELS_MAX: u64 = 192 << 20;
+/// round (256 before), with the age ([`KEPT_LOADS`]); 96 MiB since the
+/// fiftieth round (with [`KEPT_FILES_MAX`]'s halving).
+pub const KEPT_MODELS_MAX: u64 = 96 << 20;
 
 /// [`KEPT_MODELS_MAX`], or `FO4_VIEW_MODEL_MEMO_MIB` mebibytes when set
 /// (`0`: no model kept; measurement only).
@@ -2161,6 +2166,14 @@ pub fn read_png(path: &str) -> AnyResult<fo4_render::png::Png> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The fiftieth round: the kept files and models together stay within
+    /// 416 MiB (the 48th F's record: the window's peak at the fork's
+    /// hand-over 4954 to 5010 MB with 832 MiB of them, 4389 MB with 416).
+    #[test]
+    fn the_kept_files_and_models_stay_within_the_hand_over_budget() {
+        assert!(KEPT_FILES_MAX + KEPT_MODELS_MAX <= 416 << 20);
+    }
 
     #[test]
     fn a_load_names_its_parses_and_its_squares() {
