@@ -479,10 +479,15 @@ pub enum Room {
 /// collision test ([`Walker::go_round`]): back off `back` units along the
 /// facing (0: from where it stands), then step to the side `left` names
 /// (`None`: no side passed from any distance tried).
+///
+/// `turn` (degrees, left positive; since the forty-sixth round): with no
+/// side and no straight step back at all, the turn from the facing after
+/// which a straight walk gets out ([`GO_ROUND_OUT`]); 0 otherwise.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct GoRound {
     pub back: f64,
     pub left: Option<bool>,
+    pub turn: f64,
 }
 
 /// How far to the side (units on the ground) a copy of the walker steps
@@ -492,6 +497,10 @@ pub struct GoRound {
 pub const GO_ROUND_ASIDE: [f64; 4] = [48.0, 96.0, 160.0, 240.0];
 pub const GO_ROUND_ON: f64 = 160.0;
 pub const GO_ROUND_BACK: [f64; 4] = [0.0, 64.0, 128.0, 192.0];
+/// The turns from the facing (degrees, each to the left and to the right)
+/// a walker with no side and no step back tries for a way out
+/// ([`Walker::go_round`]; a viewer's policy since the forty-sixth round).
+pub const GO_ROUND_OUT: [f64; 3] = [45.0, 90.0, 135.0];
 
 impl Room {
     /// The words a person is told for this room at a hold: `pass it on the
@@ -505,6 +514,7 @@ impl Room {
                 let g = GoRound {
                     back: f64::from(units),
                     left,
+                    turn: 0.0,
                 };
                 Some(match left {
                     Some(_) if units == 0 => format!("pass it {}", g.words()),
@@ -523,6 +533,14 @@ impl GoRound {
     /// rounded to tens; the last tried rounded up when no side passed).
     pub fn words(&self) -> String {
         let side = |l: bool| if l { "on the left" } else { "on the right" };
+        if self.left.is_none() && self.turn != 0.0 {
+            let lr = if self.turn > 0.0 { "left" } else { "right" };
+            return match self.turn.abs() {
+                a if a <= 60.0 => format!("way out: bear {lr}"),
+                a if a <= 110.0 => format!("way out: to the {lr}"),
+                _ => format!("way out: sharp {lr}"),
+            };
+        }
         match self.left {
             Some(l) if self.back < 1.0 => side(l).to_string(),
             Some(l) => format!(
@@ -2422,6 +2440,7 @@ impl Walker {
             Some(GoRound {
                 back,
                 left: Some(l),
+                ..
             }) if back < 1.0 => {
                 if l {
                     Room::Left
@@ -2473,11 +2492,13 @@ impl Walker {
             Some(false) => [false, true],
             _ => [true, false],
         };
+        let mut no_step_back = false;
         for back in GO_ROUND_BACK {
             let start = [feet[0] - f[0] * back, feet[1] - f[1] * back, feet[2]];
             if back > 0.0 && self.walks_path_from(feet, &[start]) != Some(true) {
                 // No straight step back that far: no farther distance
                 // either; the person backs off the way it came.
+                no_step_back = back <= GO_ROUND_BACK[1];
                 break;
             }
             for o in GO_ROUND_ASIDE {
@@ -2498,6 +2519,30 @@ impl Walker {
                         return Some(GoRound {
                             back,
                             left: Some(left),
+                            turn: 0.0,
+                        });
+                    }
+                }
+            }
+        }
+        // No side and not even a short step back (since the forty-sixth
+        // round: the headless sloppy person from the lift backed off as
+        // `back off 200 units` said into a low piece behind it and stood
+        // there with the same words for the rest of the walk): the
+        // smallest turn from the facing after which a straight walk of
+        // [`GO_ROUND_ON`] gets out.
+        if no_step_back {
+            for deg in GO_ROUND_OUT {
+                for sign in if order[0] { [1.0, -1.0] } else { [-1.0, 1.0] } {
+                    let (sn, cs) = (deg * sign).to_radians().sin_cos();
+                    let d = [f[0] * cs - f[1] * sn, f[0] * sn + f[1] * cs];
+                    let on = GO_ROUND_ON + r;
+                    let to = [feet[0] + d[0] * on, feet[1] + d[1] * on, feet[2]];
+                    if self.walks_path_from(feet, &[to]) == Some(true) {
+                        return Some(GoRound {
+                            back: 0.0,
+                            left: None,
+                            turn: deg * sign,
                         });
                     }
                 }
@@ -2506,6 +2551,7 @@ impl Walker {
         Some(GoRound {
             back: GO_ROUND_BACK[GO_ROUND_BACK.len() - 1],
             left: None,
+            turn: 0.0,
         })
     }
 
@@ -5505,6 +5551,32 @@ mod tests {
         assert!(c.refused.is_none() && c.whole, "{c:?}");
     }
 
+    /// Held ahead with a wall right behind too (the headless sloppy person
+    /// backed off as `back off 200 units` said into a low piece and stood
+    /// there): no side and no step back gives the turn out, not `back off`.
+    #[test]
+    fn a_walker_with_no_side_and_no_step_back_is_told_the_way_out() {
+        let feet = [980.0 - 17.0, 0.0, 0.0];
+        let w = walled_hulls(&[
+            [980.0, 1020.0, -2000.0, 2000.0],
+            [880.0, 935.0, -2000.0, 2000.0],
+        ]);
+        let g = w.go_round(feet, [1.0, 0.0], None, None).unwrap();
+        assert_eq!((g.left, g.turn), (None, 90.0), "{g:?}");
+        assert_eq!(g.words(), "way out: to the left");
+        let g = w.go_round(feet, [1.0, 0.0], Some(false), None).unwrap();
+        assert_eq!(g.words(), "way out: to the right");
+        let r = crate::words::reading(&format!("blocked - ahead - {}", g.words()));
+        assert_eq!(
+            (r.turn, r.walk),
+            (-crate::words::READ_SIDE, crate::words::READ_OUT)
+        );
+        // Room behind: back off as before.
+        let w = walled_hulls(&[[980.0, 1020.0, -2000.0, 2000.0]]);
+        let g = w.go_round(feet, [1.0, 0.0], None, None).unwrap();
+        assert_eq!((g.left, g.turn), (None, 0.0));
+    }
+
     /// The 43rd L read `held 34 units to the right, try passing it on the
     /// right` at a creek: no walk round passed and the side said was one
     /// to try (round 44); the person moved sideways and never forward. The
@@ -5557,7 +5629,8 @@ mod tests {
         assert_eq!(
             GoRound {
                 back: 64.0,
-                left: Some(true)
+                left: Some(true),
+                turn: 0.0,
             }
             .words(),
             "back off 60 units, then on the left"

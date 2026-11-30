@@ -6609,6 +6609,7 @@ mod enabled {
                     Some(GoRound {
                         back: 0.0,
                         left: Some(left),
+                        turn: 0.0,
                     })
                 }
             };

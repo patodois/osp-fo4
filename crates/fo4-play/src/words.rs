@@ -389,6 +389,8 @@ pub const READ_BEAR: f64 = 30.0;
 pub const READ_SIDE: f64 = 90.0;
 pub const READ_SHARP: f64 = 120.0;
 pub const READ_BACK: f64 = 180.0;
+/// How far a person walks for `way out: ...` (units).
+pub const READ_OUT: f64 = 200.0;
 
 /// The side words' turn (left positive) and side, from [`cue_side`]'s
 /// words.
@@ -470,6 +472,21 @@ pub fn reading(line: &str) -> Reading {
             }
         }
         let head = rest.split(", then ").next().unwrap_or(&rest);
+        // `way out: to the left`: turned that way, a few steps on.
+        if let Some(x) = head.strip_prefix("way out: ") {
+            let lr = if x.ends_with("left") { 1.0 } else { -1.0 };
+            r.turn = lr
+                * if x.starts_with("bear") {
+                    45.0
+                } else if x.starts_with("sharp") {
+                    135.0
+                } else {
+                    READ_SIDE
+                };
+            r.side = Some(lr > 0.0);
+            r.walk = READ_OUT;
+            return r;
+        }
         if head.contains("on the left") {
             r.aside = Some(true);
         } else if head.contains("on the right") {
