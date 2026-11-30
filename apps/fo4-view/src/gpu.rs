@@ -4207,6 +4207,15 @@ type PlayCastFilter = (Without<FlyCamera>, Without<Leaving>);
 #[cfg(feature = "script-event")]
 const PLAY_FRAME_MAX: f64 = 0.25;
 
+/// Whether the cell drawn goes as soon as another is asked: while a later
+/// start's seek is behind its curtain (`crate::play::FromStage::Preparing`),
+/// whose cell drawn the window never shows again (viewer policy since the
+/// forty-eighth round).
+#[cfg(feature = "script-event")]
+fn curtain_drops(stage: Option<crate::play::FromStage>) -> bool {
+    matches!(stage, Some(crate::play::FromStage::Preparing { .. }))
+}
+
 /// The scripted play mode (`--play-input`), each frame: a cell the
 /// loading thread finished replaces the scene (its upload then follows as
 /// at the start); while the scene is drawn and no cell loads, the window's
@@ -4367,6 +4376,30 @@ fn play_scripted(
     // second (`PlayRun::seek_skips_loads`).
     if ready && !p.seek_skips_loads(seen.t) {
         if let Some(cell) = p.cell_wanted(&seen) {
+            // Behind a later start's curtain the cell drawn is never shown
+            // again: it goes as the load is asked, not after the new cell
+            // is drawn, so its drawing is not held beside the new cell's
+            // load and upload (viewer policy since the forty-eighth round:
+            // the 46th F's window peaked at 5285 MB at the hand-over,
+            // round 47 measured that peak as the hand-over cell's load).
+            if curtain_drops(p.play_from_stage(seen.t)) {
+                let mut n = 0;
+                for e in instances
+                    .iter()
+                    .map(|x| x.0)
+                    .chain(casts.iter().map(|x| x.0))
+                    .chain(std::mem::take(&mut drawn.leaving))
+                {
+                    commands.entity(e).try_despawn();
+                    n += 1;
+                }
+                drawn.leaving_for = None;
+                commands.remove_resource::<PendingCast>();
+                println!(
+                    "play: behind the curtain at {:.3} s of the run: {n} drawn entities of the cell before despawned as the walker's cell is asked",
+                    seen.t
+                );
+            }
             p.load(cell, seen.t, &seen);
             ready = false;
         }
@@ -5351,6 +5384,23 @@ mod tests {
         assert!(!leaving_done(None, &k(2), 0.1));
         assert!(leaving_done(Some(&k(2)), &k(2), 0.0));
         assert!(leaving_done(Some(&k(1)), &k(2), LEAVING_MAX));
+    }
+
+    /// The 46th F's window peaked at 5285 MB at the later start's
+    /// hand-over, the cell drawn at the window's start held beside the
+    /// hand-over cell's load: behind the curtain the cell drawn goes as the
+    /// next is asked; at the hand-over or after, it stays until the walker
+    /// stands in the new one (forty-eighth round).
+    #[cfg(feature = "script-event")]
+    #[test]
+    fn behind_a_later_starts_curtain_the_cell_drawn_goes_as_the_next_is_asked() {
+        use crate::play::FromStage;
+        assert!(curtain_drops(Some(FromStage::Preparing {
+            now: 3205.9,
+            at: 3206.0
+        })));
+        assert!(!curtain_drops(Some(FromStage::Ready)));
+        assert!(!curtain_drops(None));
     }
 
     /// A cell loading in the space drawn does not stand the play clock (the
