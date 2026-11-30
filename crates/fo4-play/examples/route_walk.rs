@@ -1674,8 +1674,14 @@ impl Follow {
                         // narrow stretches looked for again (more of the
                         // walking world is loaded as the walker goes on).
                         if let Some(w) = self.way.as_ref() {
-                            self.narrows = self.walker.narrows(w, 6000.0);
+                            self.narrows = self.walker.narrows_from(w, feet, 6000.0);
                             self.narrow_half = self.walker.narrow_halves(w, &self.narrows);
+                            // `FO4_ROUTE_WALK_ACROSS=2` (measurement only,
+                            // since the fifty-first round): the profile of
+                            // the way that stays too.
+                            if std::env::var("FO4_ROUTE_WALK_ACROSS").is_ok_and(|v| v == "2") {
+                                across_profile_near(&mut out, &self.walker, w, t, Some(feet));
+                            }
                         }
                     } else if !self.no_keep
                         && !ahead_now
@@ -1702,12 +1708,14 @@ impl Follow {
                                 if held_now { ", held" } else { "" }
                             );
                         }
-                        self.narrows = self.walker.narrows(&shown, 6000.0);
+                        self.narrows = self.walker.narrows_from(&shown, feet, 6000.0);
                         self.narrow_half = self.walker.narrow_halves(&shown, &self.narrows);
                         // `FO4_ROUTE_WALK_ACROSS=1` (measurement only): the
                         // ground under the way and 64, 128 and 192 units to
                         // either side, every 32 units of its first 3000.
-                        if std::env::var("FO4_ROUTE_WALK_ACROSS").is_ok_and(|v| v == "1") {
+                        if std::env::var("FO4_ROUTE_WALK_ACROSS")
+                            .is_ok_and(|v| v == "1" || v == "2")
+                        {
                             across_profile(&mut out, &self.walker, &shown, t);
                         }
                         if !self.narrows.is_empty() {
@@ -1839,6 +1847,23 @@ impl Follow {
 /// `FO4_ROUTE_WALK_ACROSS=1`: the ground across the way `points` (see the
 /// call).
 fn across_profile(out: &mut String, walker: &Walker, points: &[[f64; 3]], t: f64) {
+    across_profile_near(out, walker, points, t, None)
+}
+
+/// [`across_profile`], with `near` the whole way's rows within 1000 units
+/// of that point on the ground instead of its first 3000 units.
+fn across_profile_near(
+    out: &mut String,
+    walker: &Walker,
+    points: &[[f64; 3]],
+    t: f64,
+    near: Option<[f64; 3]>,
+) {
+    let most = if near.is_some() {
+        f64::INFINITY
+    } else {
+        3000.0
+    };
     let mut along = 0.0;
     for w in points.windows(2) {
         let (a, b) = (w[0], w[1]);
@@ -1849,12 +1874,16 @@ fn across_profile(out: &mut String, walker: &Walker, points: &[[f64; 3]], t: f64
         let d = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
         let n = [-d[1], d[0]];
         let mut u = 0.0;
-        while u < len && along + u <= 3000.0 {
+        while u < len && along + u <= most {
             let p = [
                 a[0] + d[0] * u,
                 a[1] + d[1] * u,
                 a[2] + (b[2] - a[2]) * u / len,
             ];
+            if near.is_some_and(|f| ground(f, p) > 1000.0) {
+                u += 32.0;
+                continue;
+            }
             let h = walker.ground_below([p[0], p[1], p[2] + 16.0]).map(|g| g.0);
             let mut row = format!(
                 "{t:.3}\tacross {:.0} at {:.0},{:.0} way z {:.0} ground {}",

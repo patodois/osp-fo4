@@ -662,6 +662,24 @@ fn turn_on(points: &[[f64; 3]], feet: [f64; 3], fold: bool, reached: f64) -> Opt
     })
 }
 
+/// How far along the way `points` (game units on the ground, from its
+/// first point) the nearest point of the way to `p` lies; 0 for a way of
+/// fewer than two points.
+pub fn place_along(points: &[[f64; 3]], p: [f64; 3]) -> f64 {
+    let mut best = (f64::INFINITY, 0.0);
+    let mut start = 0.0;
+    for w in points.windows(2) {
+        let (q, u) = nearest_on_segment(p, w[0], w[1]);
+        let d = ground(p, q);
+        let len = ground(w[0], w[1]);
+        if d <= best.0 + 1e-9 {
+            best = (d, start + u * len);
+        }
+        start += len;
+    }
+    best.1
+}
+
 /// How far along the way `points` (game units on the ground) the place
 /// `to` lies from the feet `from`: from the feet's nearest point on the
 /// way along it to `to`'s nearest point at or after it; the straight

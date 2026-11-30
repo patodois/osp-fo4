@@ -4448,9 +4448,11 @@ mod enabled {
                                                 // for again (more of the walking
                                                 // world is loaded by now).
                                                 if let Some((_, Ok(w))) = way.as_mut() {
-                                                    w.narrows = self
-                                                        .walker
-                                                        .narrows(&w.points, ROUTE_CHECK_MOST);
+                                                    w.narrows = self.walker.narrows_from(
+                                                        &w.points,
+                                                        feet,
+                                                        ROUTE_CHECK_MOST,
+                                                    );
                                                     w.narrow_half = self
                                                         .walker
                                                         .narrow_halves(&w.points, &w.narrows);
@@ -4464,9 +4466,11 @@ mod enabled {
                                                 // Narrow ground along it
                                                 // (since the forty-sixth round).
                                                 let got = got.map(|mut w| {
-                                                    w.narrows = self
-                                                        .walker
-                                                        .narrows(&w.points, ROUTE_CHECK_MOST);
+                                                    w.narrows = self.walker.narrows_from(
+                                                        &w.points,
+                                                        feet,
+                                                        ROUTE_CHECK_MOST,
+                                                    );
                                                     w.narrow_half = self
                                                         .walker
                                                         .narrow_halves(&w.points, &w.narrows);

@@ -912,6 +912,10 @@ pub const NARROW_SIDE: f64 = 128.0;
 pub const NARROW_SIDE_FROM: f64 = 16.0;
 pub const NARROW_DROP: f64 = 96.0;
 pub const NARROW_MIN: f64 = 64.0;
+/// How far before the feet's place along the way (units) narrow stretches
+/// are still looked for ([`Walker::narrows_from`]), so that a stretch the
+/// walker stands on keeps its entry.
+pub const NARROW_BEHIND: f64 = 256.0;
 /// The step (units) a narrow stretch's half width is measured in
 /// ([`Walker::narrow_half_width`]).
 pub const NARROW_WIDTH_STEP: f64 = 8.0;
@@ -3524,6 +3528,30 @@ impl Walker {
     /// [`NARROW_MIN`] long is a stretch (where it begins and ends). Reads
     /// only.
     pub fn narrows(&self, points: &[[f64; 3]], most: f64) -> Vec<[[f64; 3]; 2]> {
+        self.narrows_between(points, 0.0, most)
+    }
+
+    /// [`Walker::narrows`] looked for from where the feet stand along the
+    /// way, not from its first point: from [`NARROW_BEHIND`] units before
+    /// the feet's nearest point of the way ([`crate::route::place_along`])
+    /// to `most` units past it (a viewer's policy since the fifty-first
+    /// round: a way shown from far back stays shown while the walker walks
+    /// it, and its first `most` units ended before the footbridge the 49th
+    /// L crossed, so the line never said `narrow crossing` there). Reads
+    /// only.
+    pub fn narrows_from(
+        &self,
+        points: &[[f64; 3]],
+        feet: [f64; 3],
+        most: f64,
+    ) -> Vec<[[f64; 3]; 2]> {
+        let at = crate::route::place_along(points, feet);
+        self.narrows_between(points, (at - NARROW_BEHIND).max(0.0), at + most)
+    }
+
+    /// [`Walker::narrows`] over the way's units from `begin` to `end`
+    /// (along it from its first point).
+    fn narrows_between(&self, points: &[[f64; 3]], begin: f64, end: f64) -> Vec<[[f64; 3]; 2]> {
         let mut out = Vec::new();
         let mut run: Option<([f64; 3], [f64; 3])> = None;
         let mut along = 0.0;
@@ -3542,9 +3570,15 @@ impl Walker {
             }
             let d = [(b[0] - a[0]) / len, (b[1] - a[1]) / len];
             let n = [-d[1], d[0]];
-            let mut u = 0.0;
+            // The samples stay on each leg's own steps of NARROW_STEP,
+            // wherever the look begins.
+            let mut u = if along >= begin {
+                0.0
+            } else {
+                ((begin - along) / NARROW_STEP).ceil() * NARROW_STEP
+            };
             while u < len {
-                if along + u > most {
+                if along + u > end {
                     break 'legs;
                 }
                 let p = [
@@ -6742,6 +6776,63 @@ mod tests {
         assert_eq!(half, vec![48.0]);
         let off_centre = w.narrow_half_width([100.0, 30.0, 200.0], [0.0, 1.0]);
         assert_eq!(off_centre, 16.0);
+    }
+
+    /// The 49th L walked a way shown from far back (it stayed shown over
+    /// every newer answer) and its first 6000 units ended before the
+    /// footbridge, so the line never said `narrow crossing` (fifty-first
+    /// round): the stretches are looked for from the feet's place along
+    /// the way, and a stretch the feet stand on keeps its entry.
+    #[test]
+    fn narrow_ground_is_looked_for_from_the_feet_on_a_long_way() {
+        let b = Budget::new(1 << 24);
+        let mut world = World::new();
+        let quad = |x0: f64, x1: f64, y0: f64, y1: f64, z: f64| {
+            [
+                [[x0, y0, z], [x1, y0, z], [x1, y1, z]],
+                [[x0, y0, z], [x1, y1, z], [x0, y1, z]],
+            ]
+        };
+        for (n, q) in [
+            quad(-9000.0, 0.0, -1000.0, 1000.0, 200.0),
+            quad(400.0, 1400.0, -1000.0, 1000.0, 200.0),
+            quad(0.0, 400.0, -1000.0, 1000.0, 0.0),
+            quad(0.0, 400.0, -50.0, 50.0, 200.0),
+        ]
+        .iter()
+        .enumerate()
+        {
+            world.add_triangles(q, &format!("part{n}"), &b).unwrap();
+        }
+        world.rebuild(256.0, &b).unwrap();
+        let w = Walker::new(
+            world,
+            vec![None; 4],
+            Script::parse("0 end\n").unwrap(),
+            Options::default(),
+        )
+        .unwrap();
+        // The way begins 8000 units before the deck.
+        let way = [
+            [-8000.0, 0.0, 200.0],
+            [-3000.0, 10.0, 200.0],
+            [1300.0, 0.0, 200.0],
+        ];
+        assert!(w.narrows(&way, 6000.0).is_empty());
+        for feet in [[-600.0, 0.0, 200.0], [-40.0, 30.0, 200.0]] {
+            let n = w.narrows_from(&way, feet, 6000.0);
+            assert_eq!(n.len(), 1, "{feet:?} {n:?}");
+            assert!(n[0][0][0] >= -32.0 && n[0][0][0] <= 32.0, "{n:?}");
+            assert!(n[0][1][0] >= 368.0 && n[0][1][0] <= 432.0, "{n:?}");
+        }
+        // On the deck: its entry kept.
+        let on = w.narrows_from(&way, [200.0, 0.0, 200.0], 6000.0);
+        assert_eq!(on.len(), 1, "{on:?}");
+        assert!(on[0][0][0] <= 32.0, "{on:?}");
+        // Far before it, only as far as asked.
+        assert!(w
+            .narrows_from(&way, [-7000.0, 0.0, 200.0], 3000.0)
+            .is_empty());
     }
 
     /// The 47th L's slope: a gully 30 units deep read as narrow ground (the
