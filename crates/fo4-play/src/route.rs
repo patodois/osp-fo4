@@ -764,6 +764,44 @@ pub fn off_way(points: &[[f64; 3]], feet: [f64; 3]) -> f64 {
     }
 }
 
+/// How far off the shown way (game units on the ground) the feet may be
+/// for it to stay over a newer answer that is not shorter
+/// ([`keeps_shown_far`]; a viewer's policy since the forty-sixth round:
+/// along the 44th F's path the shown way gave way 21 times in 800 s with
+/// the feet 96 to 1725 units off it (19 of them within 400), the newer way
+/// as long or longer in 14 of them; at 3341.9 s it swung to `next turn 970
+/// units to the left` from `467 units ahead` with the feet 110 units off it
+/// and the newer way 153 units longer).
+pub const KEEP_OFF_WAY_FAR: f64 = 400.0;
+
+/// The shown way's rest from the feet: the feet, its next turn
+/// ([`next_turn`]) and its points after that; empty when it has none.
+pub fn rest_from(points: &[[f64; 3]], feet: [f64; 3]) -> Vec<[f64; 3]> {
+    let Some(t) = next_turn(points, feet) else {
+        return Vec::new();
+    };
+    let Some(k) = points.iter().position(|p| *p == t.at) else {
+        return Vec::new();
+    };
+    let mut v = vec![feet];
+    v.extend_from_slice(&points[k..]);
+    v
+}
+
+/// Whether the way shown stays over a newer answer for the same aimed
+/// point while the feet stand more than [`KEEP_OFF_WAY`] and at most
+/// [`KEEP_OFF_WAY_FAR`] off it: the newer way from the feet not shorter
+/// by more than [`KEEP_SHORTER`] than the shown one's rest (counted from
+/// the feet straight to its next turn). The callers keep it then only when
+/// a copy of the walker walks that rest from the feet ([`rest_from`]).
+pub fn keeps_shown_far(shown: &[[f64; 3]], new: &[[f64; 3]], feet: [f64; 3]) -> bool {
+    let (Some(o), Some(n)) = (next_turn(shown, feet), next_turn(new, feet)) else {
+        return false;
+    };
+    let off = off_way(shown, feet);
+    off > KEEP_OFF_WAY && off <= KEEP_OFF_WAY_FAR && n.left + KEEP_SHORTER >= o.left
+}
+
 /// Whether the way shown (`shown`) stays over a newer answer (`new`) for
 /// the same aimed point, asked again only because the walker walked on (a
 /// viewer's policy since the forty-first round: the 39th F's person turned
@@ -1888,5 +1926,25 @@ mod tests {
         // Squares 0 and 1 on x, 0 on y, widened by one: 4 by 3.
         assert_eq!(s.len(), 12);
         assert!(s.contains(&[-1, -1]) && s.contains(&[2, 1]));
+    }
+
+    #[test]
+    fn the_shown_way_stays_farther_off_it_unless_a_newer_one_is_clearly_shorter() {
+        let shown = [[0.0, 0.0, 0.0], [2000.0, 0.0, 0.0], [2000.0, 2000.0, 0.0]];
+        let feet = [500.0, 150.0, 0.0];
+        // A newer way about as long as the shown one's rest: kept, 150 off
+        // it.
+        let same = [feet, [2100.0, 150.0, 0.0], [2000.0, 2000.0, 0.0]];
+        assert!(!keeps_shown(&shown, &same, feet));
+        assert!(keeps_shown_far(&shown, &same, feet));
+        // A newer way clearly shorter: taken.
+        let short = [feet, [2000.0, 2000.0, 0.0]];
+        assert!(!keeps_shown_far(&shown, &short, feet));
+        // Too far off the shown way: taken.
+        let far = [500.0, 600.0, 0.0];
+        let from_far = [far, [2000.0, 600.0, 0.0], [2000.0, 2000.0, 0.0]];
+        assert!(!keeps_shown_far(&shown, &from_far, far));
+        // Its rest from the feet: the feet, then its next turn on.
+        assert_eq!(rest_from(&shown, feet), vec![feet, shown[1], shown[2]]);
     }
 }

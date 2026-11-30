@@ -271,15 +271,20 @@ pub fn crossing_words(
     }
 }
 
-/// Degrees the way turns at a corner beyond which the line says
-/// `sharp left` or `sharp right` (viewer policy), and beyond which it
-/// says `turn back`.
+/// Degrees the way turns at a corner beyond which the line says `turn
+/// left` or `turn right` after the turn's distance (viewer policy since the
+/// forty-sixth round: a person reading every few seconds reaches a turn
+/// between two reads and needs to know which way it goes; the 44th F
+/// walked 6.7 s past a 515-unit turn), beyond which `sharp left` or `sharp
+/// right` (viewer policy), and beyond which it says `turn back`.
+pub const TURN_SAID: f64 = 45.0;
 pub const TURN_SHARP: f64 = 100.0;
 pub const TURN_BACK: f64 = 150.0;
 
-/// How the way turns at its corner `at` (reached from `feet`): `sharp
-/// left` or `sharp right` past [`TURN_SHARP`], `turn back` past
-/// [`TURN_BACK`]; `None` for a gentler turn or the way's end.
+/// How the way turns at its corner `at` (reached from `feet`): `turn
+/// left` or `turn right` past [`TURN_SAID`], `sharp left` or `sharp right`
+/// past [`TURN_SHARP`], `turn back` past [`TURN_BACK`]; `None` for a
+/// gentler turn or the way's end.
 pub fn turn_after(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> Option<&'static str> {
     let i = points.iter().position(|p| *p == at)?;
     let next = points.get(i + 1)?;
@@ -290,6 +295,8 @@ pub fn turn_after(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> Option<&
         t if t.abs() > TURN_BACK => Some("turn back"),
         t if t > TURN_SHARP => Some("sharp left"),
         t if t < -TURN_SHARP => Some("sharp right"),
+        t if t > TURN_SAID => Some("turn left"),
+        t if t < -TURN_SAID => Some("turn right"),
         _ => None,
     }
 }
@@ -361,8 +368,6 @@ pub struct Reading {
     /// The side the words name for where to go (left: `Some(true)`),
     /// `None` for ahead, behind or no side.
     pub side: Option<bool>,
-    /// The words say to act at once (`NOW`).
-    pub now: bool,
 }
 
 /// How far a person turns for each side word (degrees): `bear`, `to the
@@ -373,7 +378,7 @@ pub const READ_SHARP: f64 = 120.0;
 pub const READ_BACK: f64 = 180.0;
 
 /// The side words' turn (left positive) and side, from [`cue_side`]'s
-/// words or `on the left`, `on your right` and the like.
+/// words.
 fn side_turn(s: &str) -> (f64, Option<bool>) {
     let s = s.trim();
     if s.starts_with("ahead, bear left") {
@@ -382,9 +387,9 @@ fn side_turn(s: &str) -> (f64, Option<bool>) {
         (-READ_BEAR, Some(false))
     } else if s.starts_with("behind") {
         (READ_BACK, None)
-    } else if s.starts_with("to the left") || s.starts_with("on your left") {
+    } else if s.starts_with("to the left") {
         (READ_SIDE, Some(true))
-    } else if s.starts_with("to the right") || s.starts_with("on your right") {
+    } else if s.starts_with("to the right") {
         (-READ_SIDE, Some(false))
     } else {
         (0.0, None)
@@ -486,44 +491,6 @@ pub fn reading(line: &str) -> Reading {
         return r;
     };
     let mut w = words.trim();
-    if let Some(x) = w.strip_suffix(" NOW") {
-        r.now = true;
-        w = x;
-    }
-    // A turn said at once: `turn left NOW`.
-    if let Some(x) = w.strip_prefix("turn left") {
-        r.turn = READ_SIDE;
-        r.side = Some(true);
-        r.walk =
-            units(x.trim_start_matches(", then ").trim_start_matches(", ")).map_or(0.0, |u| u.0);
-        return r;
-    }
-    if let Some(x) = w.strip_prefix("turn right") {
-        r.turn = -READ_SIDE;
-        r.side = Some(false);
-        r.walk =
-            units(x.trim_start_matches(", then ").trim_start_matches(", ")).map_or(0.0, |u| u.0);
-        return r;
-    }
-    // `you passed the turn: N units behind you, on your left`.
-    if let Some(x) = w.strip_prefix("you passed the turn: ") {
-        if let Some((n, rest)) = units(x) {
-            r.turn_back = true;
-            let (t, side) = side_turn(
-                rest.trim_start_matches(" behind you")
-                    .trim_start_matches(", "),
-            );
-            // Behind and to one side: turned back, then that side's half.
-            r.turn = match side {
-                Some(true) => READ_BACK - READ_BEAR,
-                Some(false) => -(READ_BACK - READ_BEAR),
-                None => READ_BACK + t * 0.0,
-            };
-            r.side = side;
-            r.walk = n;
-        }
-        return r;
-    }
     // Water or a narrow crossing said before the turn: walk there first.
     for lead in ["cross the water ", "narrow crossing "] {
         if let Some(x) = w.strip_prefix(lead) {
@@ -636,5 +603,47 @@ mod tests {
         assert!(r.turn_back, "{line}");
         assert_eq!(r.walk, 500.0, "{line}");
         assert_eq!(r.then, -READ_SHARP, "{line}");
+    }
+
+    #[test]
+    fn the_line_says_which_way_a_turn_goes() {
+        use crate::objective::Aim;
+        let way = |points: Vec<[f64; 3]>| crate::route::Way {
+            points,
+            length: 0.0,
+            cells: 0,
+            meshes: 0,
+            triangles: 0,
+            expanded: 0,
+            snapped: [0.0; 2],
+            crossings: Vec::new(),
+        };
+        let end = [1000.0, 1000.0, 0.0];
+        let w = way(vec![
+            [0.0; 3],
+            [1000.0, 0.0, 0.0],
+            [1000.0, 300.0, 0.0],
+            end,
+        ]);
+        // Walking +X toward a corner the way turns left at by 90 degrees.
+        let line = route_line(
+            [400.0, 0.0, 0.0],
+            Some(0.0),
+            &Aim::Target(end),
+            Some(&Ok(w.clone())),
+        );
+        assert!(
+            line.contains("next turn 600 units ahead, then turn left"),
+            "{line}"
+        );
+        assert_eq!(reading(&line).then, READ_SIDE);
+        // Walked 300 past it: the corner after it, not behind.
+        let line = route_line(
+            [1300.0, 0.0, 0.0],
+            Some(0.0),
+            &Aim::Target(end),
+            Some(&Ok(w)),
+        );
+        assert!(!reading(&line).turn_back, "{line}");
     }
 }

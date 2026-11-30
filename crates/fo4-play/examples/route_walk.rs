@@ -49,7 +49,9 @@
 //! read as the window would give it along that path (a `turn:` line at
 //! each change of the named turn's place, a `line:` line at
 //! each change, the facing the record's), to set a session's account
-//! beside what this build's line says there.
+//! beside what this build's line says there; since the forty-sixth
+//! round also a `words:` row with the window's own words
+//! (`fo4_play::words`) at each change.
 //! `FO4_ROUTE_WALK_ROUND40=1`: round 40's choices instead (each request
 //! its own refused places, every newer answer taken, no fold of short
 //! legs, a hold with no side said as `turn back`), for a comparison.
@@ -185,6 +187,8 @@ struct Follow {
     /// The sloppy person's reads, reads saying `turn back`, side flips and
     /// seconds of the forward key, for the end.
     sloppy_counts: SloppyCounts,
+    /// The window's words said last along a record's path.
+    words_said: String,
 }
 
 /// The held cue kept (`hud::HeldKept`): its words, toward the contact, the
@@ -224,6 +228,8 @@ struct Sloppy {
     walked: f64,
     last_t: f64,
     press_end: f64,
+    /// The words the steps under way were planned from.
+    planned: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -585,6 +591,22 @@ impl Follow {
                 self.search(run, feet, &space, t);
             }
             self.read_line(feet, t);
+            // The window's own words along the record's path (since the
+            // forty-sixth round), a `words:` row at each change.
+            if let Some(h) = self.heading {
+                let w = self.status_line(&space, feet, t, h);
+                if w != self.words_said {
+                    let _ = writeln!(
+                        self.lines.borrow_mut(),
+                        "{t:.3}\twords: {w} | feet {:.0},{:.0},{:.0} facing {:.0}",
+                        feet[0],
+                        feet[1],
+                        feet[2],
+                        h.rem_euclid(360.0)
+                    );
+                    self.words_said = w;
+                }
+            }
             return;
         }
         let near_turn = self
@@ -923,10 +945,12 @@ impl Follow {
             p.walk_left -= dt;
         }
         self.heading = Some(p.facing);
+        // The window's line as it stands at each of its frames (its held
+        // cue and way round kept between them), read only when due.
+        let line = self.status_line(space, feet, t, p.facing);
         let busy = matches!(p.doing, Some((Step::Turn(_) | Step::Back(_), _)));
         if t >= p.next_read && !busy {
             p.next_read = t + 2.0 + 2.0 * p.unit();
-            let line = self.status_line(space, feet, t, p.facing);
             let r = fo4_play::words::reading(&line);
             p.reads += 1;
             if line.contains("turn back") {
@@ -953,7 +977,11 @@ impl Follow {
                 && r.back <= 0.0
                 && r.aside.is_none()
                 && r.walk > 0.0;
-            let what = if walking && straight {
+            let busy_with = p.doing.is_some() || !p.steps.is_empty();
+            let what = if busy_with && line == p.planned {
+                // The same words: what they said goes on.
+                "the same words, goes on".to_string()
+            } else if walking && straight {
                 // Still the way it walks: the distance read again.
                 p.walk_left = r.walk * (1.0 + p.over) / self.speed;
                 p.then = p.steps_of(r.then);
@@ -968,6 +996,7 @@ impl Follow {
                 }
                 p.doing = None;
                 let plan = p.plan(&r, self.speed);
+                p.planned = line.clone();
                 let w = format!("{plan:?}");
                 p.steps = plan.into();
                 w
@@ -1389,11 +1418,19 @@ impl Follow {
                             // Over an all-refused request only a shown way
                             // whose check passes again from the feet (as the
                             // window, a step of 1500 units).
-                            route::keeps_shown_over(old, &shown, feet, new_refused)
+                            (route::keeps_shown_over(old, &shown, feet, new_refused)
                                 && (!new_refused
                                     || self
                                         .walker
                                         .check_way(old, 1500.0)
+                                        .is_some_and(|c| c.refused.is_none())))
+                                // As the window since the forty-sixth round:
+                                // farther off it, while its rest walks.
+                                || (!new_refused
+                                    && route::keeps_shown_far(old, &shown, feet)
+                                    && self
+                                        .walker
+                                        .check_way(&route::rest_from(old, feet), 1500.0)
                                         .is_some_and(|c| c.refused.is_none()))
                         });
                     // As the window: a newer way that turns back while the
@@ -1409,6 +1446,21 @@ impl Follow {
                         let _ =
                             writeln!(out, "{t:.3}\tthe shown leg kept (the newer way turns back)");
                     } else {
+                        // Why the shown way gave way (since the forty-sixth
+                        // round, for the notes).
+                        if let Some(old) = self.way.as_ref() {
+                            let (o, n) =
+                                (route::next_turn(old, feet), route::next_turn(&shown, feet));
+                            let _ = writeln!(
+                                out,
+                                "{t:.3}\tthe shown way gives way: off it {:.0}, its rest {:.0}, the newer {:.0}{}{}",
+                                route::off_way(old, feet),
+                                o.map_or(f64::NAN, |x| x.left),
+                                n.map_or(f64::NAN, |x| x.left),
+                                if self.shown_refused { ", shown refused" } else { "" },
+                                if held_now { ", held" } else { "" }
+                            );
+                        }
                         self.way = Some(shown);
                         self.crossings = shown_crossings;
                         self.shown_check = shown_check.clone();
@@ -1692,12 +1744,14 @@ fn run() -> Result<(), E> {
                 walked: 0.0,
                 last_t: 0.0,
                 press_end: 0.0,
+                planned: String::new(),
             }),
         shown_check: None,
         go_kept: None,
         held_kept: None,
         speed: play.walk_speed.unwrap_or(300.0),
         sloppy_counts: sloppy_counts.clone(),
+        words_said: String::new(),
     };
     let (_, counts) = fo4_play::new_game_with(args, Some(Box::new(follow)), play.run_options())?;
     for (k, v) in &counts {

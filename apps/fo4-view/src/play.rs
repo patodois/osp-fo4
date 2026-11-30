@@ -2197,12 +2197,12 @@ mod enabled {
     // The line's words are fo4-play's (`fo4_play::words`, since the
     // forty-sixth round), so that `route_walk`'s person reads what the
     // window shows.
-    #[cfg(test)]
-    pub use fo4_play::words::{route_line, turn_after};
     pub use fo4_play::words::{
         aim_line, cue_side, go_round_kept, route_line_door, GoRoundKept, CUE_STRAIGHT,
         HOLD_SAID_WITHIN,
     };
+    #[cfg(test)]
+    pub use fo4_play::words::{route_line, turn_after};
 
     /// Whether a hold is a shut door the person opens with E: its
     /// reference's base is a door record and the held doors' reading holds
@@ -4249,24 +4249,40 @@ mod enabled {
                                                     let new_refused = check
                                                         .as_ref()
                                                         .is_some_and(|c| c.refused.is_some());
-                                                    let stays = shown_fine
-                                                        && !held_now
-                                                        && fo4_play::route::keeps_shown_over(
+                                                    let near = fo4_play::route::keeps_shown_over(
+                                                        &old.points,
+                                                        &new.points,
+                                                        feet,
+                                                        new_refused,
+                                                    ) && (!new_refused
+                                                        || self
+                                                            .walker
+                                                            .check_way(
+                                                                &old.points,
+                                                                ROUTE_CHECK_STEP,
+                                                            )
+                                                            .is_some_and(|c| c.refused.is_none()));
+                                                    // Farther off it (since the
+                                                    // forty-sixth round), while
+                                                    // its rest walks from the feet.
+                                                    let far = !new_refused
+                                                        && fo4_play::route::keeps_shown_far(
                                                             &old.points,
                                                             &new.points,
                                                             feet,
-                                                            new_refused,
                                                         )
-                                                        && (!new_refused
-                                                            || self
-                                                                .walker
-                                                                .check_way(
+                                                        && self
+                                                            .walker
+                                                            .check_way(
+                                                                &fo4_play::route::rest_from(
                                                                     &old.points,
-                                                                    ROUTE_CHECK_STEP,
-                                                                )
-                                                                .is_some_and(|c| {
-                                                                    c.refused.is_none()
-                                                                }));
+                                                                    feet,
+                                                                ),
+                                                                ROUTE_CHECK_STEP,
+                                                            )
+                                                            .is_some_and(|c| c.refused.is_none());
+                                                    let stays =
+                                                        shown_fine && !held_now && (near || far);
                                                     (
                                                         stays
                                                             || self.walker.keeps_leg(
@@ -6150,7 +6166,7 @@ mod enabled {
             ]));
             assert_eq!(
                 route_line([0.0; 3], Some(0.0), &Aim::Target(to), Some(&w)),
-                "objective: 1000 units - next turn 400 units to the left (way 1800)"
+                "objective: 1000 units - next turn 400 units to the left, then turn right (way 1800)"
             );
             // Past the last corner: the end's side and the way left.
             assert_eq!(
@@ -6408,7 +6424,7 @@ mod enabled {
             };
             assert_eq!(
                 line(part.clone()),
-                "objective: 1000 units - next turn 400 units to the left (way 1800, checked 650 units ahead)"
+                "objective: 1000 units - next turn 400 units to the left, then turn right (way 1800, checked 650 units ahead)"
             );
             assert!(line(WayCheck {
                 whole: true,
@@ -6469,7 +6485,7 @@ mod enabled {
             };
             assert_eq!(
                 line(far.clone()),
-                "objective: 1000 units - next turn 400 units to the left (way 1800)"
+                "objective: 1000 units - next turn 400 units to the left, then turn right (way 1800)"
             );
             let near = route_line_checked(
                 [0.0, 400.0, 0.0],
@@ -6536,7 +6552,7 @@ mod enabled {
             };
             assert!(
                 say([0.0, 0.0, 0.0], &creek).contains(
-                    " - cross the water 400 units ahead, then next turn 1200 units ahead (way "
+                    " - cross the water 400 units ahead, then next turn 1200 units ahead, then turn right (way "
                 ),
                 "{}",
                 say([0.0, 0.0, 0.0], &creek)
