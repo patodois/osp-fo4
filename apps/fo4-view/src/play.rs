@@ -1615,11 +1615,6 @@ mod enabled {
         /// holds it, by its own collision test (`on the left`, `back off 200
         /// units`; [`go_round_kept`]), said with the held cue.
         pub go_round: Option<String>,
-        /// The bearing (degrees from +X toward +Y) from the feet to the
-        /// way's next turn when the way shown begins behind the facing
-        /// (`fo4_play::route::turns_back`; since the forty-seventh round):
-        /// a later start's hand-over turns the view toward it.
-        pub way_behind: Option<f64>,
         /// The walker's walking world is being built again (the run is
         /// busy with it): the HUD says loading.
         pub building: bool,
@@ -4647,23 +4642,9 @@ mod enabled {
                 }
                 _ => None,
             };
-            // The way's next turn when it lies behind the facing (the
-            // hand-over turns the view toward it).
-            let way_behind = match (feet, heading, space.as_ref()) {
-                (Some(feet), Some(h), Some(space)) => a
-                    .way
-                    .as_ref()
-                    .filter(|(q, _)| &q.space == space)
-                    .and_then(|(_, w)| w.as_ref().ok())
-                    .filter(|w| fo4_play::route::turns_back(&w.points, feet, facing_point(feet, h)))
-                    .and_then(|w| fo4_play::route::next_turn(&w.points, feet))
-                    .map(|t| (t.at[1] - feet[1]).atan2(t.at[0] - feet[0]).to_degrees()),
-                _ => None,
-            };
             if let Ok(mut s) = self.seen.lock() {
                 s.objective_aim = line;
                 s.go_round = go;
-                s.way_behind = way_behind;
             }
         }
 

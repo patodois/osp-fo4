@@ -1037,25 +1037,6 @@ impl Follow {
             p.facing = self.walker.log.borrow().looks.last().map_or(0.0, |l| l.1);
             p.next_read = t;
             p.last_t = t;
-            // As the window since the forty-seventh round: the hand-over's
-            // view turned toward a way that begins behind it.
-            self.heading = Some(p.facing);
-            if !self.round40 && self.way_turns_back(feet) {
-                if let Some(nt) = self.way.as_ref().and_then(|w| route::next_turn(w, feet)) {
-                    let h = (nt.at[1] - feet[1]).atan2(nt.at[0] - feet[0]).to_degrees();
-                    let _ = writeln!(
-                        self.lines.borrow_mut(),
-                        "{t:.3}\tthe hand-over's view turned from {:.0} to {:.0}, toward the way",
-                        p.facing.rem_euclid(360.0),
-                        h.rem_euclid(360.0)
-                    );
-                    p.facing = h;
-                    self.walker.push_command(Event {
-                        t,
-                        command: Command::Face(h.rem_euclid(360.0)),
-                    });
-                }
-            }
         }
         let dt = (t - p.last_t).max(0.0);
         p.last_t = t;
