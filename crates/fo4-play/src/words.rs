@@ -408,12 +408,19 @@ pub fn route_line(
                 } else {
                     ""
                 };
-                let then = turn_after(&crate::route::turns(&w.points), feet, t.at)
-                    .map(|s| format!(", then {s}"))
-                    .unwrap_or_default();
                 // Water the way crosses before the turn: said first,
                 // with where it lies (since the forty-fifth round).
                 let cross = crossing_words(w, feet, heading, ground(feet, t.at));
+                // A narrow crossing within [`crate::route::NARROW_SAID_WITHIN`]
+                // past the turn: said after it, in place of how the way
+                // turns there (since the forty-eighth round).
+                let then =
+                    match narrow_after_turn(w, feet, heading, &t).filter(|_| cross.is_empty()) {
+                        Some(n) => n,
+                        None => turn_after(&crate::route::turns(&w.points), feet, t.at)
+                            .map(|s| format!(", then {s}"))
+                            .unwrap_or_default(),
+                    };
                 format!(
                     "objective: {door}{d:.0} units - {cross}{back}next turn {:.0} units {side}{then} (way {:.0})",
                     ground(feet, t.at),
@@ -464,6 +471,31 @@ pub fn crossing_words(
             None => String::new(),
         },
     }
+}
+
+/// The words for a narrow crossing that comes after the next turn `t`
+/// but within [`crate::route::NARROW_SAID_WITHIN`] along the way from the
+/// feet (viewer policy since the forty-eighth round: the 46th L read `next
+/// turn 264 units to the left` 485 units from the footbridge's entrance
+/// and first read `narrow crossing` at 361 units, the deck left of the
+/// crosshair): `, then narrow crossing 220 units on` (counted from the
+/// turn), with how far to line up with its entrance's axis; `None` when
+/// none.
+pub fn narrow_after_turn(
+    w: &crate::route::Way,
+    feet: [f64; 3],
+    heading: Option<f64>,
+    t: &crate::route::Turn,
+) -> Option<String> {
+    let (_, l) = crate::route::narrow_ahead(w, feet, crate::route::NARROW_SAID_WITHIN)?;
+    let to_turn = crate::route::along(&w.points, feet, t.at);
+    (l > to_turn + 1.0).then(|| {
+        format!(
+            ", then narrow crossing {:.0} units on{}",
+            l - to_turn,
+            line_up_words(w, feet, heading)
+        )
+    })
 }
 
 /// The words for lining up with a narrow stretch near ahead
@@ -588,6 +620,9 @@ pub struct Reading {
     /// Units to step sideways first to line up with a narrow crossing
     /// (`line up 80 units to the left`: 80; to the right negative).
     pub line_up: f64,
+    /// The drop words said with the turn ([`with_edges`]; since the
+    /// forty-eighth round).
+    pub drops: Edges,
 }
 
 /// How far a person turns for each side word (degrees): `bear`, `to the
@@ -653,6 +688,22 @@ fn units(s: &str) -> Option<(f64, &str)> {
 /// when no turn comes first). Words it does not know read as standing
 /// still.
 pub fn reading(line: &str) -> Reading {
+    // `face about, then ...` at the opening (since the forty-eighth
+    // round): the rest read from the facing turned about, then the turn
+    // about added; not a return.
+    if let Some(i) = line.find(" - face about, then ") {
+        let rest = format!(
+            "{} - {}",
+            &line[..i],
+            &line[i + " - face about, then ".len()..]
+        );
+        let mut r = reading(&rest);
+        r.turn = (r.turn + READ_BACK + 180.0).rem_euclid(360.0) - 180.0;
+        if r.turn == -180.0 {
+            r.turn = READ_BACK;
+        }
+        return r;
+    }
     let mut r = Reading::default();
     let line = line.trim();
     // The way's words without the brackets after them.
@@ -735,6 +786,11 @@ pub fn reading(line: &str) -> Reading {
         return r;
     };
     let mut w = words.trim();
+    // The facing falls (since the forty-eighth round).
+    if let Some(x) = w.strip_prefix("drop ahead, ") {
+        r.drops.ahead = true;
+        w = x;
+    }
     // Water or a narrow crossing said before the turn: walk there first.
     for lead in ["cross the water ", "narrow crossing "] {
         if let Some(x) = w.strip_prefix(lead) {
@@ -769,6 +825,9 @@ pub fn reading(line: &str) -> Reading {
                 Some((m, t)) => (m, Some(t)),
                 None => (rest, None),
             };
+            r.drops.left = main.contains("drop on the left") || main.contains("drop on both");
+            r.drops.right = main.contains("drop on the right") || main.contains("drop on both");
+            r.drops.past = main.contains("drop past it");
             let (t, side) = side_turn(main);
             r.turn = t;
             r.side = side;
@@ -807,6 +866,346 @@ pub fn reading(line: &str) -> Reading {
         }
     }
     r
+}
+
+/// Where a walk of the person's keys toward the way's next turn meets a
+/// fall the walker cannot climb back (`crate::walker::KEYS_FALL`; viewer
+/// policy since the forty-eighth round: the 46th F faced 146 degrees,
+/// read `next turn 955 units ahead, bear right` for a turn at 121, bore
+/// right by 7 and stepped off the deck's approach, a fall of 387 units,
+/// while the straight walk to the turn stays on the deck): the facing
+/// itself (`ahead`), a walk [`EDGE_AIM`] degrees left or right of the
+/// turn's bearing, and a walk on past the turn along the same bearing
+/// (`past`), each for at most [`EDGE_LOOK`] units.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Edges {
+    pub ahead: bool,
+    pub left: bool,
+    pub right: bool,
+    pub past: bool,
+}
+
+/// How far (units) and how many degrees off the turn's bearing the walks
+/// of [`Edges`] look; how far the feet move or the facing turns (units,
+/// degrees) before [`EdgeCache`] looks again.
+pub const EDGE_LOOK: f64 = 300.0;
+pub const EDGE_AIM: f64 = 20.0;
+pub const EDGE_AGAIN: f64 = 32.0;
+pub const EDGE_AGAIN_TURN: f64 = 10.0;
+
+/// The [`Edges`] about the turn at `to` from `feet` facing `heading`
+/// (degrees from +X toward +Y), where `falls(from, bearing, units)` says
+/// whether the person's forward key held that far from `from` at that
+/// bearing falls (`crate::walker::Walker::keys_fall`). The facing is
+/// looked along only when it lies more than [`CUE_STRAIGHT`] off the
+/// turn's bearing (else it is the walk to the turn); the walk past the
+/// turn only for a turn that is not the way's end (`last`).
+pub fn edges(
+    feet: [f64; 3],
+    heading: Option<f64>,
+    to: [f64; 3],
+    last: bool,
+    falls: impl Fn([f64; 3], f64, f64) -> bool,
+) -> Edges {
+    let d = (to[0] - feet[0]).hypot(to[1] - feet[1]);
+    if d < 1.0 {
+        return Edges::default();
+    }
+    let look = d.min(EDGE_LOOK);
+    let b = (to[1] - feet[1]).atan2(to[0] - feet[0]).to_degrees();
+    let off = |h: f64| ((h - b + 180.0).rem_euclid(360.0) - 180.0).abs();
+    Edges {
+        ahead: heading.is_some_and(|h| off(h) > CUE_STRAIGHT && falls(feet, h, look)),
+        left: falls(feet, b + EDGE_AIM, look),
+        right: falls(feet, b - EDGE_AIM, look),
+        past: !last && falls(to, b, d.min(EDGE_LOOK)),
+    }
+}
+
+/// [`Edges`] kept between frames: looked for again when the turn changes,
+/// the feet move [`EDGE_AGAIN`] units or the facing turns
+/// [`EDGE_AGAIN_TURN`] degrees.
+#[derive(Debug, Clone, Default)]
+pub struct EdgeCache {
+    at: Option<([f64; 3], Option<f64>, [f64; 3])>,
+    edges: Edges,
+}
+
+impl EdgeCache {
+    /// The edges about the turn at `to` ([`edges`]), looked for again only
+    /// when due.
+    pub fn get(
+        &mut self,
+        feet: [f64; 3],
+        heading: Option<f64>,
+        to: [f64; 3],
+        last: bool,
+        falls: impl Fn([f64; 3], f64, f64) -> bool,
+    ) -> Edges {
+        let due = self.at.is_none_or(|(f, h, t)| {
+            t != to
+                || (f[0] - feet[0]).hypot(f[1] - feet[1]) > EDGE_AGAIN
+                || match (h, heading) {
+                    (Some(a), Some(b)) => {
+                        ((a - b + 180.0).rem_euclid(360.0) - 180.0).abs() > EDGE_AGAIN_TURN
+                    }
+                    (a, b) => a.is_some() != b.is_some(),
+                }
+        });
+        if due {
+            self.edges = edges(feet, heading, to, last, falls);
+            self.at = Some((feet, heading, to));
+        }
+        self.edges
+    }
+
+    /// Forgets the edges (no way shown).
+    pub fn clear(&mut self) {
+        self.at = None;
+        self.edges = Edges::default();
+    }
+}
+
+/// The objective aid's line with its drop words ([`Edges`]): `drop
+/// ahead, ` after the distance when the facing falls, and after the next
+/// turn's side `, drop on the left` (`on the right`, `on both sides`) and
+/// `, drop past it`. A line with no `next turn` is as it was.
+pub fn with_edges(line: &str, e: Edges) -> String {
+    let Some(i) = line.find("next turn ") else {
+        return line.to_string();
+    };
+    let mut out = line.to_string();
+    // After the side words of the turn.
+    let side_end = line[i..].find(" units ").and_then(|u| {
+        let at = i + u + " units ".len();
+        [
+            "ahead, bear left",
+            "ahead, bear right",
+            "to the left",
+            "to the right",
+            "behind you",
+            "ahead",
+            "here",
+        ]
+        .iter()
+        .find(|w| line[at..].starts_with(*w))
+        .map(|w| at + w.len())
+    });
+    if let Some(end) = side_end {
+        let mut tail = String::new();
+        match (e.left, e.right) {
+            (true, true) => tail.push_str(", drop on both sides"),
+            (true, false) => tail.push_str(", drop on the left"),
+            (false, true) => tail.push_str(", drop on the right"),
+            _ => {}
+        }
+        if e.past {
+            tail.push_str(", drop past it");
+        }
+        out.insert_str(end, &tail);
+    }
+    if e.ahead {
+        // Said first, after the distance (`objective: N units - `).
+        let at = line.find(" - ").map_or(i, |k| k + " - ".len());
+        out.insert_str(at, "drop ahead, ");
+    }
+    out
+}
+
+/// The held cue with the way to go round what holds the walker (the
+/// window's `hud::blocked_with_way`, kept here since the forty-eighth
+/// round so that `route_walk`'s person reads the same words): when the
+/// objective aid has a way (`aim`, its line), the held cue is followed by
+/// the way round the walker's own collision test found (`round`: `on the
+/// left`, `back off 60 units, then on the right`, `way out: sharp left`)
+/// and ONE piece of the way's words after it ([`first_piece`]; viewer
+/// policy since the forty-eighth round: the 46th F read `... back off 130
+/// units, then on the right, then turn back, next turn 530 units...` cut
+/// at the window's edge); the rest of the way's words return when the
+/// block clears. Without a way round, the way's piece as `go round: ...`;
+/// without a line, or with one that names no way, the cue alone.
+pub fn blocked_with_way(cue: String, aim: Option<&str>, round: Option<&str>) -> String {
+    if !cue.starts_with("blocked") {
+        return cue;
+    }
+    let what = aim.filter(|a| a.contains("(way ")).map(|aim| {
+        let what = match aim.split_once(" - ") {
+            Some((_, rest)) => rest,
+            None => aim.strip_prefix("objective: ").unwrap_or(aim),
+        };
+        first_piece(what.split(" (way ").next().unwrap_or(what))
+    });
+    match (round, what) {
+        (Some(r), w) => {
+            let first = if r.starts_with("on the") {
+                format!("go round {r}")
+            } else {
+                r.to_string()
+            };
+            // The way's own words for a hold the walker is at say the
+            // same thing again: the walker's alone.
+            match w.filter(|w| !w.starts_with("held ")) {
+                Some(w) => format!("{cue} - {first}, then {w}"),
+                None => format!("{cue} - {first}"),
+            }
+        }
+        (None, Some(w)) => format!("{cue} - go round: {w}"),
+        (None, None) => cue,
+    }
+}
+
+/// The first instruction of the objective aid's words (after the
+/// distance, without the brackets): the facing words (`face about, then`,
+/// `drop ahead, `, `turn back, `) left out, cut at its first `, then `,
+/// with the drop and line-up words after its side left out: `next turn 530
+/// units behind you`, `cross the water 300 units ahead, bear left`, `held
+/// 35 units to the right, back off 200 units` (since the forty-eighth
+/// round).
+pub fn first_piece(words: &str) -> String {
+    let mut w = words.trim();
+    for lead in ["face about, then ", "drop ahead, ", "turn back, "] {
+        if let Some(x) = w.strip_prefix(lead) {
+            w = x;
+        }
+    }
+    let head = w.split(", then ").next().unwrap_or(w);
+    let mut out = head.to_string();
+    for tail in [", drop on ", ", drop past it", ", line up "] {
+        if let Some(i) = out.find(tail) {
+            out.truncate(i);
+        }
+    }
+    out
+}
+
+/// Shorter forms of a status line, longest first, for a window too narrow
+/// to show it whole (viewer policy since the forty-eighth round): the
+/// line; without what the way's brackets say after its length (`, checked
+/// 6256 units ahead`); without the brackets; without the turn after the
+/// next one (`, then sharp right`); without the drop words; a held cue's
+/// line ([`blocked_with_way`]) at last without the way's piece after the
+/// way round.
+pub fn shorter(line: &str) -> Vec<String> {
+    let mut v = vec![line.to_string()];
+    let mut cur = line.to_string();
+    // The brackets' check.
+    if let Some(i) = cur.rfind(" (way ") {
+        if let Some(c) = cur[i..].find(", ") {
+            let mut x = cur[..i + c].to_string();
+            x.push(')');
+            cur = x;
+            v.push(cur.clone());
+        }
+    }
+    // The brackets.
+    if let Some(i) = cur.rfind(" (way ") {
+        cur.truncate(i);
+        v.push(cur.clone());
+    }
+    // The turn after the next one: the last `, then ` after `next turn`.
+    if let Some(n) = cur.find("next turn ") {
+        if let Some(j) = cur[n..].find(", then ") {
+            cur.truncate(n + j);
+            v.push(cur.clone());
+        }
+    }
+    for tail in [
+        ", drop past it",
+        ", drop on both sides",
+        ", drop on the left",
+        ", drop on the right",
+    ] {
+        if let Some(i) = cur.find(tail) {
+            cur.replace_range(i..i + tail.len(), "");
+        }
+    }
+    if v.last() != Some(&cur) {
+        v.push(cur.clone());
+    }
+    // A held cue's line: at last the way round alone (the piece after it
+    // returns when the block clears).
+    if cur.starts_with("blocked") {
+        if let Some(i) = cur.rfind(", then ") {
+            if !cur[i + ", then ".len()..].starts_with("on the") {
+                cur.truncate(i);
+                v.push(cur);
+            }
+        }
+    }
+    v
+}
+
+/// The later start's opening said as a facing instruction (viewer policy
+/// since the forty-eighth round: the fork's later start opened with `turn
+/// back, next turn 1016 units behind you` in 10 of 10 sloppy walks, and the
+/// view is not turned): from the hand-over until the facing has turned
+/// [`OPENING_TURNED`] degrees from its first or the feet moved
+/// [`OPENING_MOVED`] units, a way whose next turn lies behind is said as
+/// `face about, then next turn N units ahead` (the side said from the
+/// facing turned about), not as a return.
+#[derive(Debug, Clone, Default)]
+pub struct Opening {
+    start: Option<([f64; 3], Option<f64>)>,
+    done: bool,
+}
+pub const OPENING_TURNED: f64 = 120.0;
+pub const OPENING_MOVED: f64 = 96.0;
+
+impl Opening {
+    /// Whether the opening still stands with the feet and facing now (the
+    /// first call is the hand-over's).
+    pub fn stands(&mut self, feet: [f64; 3], heading: Option<f64>) -> bool {
+        if self.done {
+            return false;
+        }
+        let (f0, h0) = *self.start.get_or_insert((feet, heading));
+        let turned = match (h0, heading) {
+            (Some(a), Some(b)) => {
+                ((a - b + 180.0).rem_euclid(360.0) - 180.0).abs() > OPENING_TURNED
+            }
+            _ => false,
+        };
+        if turned || (f0[0] - feet[0]).hypot(f0[1] - feet[1]) > OPENING_MOVED {
+            self.done = true;
+        }
+        !self.done
+    }
+}
+
+/// [`route_line_door`] at the opening ([`Opening`]): where its next turn
+/// lies behind the facing (`turn back`), the words from the facing turned
+/// about, after `face about, then `; else the line as it is. `drops`
+/// gives the drop words ([`with_edges`]) for the facing it is said from.
+#[allow(clippy::too_many_arguments)]
+pub fn route_line_opening(
+    feet: [f64; 3],
+    heading: Option<f64>,
+    aim: &crate::objective::Aim,
+    way: Option<&Result<crate::route::Way, String>>,
+    check: Option<&crate::walker::WayCheck>,
+    door: bool,
+    opening: bool,
+    mut drops: impl FnMut(Option<f64>) -> Option<Edges>,
+) -> String {
+    let line = route_line_door(feet, heading, aim, way, check, door);
+    let about = heading.map(|h| (h + 180.0).rem_euclid(360.0));
+    if opening && line.contains("turn back, next turn ") {
+        let l = route_line_door(feet, about, aim, way, check, door);
+        if l.contains("next turn ") && !l.contains("turn back, ") {
+            let l = match drops(about) {
+                Some(e) => with_edges(&l, e),
+                None => l,
+            };
+            let at = l.find(" - ").map_or(0, |k| k + " - ".len());
+            let mut out = l;
+            out.insert_str(at, "face about, then ");
+            return out;
+        }
+    }
+    match drops(heading) {
+        Some(e) => with_edges(&line, e),
+        None => line,
+    }
 }
 
 #[cfg(test)]
@@ -1262,5 +1661,213 @@ mod tests {
         );
         assert_eq!(w.as_deref(), Some("on the right"));
         assert_eq!(asked.borrow().len(), n);
+    }
+
+    fn way_of(points: Vec<[f64; 3]>) -> crate::route::Way {
+        crate::route::Way {
+            points,
+            length: 0.0,
+            cells: 0,
+            meshes: 0,
+            triangles: 0,
+            expanded: 0,
+            snapped: [0.0; 2],
+            crossings: Vec::new(),
+            narrows: Vec::new(),
+            narrow_half: Vec::new(),
+        }
+    }
+
+    /// The 46th F faced 146 degrees, read `next turn 955 units ahead, bear
+    /// right` for a turn at 121 degrees, bore right by 7 and fell off the
+    /// deck's approach: the walk of the facing, and of 20 degrees left of
+    /// the turn, fall. The line now says so, and a person who obeys it
+    /// turns as said and one look step more away from the drop.
+    #[test]
+    fn a_turn_beside_a_drop_is_said_with_the_drop() {
+        use crate::objective::Aim;
+        let (sn, cs) = 121.0_f64.to_radians().sin_cos();
+        let turn = [955.0 * cs, 955.0 * sn, 0.0];
+        let way = way_of(vec![
+            [0.0; 3],
+            turn,
+            [turn[0] - 800.0, turn[1] + 600.0, 0.0],
+        ]);
+        // Headings from 130 to 175 degrees walk off the edge.
+        let falls = |_: [f64; 3], h: f64, _: f64| (130.0..=175.0).contains(&h.rem_euclid(360.0));
+        let e = edges([0.0; 3], Some(146.0), turn, false, falls);
+        assert_eq!(
+            e,
+            Edges {
+                ahead: true,
+                left: true,
+                right: false,
+                past: false
+            }
+        );
+        let line = route_line(
+            [0.0; 3],
+            Some(146.0),
+            &Aim::Target(way.points[2]),
+            Some(&Ok(way)),
+        );
+        assert!(
+            line.contains("next turn 955 units ahead, bear right"),
+            "{line}"
+        );
+        let said = with_edges(&line, e);
+        assert!(
+            said.contains(" - drop ahead, next turn 955 units ahead, bear right, drop on the left"),
+            "{said}"
+        );
+        let r = reading(&said);
+        assert_eq!((r.turn, r.walk), (-READ_BEAR, 955.0));
+        assert_eq!(r.drops, e);
+        // Nothing falls: the line as it was.
+        assert_eq!(with_edges(&line, Edges::default()), line);
+        let none = edges(
+            [0.0; 3],
+            Some(146.0),
+            turn,
+            false,
+            |_: [f64; 3], _: f64, _: f64| false,
+        );
+        assert_eq!(none, Edges::default());
+        // Kept while the feet and the facing stay.
+        let mut c = EdgeCache::default();
+        let n = std::cell::Cell::new(0);
+        let count = |f: [f64; 3], h: f64, u: f64| {
+            n.set(n.get() + 1);
+            falls(f, h, u)
+        };
+        let _ = c.get([0.0; 3], Some(146.0), turn, false, count);
+        let k = n.get();
+        assert_eq!(c.get([10.0, 0.0, 0.0], Some(150.0), turn, false, count), e);
+        assert_eq!(n.get(), k);
+        let _ = c.get([40.0, 0.0, 0.0], Some(150.0), turn, false, count);
+        assert!(n.get() > k);
+    }
+
+    /// The 46th F read `... back off 130 units, then on the right, then
+    /// turn back, next turn 530 units...`, cut at the window's edge: a held
+    /// cue says the way round and one piece of the way's words.
+    #[test]
+    fn a_held_cue_says_the_way_round_and_one_piece_after_it() {
+        let cue = "blocked - low obstacle at your left (a fixed piece)".to_string();
+        let aim = "objective: 9448 units - drop ahead, turn back, next turn 530 units behind you, drop on the left, then sharp right (way 12474, checked 5538 units ahead)";
+        assert_eq!(
+            blocked_with_way(cue.clone(), Some(aim), Some("back off 130 units, then on the right")),
+            "blocked - low obstacle at your left (a fixed piece) - back off 130 units, then on the right, then next turn 530 units behind you"
+        );
+        assert_eq!(
+            first_piece(
+                "cross the water 300 units ahead, bear left, then next turn 900 units to the right"
+            ),
+            "cross the water 300 units ahead, bear left"
+        );
+        assert_eq!(
+            first_piece("narrow crossing 271 units ahead, bear left, line up 68 units to the right, then next turn 1171 units ahead"),
+            "narrow crossing 271 units ahead, bear left"
+        );
+        assert_eq!(
+            blocked_with_way(cue.clone(), Some(aim), None),
+            "blocked - low obstacle at your left (a fixed piece) - go round: next turn 530 units behind you"
+        );
+        // The person reads the way round alone first.
+        let r = reading(&blocked_with_way(
+            cue,
+            Some(aim),
+            Some("back off 130 units, then on the right"),
+        ));
+        assert_eq!(r.back, 130.0);
+        // A status line's shorter forms, the last without the turn after.
+        let s = shorter("objective: 9448 units - next turn 530 units ahead, bear left, drop on the left, then sharp right (way 12474, checked 5538 units ahead)");
+        assert_eq!(s[1], "objective: 9448 units - next turn 530 units ahead, bear left, drop on the left, then sharp right (way 12474)");
+        assert_eq!(s[2], "objective: 9448 units - next turn 530 units ahead, bear left, drop on the left, then sharp right");
+        assert_eq!(
+            s[3],
+            "objective: 9448 units - next turn 530 units ahead, bear left, drop on the left"
+        );
+        assert_eq!(
+            s[4],
+            "objective: 9448 units - next turn 530 units ahead, bear left"
+        );
+    }
+
+    /// The fork's later start opened with `turn back, next turn 1016 units
+    /// behind you` in 10 of 10 sloppy walks: at the hand-over a way behind
+    /// is said as a facing instruction, read as a turn about and not as a
+    /// return, once, until the person has turned or walked on.
+    #[test]
+    fn the_opening_says_a_way_behind_as_a_facing_instruction() {
+        use crate::objective::Aim;
+        let way = way_of(vec![[0.0; 3], [-1016.0, 0.0, 0.0], [-1016.0, 900.0, 0.0]]);
+        let aim = Aim::Target([-1016.0, 900.0, 0.0]);
+        let w = Ok(way);
+        let plain = route_line_opening(
+            [0.0; 3],
+            Some(0.0),
+            &aim,
+            Some(&w),
+            None,
+            false,
+            false,
+            |_| None,
+        );
+        assert!(
+            plain.contains("turn back, next turn 1016 units behind you"),
+            "{plain}"
+        );
+        let said = route_line_opening(
+            [0.0; 3],
+            Some(0.0),
+            &aim,
+            Some(&w),
+            None,
+            false,
+            true,
+            |_| None,
+        );
+        assert!(
+            said.contains(" - face about, then next turn 1016 units ahead, then turn right"),
+            "{said}"
+        );
+        assert!(!said.contains("turn back"), "{said}");
+        let r = reading(&said);
+        assert_eq!((r.turn, r.walk, r.turn_back), (READ_BACK, 1016.0, false));
+        assert_eq!(r.then, -READ_SIDE);
+        // Once: it stands until the facing turns or the feet walk on.
+        let mut o = Opening::default();
+        assert!(o.stands([0.0; 3], Some(0.0)));
+        assert!(o.stands([20.0, 0.0, 0.0], Some(60.0)));
+        assert!(!o.stands([20.0, 0.0, 0.0], Some(170.0)));
+        assert!(!o.stands([0.0; 3], Some(0.0)));
+        let mut o = Opening::default();
+        assert!(o.stands([0.0; 3], Some(0.0)));
+        assert!(!o.stands([100.0, 0.0, 0.0], Some(0.0)));
+    }
+
+    /// The 46th L read `next turn 264 units to the left` 485 units from
+    /// the footbridge's entrance and first read `narrow crossing` at 361: a
+    /// narrow crossing within 600 units along the way past the next turn is
+    /// said with the turn, in place of how the way turns there.
+    #[test]
+    fn a_narrow_crossing_past_the_next_turn_is_said_with_it() {
+        use crate::objective::Aim;
+        let mut w = way_of(vec![[0.0; 3], [0.0, 300.0, 0.0], [900.0, 300.0, 0.0]]);
+        w.narrows = vec![[[200.0, 300.0, 0.0], [320.0, 300.0, 0.0]]];
+        w.narrow_half = vec![40.0];
+        let to = Aim::Target([900.0, 300.0, 0.0]);
+        let line = route_line([0.0; 3], Some(90.0), &to, Some(&Ok(w.clone())));
+        assert!(
+            line.contains("next turn 300 units ahead, then narrow crossing 200 units on"),
+            "{line}"
+        );
+        // Farther than 600 along: the turn's own words.
+        let line = route_line([0.0, -200.0, 0.0], Some(90.0), &to, Some(&Ok(w)));
+        assert!(
+            line.contains("next turn 500 units ahead, then turn right"),
+            "{line}"
+        );
     }
 }

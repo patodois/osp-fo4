@@ -82,36 +82,9 @@ const ARRIVED: f64 = 300.0;
 /// cue says it.
 const HELD_SECONDS: f64 = 0.5;
 
-/// The window's `hud::blocked_with_way`, mirrored (the viewer's HUD is
-/// built without fo4-play): the held cue, then the way round, then the
-/// way's own next instruction.
-fn blocked_with_way(cue: String, aim: Option<&str>, round: Option<&str>) -> String {
-    if !cue.starts_with("blocked") {
-        return cue;
-    }
-    let what = aim.filter(|a| a.contains("(way ")).map(|aim| {
-        let what = match aim.split_once(" - ") {
-            Some((_, rest)) => rest,
-            None => aim.strip_prefix("objective: ").unwrap_or(aim),
-        };
-        what.split(" (way ").next().unwrap_or(what)
-    });
-    match (round, what) {
-        (Some(r), w) => {
-            let first = if r.starts_with("on the") {
-                format!("go round {r}")
-            } else {
-                r.to_string()
-            };
-            match w.filter(|w| !w.starts_with("held ")) {
-                Some(w) => format!("{cue} - {first}, then {w}"),
-                None => format!("{cue} - {first}"),
-            }
-        }
-        (None, Some(w)) => format!("{cue} - go round: {w}"),
-        (None, None) => cue,
-    }
-}
+/// The window's `hud::blocked_with_way` (`fo4_play::words`, since the
+/// forty-eighth round).
+use fo4_play::words::blocked_with_way;
 
 struct Follow {
     walker: Walker,
@@ -196,6 +169,15 @@ struct Follow {
     /// at the first step at or after each second, the walker's state and
     /// what its keys walk from there in eight directions (`probe:` lines).
     probe_at: Vec<f64>,
+    /// The window's drop words about the next turn (since the
+    /// forty-eighth round; `FO4_ROUTE_WALK_NO_EDGES=1` leaves them out,
+    /// for a comparison).
+    edge_cache: fo4_play::words::EdgeCache,
+    no_edges: bool,
+    /// The later start's opening (`fo4_play::words::Opening`, since the
+    /// forty-eighth round; `FO4_ROUTE_WALK_NO_OPENING=1` leaves it out).
+    opening: fo4_play::words::Opening,
+    no_opening: bool,
 }
 
 /// The held cue kept (`hud::HeldKept`): its words, toward the contact, the
@@ -312,12 +294,29 @@ impl Sloppy {
                 Step::Turn(-a),
             ]);
         }
-        let t = self.steps_of(r.turn);
+        // Drop words said with the turn (since the forty-eighth round): the
+        // person turns the words' exact steps, one more away from a drop
+        // on one side, and walks no farther than said past a drop beyond.
+        let d = r.drops;
+        let careful = d != fo4_play::words::Edges::default();
+        let t = if careful {
+            let away = match (d.left, d.right) {
+                (true, false) => -Self::LOOK_STEP,
+                (false, true) => Self::LOOK_STEP,
+                _ => 0.0,
+            };
+            (r.turn / Self::LOOK_STEP).round() * Self::LOOK_STEP + away
+        } else {
+            self.steps_of(r.turn)
+        };
         if t != 0.0 {
             v.push(Step::Turn(t));
         }
         if r.walk > 0.0 {
             self.over = self.unit();
+            if d.past {
+                self.over *= 0.1;
+            }
             let then = self.steps_of(r.then);
             v.push(Step::Walk(r.walk * (1.0 + self.over) / speed, then));
             if let Some(l) = r.aside {
@@ -735,6 +734,43 @@ impl Follow {
             .walker
             .go_round(feet, [cs, sn], None, self.way.as_deref());
         let _ = writeln!(out, "{t:.3}\tprobe: go round from the facing: {go:?}");
+        // Since the forty-eighth round: the way's next turn, the copy's walk
+        // straight to it, and the forward key held 400 units at headings
+        // about its bearing (the lowest feet on each walk).
+        if let Some(nt) = self
+            .way
+            .as_ref()
+            .and_then(|w| route::next_turn_with(w, feet, !self.round40))
+        {
+            let bearing = (nt.at[1] - feet[1]).atan2(nt.at[0] - feet[0]).to_degrees();
+            let trace = self.walker.walk_path_trace(feet, &[nt.at]);
+            let _ = writeln!(
+                out,
+                "{t:.3}\tprobe: next turn {:.0},{:.0},{:.0} bearing {:.0}, {:.0} units; copy straight to it: {trace:?}",
+                nt.at[0],
+                nt.at[1],
+                nt.at[2],
+                bearing.rem_euclid(360.0),
+                ground(feet, nt.at)
+            );
+            for k in -8..=8 {
+                let h = bearing + 5.0 * f64::from(k);
+                let ends: Vec<String> = [100.0, 200.0, 300.0, 400.0]
+                    .iter()
+                    .map(|u| match self.walker.keys_walk(&[(h, 1.0, *u)]) {
+                        Some((g, f)) => format!("{:.0}:{:+.0}", g[0], f[2] - feet[2]),
+                        None => "-".into(),
+                    })
+                    .collect();
+                let _ = writeln!(
+                    out,
+                    "{t:.3}\tprobe: bearing{:+} ({:.0}): gain:rise at 100/200/300/400 {}",
+                    5 * k,
+                    h.rem_euclid(360.0),
+                    ends.join(" ")
+                );
+            }
+        }
     }
 
     /// The person reads the line, turns, walks a leg, stops, reads again.
@@ -933,15 +969,32 @@ impl Follow {
         };
         let check = said.or_else(|| self.shown_check.clone());
         let aim = Aim::Target(self.to);
+        // As the window since the forty-eighth round: the opening's way
+        // behind said as a facing instruction, and the drop words about the
+        // next turn.
+        let opening = !self.no_opening && t >= self.after && self.opening.stands(feet, heading);
         let line = match way {
-            Some(w) => fo4_play::words::route_line_door(
-                feet,
-                heading,
-                &aim,
-                Some(&Ok(w)),
-                check.as_ref(),
-                false,
-            ),
+            Some(w) => {
+                let nt = route::next_turn(&w.points, feet).filter(|_| !self.no_edges);
+                let walker = &self.walker;
+                let cache = &mut self.edge_cache;
+                fo4_play::words::route_line_opening(
+                    feet,
+                    heading,
+                    &aim,
+                    Some(&Ok(w.clone())),
+                    check.as_ref(),
+                    false,
+                    opening,
+                    |h| {
+                        nt.map(|nt| {
+                            cache.get(feet, h, nt.at, nt.last, |f, hh, u| {
+                                walker.keys_fall(f, hh, u) == Some(true)
+                            })
+                        })
+                    },
+                )
+            }
             None => fo4_play::words::aim_line(feet, heading, &aim),
         };
         // The held cue (`hud::held_cue`): after half a second held, kept up
@@ -1048,6 +1101,7 @@ impl Follow {
             }
             let walking = matches!(p.doing, Some((Step::Walk(..), _)));
             let straight = (r.turn / Sloppy::LOOK_STEP).round() == 0.0
+                && !(r.drops.left ^ r.drops.right)
                 && r.back <= 0.0
                 && r.aside.is_none()
                 && r.walk > 0.0;
@@ -1939,6 +1993,10 @@ fn run() -> Result<(), E> {
             .ok()
             .map(|v| v.split(',').filter_map(|x| x.parse().ok()).collect())
             .unwrap_or_default(),
+        edge_cache: Default::default(),
+        no_edges: std::env::var("FO4_ROUTE_WALK_NO_EDGES").is_ok_and(|v| v == "1"),
+        opening: Default::default(),
+        no_opening: std::env::var("FO4_ROUTE_WALK_NO_OPENING").is_ok_and(|v| v == "1"),
     };
     let (_, counts) = fo4_play::new_game_with(args, Some(Box::new(follow)), play.run_options())?;
     for (k, v) in &counts {
@@ -1963,6 +2021,22 @@ fn run() -> Result<(), E> {
         "reversals (ways shown whose next turn lay behind the facing): {}",
         reversals.borrow()
     );
+    // Since the forty-eighth round: the falls over FALL_COUNTED units after
+    // AFTER (see `falls`).
+    {
+        let f = falls(&points, after);
+        let mut out = lines.borrow_mut();
+        for (t, z0, z1, at) in &f {
+            let _ = writeln!(
+                out,
+                "fall at {t:.2} s from {z0:.0} to {z1:.0} ({:.0} units) at {:.0},{:.0}",
+                z0 - z1,
+                at[0],
+                at[1]
+            );
+        }
+        let _ = writeln!(out, "falls over {FALL_COUNTED:.0} units: {}", f.len());
+    }
     {
         let c = said_counts.borrow();
         let _ = writeln!(
@@ -2000,6 +2074,62 @@ fn run() -> Result<(), E> {
     )?;
     Ok(())
 }
+
+/// A fall counted at the end of a walk (units; since the forty-eighth
+/// round).
+const FALL_COUNTED: f64 = 150.0;
+
+/// The falls of the track `points` from second `from` on: a block of
+/// consecutive points (one space, at most 0.1 s apart) each coming down
+/// faster than [`FALL_FAST`] units a second (no walkable slope is that
+/// steep at the walk's speed: 300 units a second on 45 degrees comes down
+/// 212), dropping more than half [`FALL_COUNTED`] in all; its height is
+/// counted from where the feet began to come down to where they stop, and
+/// it counts when that is more than [`FALL_COUNTED`] (the bundle's
+/// `falls.py` reads `play-track.txt` the same way). Second, height before
+/// and after, where.
+fn falls(points: &[fo4_vm::track::Point], from: f64) -> Vec<(f64, f64, f64, [f64; 3])> {
+    let p: Vec<&fo4_vm::track::Point> = points.iter().filter(|p| p.t >= from).collect();
+    let n = p.len();
+    let joined = |k: usize| p[k].space == p[k + 1].space && p[k + 1].t - p[k].t <= 0.1;
+    let fast = |k: usize| {
+        let dt = p[k + 1].t - p[k].t;
+        joined(k) && dt > 0.0 && (p[k + 1].pos[2] - p[k].pos[2]) / dt < -FALL_FAST
+    };
+    let mut out = Vec::new();
+    let mut k = 0;
+    while k + 1 < n {
+        if !fast(k) {
+            k += 1;
+            continue;
+        }
+        let mut j = k;
+        while j + 1 < n && fast(j) {
+            j += 1;
+        }
+        if p[k].pos[2] - p[j].pos[2] > FALL_COUNTED / 2.0 {
+            let mut a = k;
+            while a > 0 && joined(a - 1) && p[a - 1].pos[2] >= p[a].pos[2] - 0.01 {
+                a -= 1;
+            }
+            let mut b = j;
+            while b + 1 < n && joined(b) && p[b + 1].pos[2] <= p[b].pos[2] + 0.01 {
+                b += 1;
+            }
+            if p[a].pos[2] - p[b].pos[2] > FALL_COUNTED {
+                out.push((p[a].t, p[a].pos[2], p[b].pos[2], p[a].pos));
+            }
+            k = b + 1;
+            continue;
+        }
+        k = j + 1;
+    }
+    out
+}
+
+/// Units a second down beyond which a point of the track is falling
+/// ([`falls`]).
+const FALL_FAST: f64 = 300.0;
 
 fn main() {
     if let Err(e) = run() {

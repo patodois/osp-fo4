@@ -520,6 +520,15 @@ pub const AHEAD_STEPS: [f64; 2] = [256.0, 128.0];
 pub const GO_ROUND_BACK_MOST: f64 = 200.0;
 pub const GO_ROUND_BACK_LEAST: f64 = 60.0;
 pub const GO_ROUND_BEHIND: f64 = 120.0;
+/// How far below where they left the ground (units) the feet of a walk of
+/// the keys may come down before it is a fall the walker cannot climb back
+/// ([`Walker::keys_walk`]; a viewer's policy since the forty-eighth round:
+/// the sloppy person from the fork backed off `back off 200 units` as the
+/// back key's sweep said and fell over 400 units off the deck's approach,
+/// the sweep having counted the fall as walked), and how many ticks a last
+/// leg's feet in the air are let come down to tell.
+pub const KEYS_FALL: f64 = 150.0;
+pub const KEYS_FALL_SETTLE: usize = 240;
 
 impl Room {
     /// The words a person is told for this room at a hold: `pass it on the
@@ -2273,7 +2282,7 @@ impl Walker {
             // by the wooden bridge was turned back twice where round 43's
             // way, round the gap, went on).
             let slide = slide_radii * c.params.radius;
-            let p = c.walk_toward_within(world, *to, slide);
+            let p = c.walk_toward_falls(world, *to, slide, KEYS_FALL);
             walk.out.checked += ground(from, p.feet);
             walk.next += 1;
             if !p.reached {
@@ -2294,6 +2303,13 @@ impl Walker {
     /// [`CHECK_SLIDE_RADII`] radii allowed); `None` before the walker
     /// stands. Reading only.
     pub fn walks_path_from(&self, from: [f64; 3], points: &[[f64; 3]]) -> Option<bool> {
+        self.walks_path_falls(from, points, KEYS_FALL)
+    }
+
+    /// [`Walker::walks_path_from`] with the fall it refuses given
+    /// (`f64::INFINITY`: only a drop below a leg's lower end, as before the
+    /// forty-eighth round).
+    fn walks_path_falls(&self, from: [f64; 3], points: &[[f64; 3]], fall: f64) -> Option<bool> {
         let mut c = self.character.as_ref()?.clone();
         c.feet = from;
         c.velocity = [0.0; 3];
@@ -2301,7 +2317,7 @@ impl Walker {
         let world = self.live.space();
         let slide = CHECK_SLIDE_RADII * c.params.radius;
         for p in points {
-            if !self.loaded_at(*p) || !c.walk_toward_within(world, *p, slide).reached {
+            if !self.loaded_at(*p) || !c.walk_toward_falls(world, *p, slide, fall).reached {
                 return Some(false);
             }
         }
@@ -2324,7 +2340,7 @@ impl Walker {
                 out.push((c.feet, false, None));
                 break;
             }
-            let w = c.walk_toward_within(world, *p, slide);
+            let w = c.walk_toward_falls(world, *p, slide, KEYS_FALL);
             out.push((w.feet, w.reached, w.stop));
             if !w.reached {
                 break;
@@ -2406,9 +2422,37 @@ impl Walker {
 
     fn keys_walk_with(
         &self,
-        mut c: Character,
+        c: Character,
         legs: &[(f64, f64, f64)],
     ) -> Option<(Vec<f64>, [f64; 3])> {
+        let (gained, feet, _) = self.keys_walk_falls(c, legs);
+        Some((gained, feet))
+    }
+
+    /// [`Walker::keys_walk_with`], with the leg whose walk fell (since the
+    /// forty-eighth round): once the feet leave the ground and come to lie
+    /// more than [`KEYS_FALL`] below where they left it, the leg is cut to
+    /// what it gained before they left the ground, less a radius, the legs
+    /// after it gain nothing, and its index is returned. The last leg's
+    /// feet still in the air are let come down (at most
+    /// [`KEYS_FALL_SETTLE`] ticks without a key) to tell a fall from a
+    /// step down.
+    fn keys_walk_falls(
+        &self,
+        c: Character,
+        legs: &[(f64, f64, f64)],
+    ) -> (Vec<f64>, [f64; 3], Option<usize>) {
+        self.keys_walk_fall_limit(c, legs, KEYS_FALL)
+    }
+
+    /// [`Walker::keys_walk_falls`] with the fall given (`f64::INFINITY`:
+    /// no fall counted, the walks as before the forty-eighth round).
+    fn keys_walk_fall_limit(
+        &self,
+        mut c: Character,
+        legs: &[(f64, f64, f64)],
+        fall: f64,
+    ) -> (Vec<f64>, [f64; 3], Option<usize>) {
         let tick = self.opts.settings.tick;
         c.settings.tick = tick;
         let speed = if self.controls.run {
@@ -2416,9 +2460,18 @@ impl Walker {
         } else {
             self.opts.params.walk_speed
         };
+        let r = c.params.radius;
         let world = self.live.space();
         let mut gained = Vec::with_capacity(legs.len());
-        for &(heading, key, units) in legs {
+        let mut fell = None;
+        // Where the feet left the ground: what the leg had gained then and
+        // their height.
+        let mut aloft: Option<(f64, f64)> = None;
+        for (i, &(heading, key, units)) in legs.iter().enumerate() {
+            if fell.is_some() {
+                gained.push(0.0);
+                continue;
+            }
             let (sn, cs) = heading.to_radians().sin_cos();
             let dir = [cs * key.signum(), sn * key.signum()];
             let from = c.feet;
@@ -2428,8 +2481,13 @@ impl Walker {
                 0
             };
             let mut got = 0.0f64;
+            // A leg begun in the air: its fall counts from its start.
+            if let Some(a) = aloft.as_mut() {
+                a.0 = 0.0;
+            }
             for _ in 0..ticks {
-                let _ = c.tick(
+                let (before, z0) = (got, c.feet[2]);
+                let s = c.tick(
                     world,
                     fo4_walk::Input {
                         forward: key.signum(),
@@ -2439,13 +2497,61 @@ impl Walker {
                     },
                 );
                 got = (c.feet[0] - from[0]) * dir[0] + (c.feet[1] - from[1]) * dir[1];
+                if s.grounded {
+                    aloft = None;
+                } else if aloft.is_none() {
+                    aloft = Some((before, z0));
+                }
+                if let Some((g, z)) = aloft {
+                    if z - c.feet[2] > fall {
+                        got = (g - r).max(0.0);
+                        fell = Some(i);
+                        break;
+                    }
+                }
                 if got >= units {
                     break;
                 }
             }
             gained.push(got);
         }
-        Some((gained, c.feet))
+        if fell.is_none() && fall.is_finite() {
+            if let Some((g, z)) = aloft {
+                for _ in 0..KEYS_FALL_SETTLE {
+                    let s = c.tick(
+                        world,
+                        fo4_walk::Input {
+                            forward: 0.0,
+                            right: 0.0,
+                            heading: 0.0,
+                            run: false,
+                        },
+                    );
+                    if z - c.feet[2] > fall {
+                        let last = legs.len().saturating_sub(1);
+                        if let Some(x) = gained.last_mut() {
+                            *x = (g - r).max(0.0);
+                        }
+                        fell = Some(last);
+                        break;
+                    }
+                    if s.grounded {
+                        break;
+                    }
+                }
+            }
+        }
+        (gained, c.feet, fell)
+    }
+
+    /// Whether the forward key held at `heading` (degrees from +X toward
+    /// +Y) for `units` from `feet` (the walker as it stands when they are
+    /// its feet, else a copy set down there at rest) falls more than
+    /// [`KEYS_FALL`] ([`Walker::keys_walk`]'s keys; since the forty-eighth
+    /// round, for the line's drop words). `None` before the walker stands.
+    pub fn keys_fall(&self, feet: [f64; 3], heading: f64, units: f64) -> Option<bool> {
+        self.keys_walk_from_falls(feet, &[(heading, 1.0, units)])
+            .map(|(_, _, fell)| fell.is_some())
     }
 
     /// Whether a way shown (`shown`) is kept over a newer answer (`new`)
@@ -2619,6 +2725,12 @@ impl Walker {
     /// 120 degrees off its facing) is never told to back off. Where no
     /// back-off is said the way out is (the turn whose straight walk the
     /// keys complete), at once.
+    ///
+    /// Since the forty-eighth round a move whose walk falls more than
+    /// [`KEYS_FALL`] is no answer; only where no move walks without one is
+    /// the answer found as before (a fall counted as walked): the sloppy
+    /// person from the fork held at the deck's approach where every move
+    /// but one of 65 units falls stood for the rest of its walk.
     pub fn go_round_with(
         &self,
         feet: [f64; 3],
@@ -2626,6 +2738,19 @@ impl Walker {
         prefer: Option<bool>,
         way: Option<&[[f64; 3]]>,
         no_back: bool,
+    ) -> Option<GoRound> {
+        self.go_round_falls(feet, forward, prefer, way, no_back, KEYS_FALL)
+            .or_else(|| self.go_round_falls(feet, forward, prefer, way, no_back, f64::INFINITY))
+    }
+
+    fn go_round_falls(
+        &self,
+        feet: [f64; 3],
+        forward: [f64; 2],
+        prefer: Option<bool>,
+        way: Option<&[[f64; 3]]>,
+        no_back: bool,
+        fall: f64,
     ) -> Option<GoRound> {
         let c = self.character.as_ref()?;
         let l = forward[0].hypot(forward[1]);
@@ -2642,12 +2767,17 @@ impl Walker {
         let facing = deg(f);
         // The person's keys from `feet` (the walker's own state when they
         // are its feet).
+        // Since the forty-eighth round a move whose keys fall
+        // ([`KEYS_FALL`]) is no answer.
         let keys = |legs: &[(f64, f64, f64)]| -> bool {
-            self.keys_walk_from(feet, legs).is_some_and(|(got, _)| {
-                got.iter()
-                    .zip(legs)
-                    .all(|(g, l)| *g >= GO_ROUND_KEYS * l.2 - 1e-6)
-            })
+            self.keys_walk_from_limit(feet, legs, fall)
+                .is_some_and(|(got, _, fell)| {
+                    fell.is_none()
+                        && got
+                            .iter()
+                            .zip(legs)
+                            .all(|(g, l)| *g >= GO_ROUND_KEYS * l.2 - 1e-6)
+                })
         };
         // Held from behind: no back-off at all.
         let behind = self.held.and_then(|h| h.toward).is_some_and(|t| {
@@ -2657,8 +2787,8 @@ impl Walker {
         let may_back = !no_back && !behind;
         // How far the back key walks from the feet.
         let swept = if may_back {
-            self.keys_walk_from(feet, &[(facing, -1.0, GO_ROUND_BACK_MOST)])
-                .map_or(0.0, |(g, _)| g[0])
+            self.keys_walk_from_limit(feet, &[(facing, -1.0, GO_ROUND_BACK_MOST)], fall)
+                .map_or(0.0, |(g, _, _)| g[0])
         } else {
             0.0
         };
@@ -2668,7 +2798,7 @@ impl Walker {
                 break;
             }
             let start = [feet[0] - f[0] * back, feet[1] - f[1] * back, feet[2]];
-            if back > 0.0 && self.walks_path_from(feet, &[start]) != Some(true) {
+            if back > 0.0 && self.walks_path_falls(feet, &[start], fall) != Some(true) {
                 break;
             }
             for o in GO_ROUND_ASIDE {
@@ -2681,9 +2811,9 @@ impl Walker {
                     let passes = match way.filter(|w| w.len() >= 2) {
                         Some(w) => {
                             let p3 = point_along(w, feet, GO_ROUND_ON + r + 2.0 * o);
-                            self.walks_path_from(start, &[p1, p2, p3])
+                            self.walks_path_falls(start, &[p1, p2, p3], fall)
                         }
-                        None => self.walks_path_from(start, &[p1, p2]),
+                        None => self.walks_path_falls(start, &[p1, p2], fall),
                     };
                     if passes != Some(true) {
                         continue;
@@ -2723,7 +2853,7 @@ impl Walker {
                 let d = [f[0] * cs - f[1] * sn, f[0] * sn + f[1] * cs];
                 let on = GO_ROUND_ON + r;
                 let to = [feet[0] + d[0] * on, feet[1] + d[1] * on, feet[2]];
-                if self.walks_path_from(feet, &[to]) == Some(true)
+                if self.walks_path_falls(feet, &[to], fall) == Some(true)
                     && keys(&[(facing + deg_out * sign, 1.0, GO_ROUND_ON)])
                 {
                     return Some(GoRound {
@@ -2740,8 +2870,13 @@ impl Walker {
         for deg_out in GO_ROUND_OUT {
             for sign in [1.0, -1.0] {
                 let got = self
-                    .keys_walk_from(feet, &[(facing + deg_out * sign, 1.0, GO_ROUND_ON)])
-                    .map_or(0.0, |(g, _)| g[0]);
+                    .keys_walk_from_limit(
+                        feet,
+                        &[(facing + deg_out * sign, 1.0, GO_ROUND_ON)],
+                        fall,
+                    )
+                    .filter(|(_, _, fell)| fell.is_none())
+                    .map_or(0.0, |(g, _, _)| g[0]);
                 if got > best.0 + 1e-6 {
                     best = (got, deg_out * sign);
                 }
@@ -2761,15 +2896,34 @@ impl Walker {
         feet: [f64; 3],
         legs: &[(f64, f64, f64)],
     ) -> Option<(Vec<f64>, [f64; 3])> {
+        self.keys_walk_from_falls(feet, legs)
+            .map(|(g, f, _)| (g, f))
+    }
+
+    /// [`Walker::keys_walk_from`] with the leg whose walk fell
+    /// ([`KEYS_FALL`]; since the forty-eighth round).
+    pub fn keys_walk_from_falls(
+        &self,
+        feet: [f64; 3],
+        legs: &[(f64, f64, f64)],
+    ) -> Option<(Vec<f64>, [f64; 3], Option<usize>)> {
+        self.keys_walk_from_limit(feet, legs, KEYS_FALL)
+    }
+
+    fn keys_walk_from_limit(
+        &self,
+        feet: [f64; 3],
+        legs: &[(f64, f64, f64)],
+        fall: f64,
+    ) -> Option<(Vec<f64>, [f64; 3], Option<usize>)> {
         let c = self.character.as_ref()?;
-        if ground2(c.feet, feet) <= 1.0 && (c.feet[2] - feet[2]).abs() <= 1.0 {
-            return self.keys_walk(legs);
-        }
         let mut w = c.clone();
-        w.feet = feet;
-        w.velocity = [0.0; 3];
-        w.grounded = true;
-        self.keys_walk_with(w, legs)
+        if ground2(c.feet, feet) > 1.0 || (c.feet[2] - feet[2]).abs() > 1.0 {
+            w.feet = feet;
+            w.velocity = [0.0; 3];
+            w.grounded = true;
+        }
+        Some(self.keys_walk_fall_limit(w, legs, fall))
     }
 
     /// The side a walker steering along the way past a held place slides
@@ -5852,6 +6006,110 @@ mod tests {
         let g = w.go_round(feet, [1.0, 0.0], None, None).unwrap();
         assert_eq!((g.left, g.turn, g.back), (None, 0.0, 70.0), "{g:?}");
         assert_eq!(g.words(), "back off 70 units");
+    }
+
+    /// A deck 200 high along +X from `x0` to 8000, `half` units either side
+    /// of y 0, over flat ground, with a wall across it at x 980..1020
+    /// when `wall`; the walker standing on it at (500, 0) or, with the
+    /// deck beginning past 500, at (963, 0).
+    fn decked(x0: f64, half: f64, wall: bool) -> Walker {
+        let b = Budget::new(1 << 24);
+        let mut world = World::new();
+        world
+            .add_triangles(
+                &[
+                    [
+                        [-2000.0, -2000.0, 0.0],
+                        [8000.0, -2000.0, 0.0],
+                        [8000.0, 2000.0, 0.0],
+                    ],
+                    [
+                        [-2000.0, -2000.0, 0.0],
+                        [8000.0, 2000.0, 0.0],
+                        [-2000.0, 2000.0, 0.0],
+                    ],
+                ],
+                "ground",
+                &b,
+            )
+            .unwrap();
+        let hull = |x0: f64, x1: f64, y0: f64, y1: f64, z0: f64, z1: f64| -> Vec<[f64; 3]> {
+            (0..8)
+                .map(|i| {
+                    [
+                        if i & 1 == 0 { x0 } else { x1 },
+                        if i & 2 == 0 { y0 } else { y1 },
+                        if i & 4 == 0 { z0 } else { z1 },
+                    ]
+                })
+                .collect()
+        };
+        world
+            .add_hull(&hull(x0, 8000.0, -half, half, 0.0, 200.0), 0.0, "deck", &b)
+            .unwrap();
+        if wall {
+            world
+                .add_hull(
+                    &hull(980.0, 1020.0, -half, half, 200.0, 400.0),
+                    0.0,
+                    "wall",
+                    &b,
+                )
+                .unwrap();
+        }
+        world.rebuild(256.0, &b).unwrap();
+        let land: std::collections::BTreeSet<[i32; 2]> =
+            [[0, 0], [0, -1], [-1, 0], [-1, -1]].into_iter().collect();
+        let x = if x0 < 500.0 { 500.0 } else { 963.0 };
+        let start = Point {
+            t: 0.0,
+            space: key(1),
+            pos: [x, 0.0, 205.0],
+            facing: None,
+        };
+        let mut w = Walker::new(
+            world,
+            vec![None, None],
+            Script::parse("0 face 0\n2 end\n").unwrap(),
+            Options::default(),
+        )
+        .unwrap()
+        .with_land(Some(land));
+        let _ = w.step(0.0, Some(&start)).unwrap();
+        w
+    }
+
+    /// The sloppy person from the fork read `back off 200 units` on the
+    /// deck's approach and fell over 400 units: the back key's sweep had
+    /// counted the fall as walked (forty-eighth round). A walk of the keys
+    /// that falls more than [`KEYS_FALL`] is cut where the feet left the
+    /// ground, and no way round says a move that falls.
+    #[test]
+    fn a_walk_of_the_keys_off_a_deck_is_a_fall_and_no_way_round() {
+        let w = decked(-1000.0, 100.0, false);
+        let feet = w.character.as_ref().unwrap().feet;
+        assert!(feet[2] > 190.0, "{feet:?}");
+        assert_eq!(w.keys_fall(feet, 90.0, 300.0), Some(true));
+        assert_eq!(w.keys_fall(feet, 0.0, 300.0), Some(false));
+        let (got, _, fell) = w.keys_walk_from_falls(feet, &[(90.0, 1.0, 300.0)]).unwrap();
+        assert_eq!(fell, Some(0));
+        assert!(got[0] < 100.0, "{got:?}");
+        // Held at a wall across the deck whose end lies 113 units behind:
+        // a back-off said is one the back key walks without falling.
+        let w = decked(850.0, 100.0, true);
+        let feet = w.character.as_ref().unwrap().feet;
+        assert!(feet[2] > 190.0 && (feet[0] - 963.0).abs() < 2.0, "{feet:?}");
+        let g = w.go_round(feet, [1.0, 0.0], None, None);
+        if let Some(g) = g {
+            assert!(g.back < 113.0, "{g:?}");
+            let legs: Vec<(f64, f64, f64)> = if g.turn != 0.0 {
+                vec![(g.turn, 1.0, GO_ROUND_ON)]
+            } else {
+                vec![(0.0, -1.0, g.back)]
+            };
+            let (_, _, fell) = w.keys_walk_from_falls(feet, &legs).unwrap();
+            assert_eq!(fell, None, "{g:?}");
+        }
     }
 
     /// The 45th B read `back off 200 units`, moved 21 units and read

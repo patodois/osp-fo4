@@ -1839,6 +1839,13 @@ mod enabled {
         /// The way round what holds the walker said with the held cue
         /// ([`go_round_kept`], since the forty-fifth round).
         go_round: GoRoundState,
+        /// The drop words about the shown way's next turn
+        /// (`fo4_play::words::EdgeCache`, since the forty-eighth round).
+        edges: fo4_play::words::EdgeCache,
+        /// A later start's opening (`fo4_play::words::Opening`, since the
+        /// forty-eighth round): armed once the run is at `--play-from`'s
+        /// second.
+        opening: fo4_play::words::Opening,
         lists: BTreeMap<(FormKey, i32), Vec<Vec<fo4_plugin::condition::Condition>>>,
         /// The manifest file the rows' process reads
         /// ([`waits_rows_in_a_process`]).
@@ -2182,7 +2189,8 @@ mod enabled {
     /// ahead` when it stopped where the walking world ends, `checked` when
     /// it walked the way whole, `held N units ahead` when it was refused
     /// there after the searches round it, in the brackets after the way.
-    /// (The window says it through [`route_line_door`]; kept for the tests' readings.)
+    /// (The window says it through `fo4_play::words::route_line_opening`;
+    /// kept for the tests' readings.)
     #[cfg(test)]
     pub fn route_line_checked(
         feet: [f64; 3],
@@ -2198,11 +2206,10 @@ mod enabled {
     // forty-sixth round), so that `route_walk`'s person reads what the
     // window shows.
     pub use fo4_play::words::{
-        aim_line, cue_side, go_round_kept, route_line_door, GoRoundState, CUE_STRAIGHT,
-        HOLD_SAID_WITHIN,
+        aim_line, cue_side, go_round_kept, GoRoundState, CUE_STRAIGHT, HOLD_SAID_WITHIN,
     };
     #[cfg(test)]
-    pub use fo4_play::words::{route_line, turn_after};
+    pub use fo4_play::words::{route_line, route_line_door, turn_after};
 
     /// Whether a hold is a shut door the person opens with E: its
     /// reference's base is a door record and the held doors' reading holds
@@ -3685,6 +3692,9 @@ mod enabled {
         /// without changing it; a report line at each change of what the
         /// targets hold.
         fn publish_objective_aim(&mut self, run: &View<'_, '_>) {
+            // A later start's second (`--play-from` with
+            // `--play-keys-after`): the opening's hand-over.
+            let from_at = self.seek.as_ref().map(|s| s.until);
             let Some(a) = self.aim.as_mut() else {
                 return;
             };
@@ -3746,6 +3756,8 @@ mod enabled {
                         distance: _,
                         distance_said: _,
                         go_round: _,
+                        edges,
+                        opening,
                     } = &mut *a;
                     let cells = cells.get_or_insert_with(|| fo4_vm::track::Cells::read(store));
                     let ids = targets.entry((q.clone(), o)).or_insert_with(|| {
@@ -4518,8 +4530,36 @@ mod enabled {
                                         .and_then(|base| store.signature(&base));
                                     hold_is_door(kind, shut)
                                 });
+                            // The drop words about the next turn and a
+                            // later start's opening (since the
+                            // forty-eighth round).
+                            let nt = match answer.map(|w| &w.1) {
+                                Some(Ok(w)) => fo4_play::route::next_turn(&w.points, feet),
+                                _ => None,
+                            };
+                            if nt.is_none() {
+                                edges.clear();
+                            }
+                            let opening = from_at.is_some_and(|at| seen_t >= at)
+                                && opening.stands(feet, heading);
+                            let walker = &self.walker;
                             aim.map(|x| {
-                                route_line_door(feet, heading, &x, answer.map(|w| &w.1), said, door)
+                                fo4_play::words::route_line_opening(
+                                    feet,
+                                    heading,
+                                    &x,
+                                    answer.map(|w| &w.1),
+                                    said,
+                                    door,
+                                    opening,
+                                    |h| {
+                                        nt.map(|t| {
+                                            edges.get(feet, h, t.at, t.last, |f, hh, u| {
+                                                walker.keys_fall(f, hh, u) == Some(true)
+                                            })
+                                        })
+                                    },
+                                )
                             })
                         }
                         _ => aim.map(|x| aim_line(feet, heading, &x)),

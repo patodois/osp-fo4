@@ -145,12 +145,38 @@ pub fn snap(meshes: &[&Navmesh], p: [f64; 3]) -> Option<(NodeId, [f64; 3])> {
     snap_within(meshes, p, SNAP_REACH, SNAP_RISE)
 }
 
+/// How far below the walker's feet (units) the meshes may be put for its
+/// start before any triangle no lower than that within [`SNAP_REACH`] is
+/// taken instead ([`snap_feet`]).
+pub const SNAP_BELOW: f64 = 64.0;
+
+/// Where the walker's feet are put on the meshes (a viewer's policy since
+/// the forty-eighth round: on the large wooden deck's approach the feet
+/// were put on a triangle 149 units below them, under the deck, and the
+/// way went down there): [`snap`] among the triangles no more than
+/// [`SNAP_BELOW`] below the feet, else [`snap`] as it is.
+pub fn snap_feet(meshes: &[&Navmesh], p: [f64; 3]) -> Option<(NodeId, [f64; 3])> {
+    snap_level(meshes, p, SNAP_REACH, SNAP_RISE, SNAP_BELOW).or_else(|| snap(meshes, p))
+}
+
 /// [`snap`] with the reach and rise given.
 pub fn snap_within(
     meshes: &[&Navmesh],
     p: [f64; 3],
     reach: f64,
     rise_most: f64,
+) -> Option<(NodeId, [f64; 3])> {
+    snap_level(meshes, p, reach, rise_most, rise_most)
+}
+
+/// [`snap_within`] with the most a triangle may lie below `p` given apart
+/// (`below_most`).
+pub fn snap_level(
+    meshes: &[&Navmesh],
+    p: [f64; 3],
+    reach: f64,
+    rise_most: f64,
+    below_most: f64,
 ) -> Option<(NodeId, [f64; 3])> {
     let mut best: Option<(f64, NodeId, [f64; 3])> = None;
     for (mi, m) in meshes.iter().enumerate() {
@@ -179,7 +205,7 @@ pub fn snap_within(
                 }
             };
             let rise = (on[2] - p[2]).abs();
-            if h > reach || rise > rise_most {
+            if h > reach || rise > rise_most || p[2] - on[2] > below_most {
                 continue;
             }
             let score = h + rise;
@@ -310,7 +336,7 @@ pub fn way_weighed_roads(
 ) -> Result<Way, String> {
     let triangles = meshes.iter().map(|m| m.triangles.len()).sum();
     let n = meshes.len();
-    let (s, start) = snap(&meshes, from).ok_or("the walker stands on no stored mesh")?;
+    let (s, start) = snap_feet(&meshes, from).ok_or("the walker stands on no stored mesh")?;
     let (g, goal) = snap_within(&meshes, to, GOAL_REACH, GOAL_RISE)
         .ok_or("the aimed point is on no stored mesh")?;
     let graph =
@@ -954,7 +980,13 @@ pub fn leg_direction(points: &[[f64; 3]], at: [f64; 3]) -> Option<[f64; 2]> {
 /// the forty-seventh round: the 45th L read `next turn 1648 units ahead`
 /// with the deck left of the crosshair and the sideways correction came
 /// only at the lip).
-pub const LINE_UP_WITHIN: f64 = 400.0;
+pub const LINE_UP_WITHIN: f64 = 600.0;
+
+/// How far along the way (units) a narrow crossing that comes after the
+/// next turn is said with it (`crate::words::narrow_after_turn`; a viewer's
+/// policy since the forty-eighth round), and lined up with ([`line_up`];
+/// 400 before the forty-eighth round).
+pub const NARROW_SAID_WITHIN: f64 = 600.0;
 
 /// While the next narrow stretch of the way is nearer than
 /// [`LINE_UP_WITHIN`] and the feet are not on it: the signed distance
@@ -2051,6 +2083,33 @@ mod tests {
             &b,
         );
         assert!(e.unwrap_err().contains("no stored mesh"));
+    }
+
+    /// On the large wooden deck's approach the feet were put on a triangle
+    /// 149 units below them, under the deck, and the way went down there:
+    /// the feet are put on the meshes at about their height when any lie
+    /// within reach (forty-eighth round), else as before.
+    #[test]
+    fn the_feet_are_put_on_the_meshes_at_their_height_before_those_below() {
+        // A low floor under the feet, a deck 149 units up 250 units off.
+        let low = mesh(&[[[0.0, -100.0, 0.0], [400.0, -100.0, 0.0], [0.0, 100.0, 0.0]]]);
+        let deck = mesh(&[[
+            [250.0, -100.0, 149.0],
+            [600.0, -100.0, 149.0],
+            [250.0, 100.0, 149.0],
+        ]]);
+        let feet = [50.0, 0.0, 149.0];
+        let (n, on) = snap(&[&low, &deck], feet).unwrap();
+        assert_eq!((n.mesh, on[2]), (0, 0.0));
+        let (n, on) = snap_feet(&[&low, &deck], feet).unwrap();
+        assert_eq!(n.mesh, 1, "{on:?}");
+        assert!(
+            (on[2] - 149.0).abs() < 1e-6 && (on[0] - 250.0).abs() < 1e-6,
+            "{on:?}"
+        );
+        // Nothing at its height: below, as before.
+        let (n, _) = snap_feet(&[&low], feet).unwrap();
+        assert_eq!(n.mesh, 0);
     }
 
     /// A place the walking world refused (a post) leaves its triangles

@@ -104,6 +104,25 @@ pub fn wrap(text: &str, columns: usize, most: usize) -> Vec<String> {
     lines
 }
 
+/// The status line in at most [`STATUS_LINES`] lines of `columns`: the
+/// first of its shorter forms (`fo4_play::words::shorter`: the brackets'
+/// check, the brackets, the turn after the next, the drop words left out)
+/// that fits whole, else the shortest wrapped and cut (viewer policy since
+/// the forty-eighth round: the 46th F's block lines were cut at the
+/// window's edge).
+pub fn status_wrap(text: &str, columns: usize) -> Vec<String> {
+    let forms = fo4_play::words::shorter(text);
+    let mut last = Vec::new();
+    for f in &forms {
+        let l = wrap(&ascii(f), columns, STATUS_LINES + 1);
+        if l.len() <= STATUS_LINES {
+            return l;
+        }
+        last = wrap(&ascii(f), columns, STATUS_LINES);
+    }
+    last
+}
+
 /// The text as the font can draw it: printable ASCII, the common
 /// typographic quotes and dashes turned into theirs, any other character
 /// a question mark, line breaks and tabs a space.
@@ -465,34 +484,12 @@ pub fn held_words(status: &str, side: Option<&str>) -> String {
 /// ...` (the 43rd F bore right as `go round: next turn 451 units ahead, bear
 /// right` said and stood held; the way's next turn named no side to go
 /// round).
+///
+/// Since the forty-eighth round the words are `fo4_play::words`' (one piece
+/// of the way's words after the way round), so that `route_walk`'s person
+/// reads the same.
 pub fn blocked_with_way(cue: String, aim: Option<&str>, round: Option<&str>) -> String {
-    if !cue.starts_with("blocked") {
-        return cue;
-    }
-    let what = aim.filter(|a| a.contains("(way ")).map(|aim| {
-        let what = match aim.split_once(" - ") {
-            Some((_, rest)) => rest,
-            None => aim.strip_prefix("objective: ").unwrap_or(aim),
-        };
-        what.split(" (way ").next().unwrap_or(what)
-    });
-    match (round, what) {
-        (Some(r), w) => {
-            let first = if r.starts_with("on the") {
-                format!("go round {r}")
-            } else {
-                r.to_string()
-            };
-            // The way's own words for a hold the walker is at say the
-            // same thing again: the walker's alone.
-            match w.filter(|w| !w.starts_with("held ")) {
-                Some(w) => format!("{cue} - {first}, then {w}"),
-                None => format!("{cue} - {first}"),
-            }
-        }
-        (None, Some(w)) => format!("{cue} - go round: {w}"),
-        (None, None) => cue,
-    }
+    fo4_play::words::blocked_with_way(cue, aim, round)
 }
 
 /// The kind word the held cue adds for what holds the walker (viewer
@@ -623,7 +620,7 @@ impl Shown {
             },
         };
         if slot == Slot::Status {
-            let l = wrap(&ascii(&t), columns, STATUS_LINES);
+            let l = status_wrap(&t, columns);
             return (!l.is_empty() && !l.iter().all(|x| x.trim().is_empty())).then_some(l);
         }
         let t = fit(&ascii(&t), columns);
@@ -963,6 +960,63 @@ mod tests {
             ),
             "blocked - low obstacle ahead (a fixed piece) - back off 200 units"
         );
+    }
+
+    /// The 46th F's block lines were cut at the window's edge (`... then
+    /// turn back, next turn 530 units...`): the longest words a held cue's
+    /// line and the objective aid's line can build fit whole in a window
+    /// 1280 wide (forty-eighth round); in a narrower one the held cue keeps
+    /// its way round and drops the way's piece.
+    #[test]
+    fn the_longest_status_lines_fit_a_window_1280_wide() {
+        let columns = columns(1280.0, scale(720.0));
+        let longest_cue = "blocked - low obstacle at your right (a moving piece)";
+        let pieces = [
+            "objective: 99999 units - drop ahead, turn back, next turn 99999 units behind you, drop on both sides, drop past it, then sharp right (way 999999, checked 99999 units ahead)",
+            "objective: door 99999 units - cross the water 1000 units ahead, bear right, then next turn 99999 units ahead, bear right (way 999999, checked 99999 units ahead)",
+            "objective: 99999 units - narrow crossing 1000 units ahead, bear right, line up 999 units to the right, then next turn 99999 units ahead (way 999999)",
+        ];
+        for aim in pieces {
+            for round in [
+                "back off 200 units, then on the right",
+                "way out: sharp right",
+            ] {
+                let line = blocked_with_way(longest_cue.to_string(), Some(aim), Some(round));
+                let l = status_wrap(&line, columns);
+                assert!(l.len() <= STATUS_LINES, "{l:?}");
+                assert!(l.iter().all(|x| !x.ends_with("...")), "{l:?}");
+                assert_eq!(l.join(" "), line, "{line}");
+            }
+            let l = status_wrap(aim, columns);
+            assert!(
+                l.len() <= STATUS_LINES && l.iter().all(|x| !x.ends_with("...")),
+                "{l:?}"
+            );
+            assert!(l.join(" ").contains("next turn 99999 units"), "{l:?}");
+        }
+        let face = "objective: door 99999 units - face about, then drop ahead, cross the water 1000 units ahead, bear right, then next turn 99999 units ahead, bear right, drop on both sides, drop past it, then sharp right (way 999999, checked 99999 units ahead)";
+        let l = status_wrap(face, columns);
+        assert!(
+            l.len() <= STATUS_LINES && l.iter().all(|x| !x.ends_with("...")),
+            "{l:?}"
+        );
+        // A window 900 wide: the held cue and its way round, whole.
+        let narrow = columns_of(900.0);
+        let line = blocked_with_way(
+            longest_cue.to_string(),
+            Some(pieces[1]),
+            Some("back off 200 units, then on the right"),
+        );
+        let l = status_wrap(&line, narrow);
+        assert!(l.iter().all(|x| !x.ends_with("...")), "{l:?}");
+        assert_eq!(
+            l.join(" "),
+            "blocked - low obstacle at your right (a moving piece) - back off 200 units, then on the right"
+        );
+    }
+
+    fn columns_of(width: f32) -> usize {
+        columns(width, scale(width * 9.0 / 16.0))
     }
 
     /// nothing for the first half second, then "blocked", with "low obstacle"
