@@ -1839,9 +1839,6 @@ mod enabled {
         /// The way round what holds the walker said with the held cue
         /// ([`go_round_kept`], since the forty-fifth round).
         go_round: GoRoundState,
-        /// The returns said and obeyed (`fo4_play::route::Returns`, since
-        /// the forty-seventh round).
-        returns: fo4_play::route::Returns,
         lists: BTreeMap<(FormKey, i32), Vec<Vec<fo4_plugin::condition::Condition>>>,
         /// The manifest file the rows' process reads
         /// ([`waits_rows_in_a_process`]).
@@ -3749,7 +3746,6 @@ mod enabled {
                         distance: _,
                         distance_said: _,
                         go_round: _,
-                        returns,
                     } = &mut *a;
                     let cells = cells.get_or_insert_with(|| fo4_vm::track::Cells::read(store));
                     let ids = targets.entry((q.clone(), o)).or_insert_with(|| {
@@ -4442,30 +4438,6 @@ mod enabled {
                                     to,
                                     feet,
                                 );
-                                // A way shown that turns back from the
-                                // facing is planned again from the feet and
-                                // the facing, and an obeyed return noted
-                                // (since the forty-seventh round).
-                                let shown_points = way
-                                    .as_ref()
-                                    .filter(|(q, _)| q.space == space)
-                                    .and_then(|(_, w)| w.as_ref().ok())
-                                    .map(|w| w.points.clone());
-                                let back = match (&shown_points, heading) {
-                                    (Some(p), Some(h)) => {
-                                        fo4_play::route::turns_back(p, feet, facing_point(feet, h))
-                                    }
-                                    _ => false,
-                                };
-                                let t_now = self.walker.place().map_or(0.0, |x| x.2);
-                                returns.update(back, heading, feet, t_now);
-                                let renew = renew || returns.replan(back, heading, feet, t_now);
-                                let after_return = returns.quiet(
-                                    t_now,
-                                    shown_points.as_deref().map_or(f64::INFINITY, |p| {
-                                        fo4_play::route::off_way(p, feet)
-                                    }),
-                                );
                                 if renew {
                                     tally.clear();
                                     *retries = 0;
@@ -4490,12 +4462,8 @@ mod enabled {
                                         } else {
                                             1.0
                                         },
-                                        // A way ahead of the facing preferred
-                                        // to one that turns back (since the
-                                        // forty-seventh round).
-                                        ahead: heading
-                                            .and_then(|h| self.walker.ahead_point(feet, h)),
-                                        after_return,
+                                        ahead: None,
+                                        after_return: false,
                                     };
                                     r.ask(q.clone());
                                     *asked = Some(q);

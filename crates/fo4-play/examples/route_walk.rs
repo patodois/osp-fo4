@@ -196,9 +196,6 @@ struct Follow {
     /// at the first step at or after each second, the walker's state and
     /// what its keys walk from there in eight directions (`probe:` lines).
     probe_at: Vec<f64>,
-    /// The returns said and obeyed (`route::Returns`, as the window since
-    /// the forty-seventh round).
-    returns: route::Returns,
 }
 
 /// The held cue kept (`hud::HeldKept`): its words, toward the contact, the
@@ -608,15 +605,9 @@ impl Follow {
         if self.record {
             self.heading = self.walker.log.borrow().looks.last().map(|l| l.1);
             let held_long = self.walker.held().is_some_and(|h| t - h.since > 1.5);
-            // As the window since the forty-seventh round (the record's
-            // facing): a way that turns back planned again.
-            let back = !self.round40 && self.way_turns_back(feet);
-            self.returns.update(back, self.heading, feet, t);
-            let replan = !self.round40 && self.returns.replan(back, self.heading, feet, t);
-            if replan
-                || self.asked_from.is_none_or(|f| {
-                    ground(f, feet) > 256.0 || (held_long && ground(f, feet) >= 16.0)
-                })
+            if self
+                .asked_from
+                .is_none_or(|f| ground(f, feet) > 256.0 || (held_long && ground(f, feet) >= 16.0))
             {
                 self.search(run, feet, &space, t);
             }
@@ -665,16 +656,11 @@ impl Follow {
                 || near_turn
                 || (held && self.asked_from.is_none_or(|f| ground(f, feet) > 1.0))
         };
-        // As the window since the forty-seventh round: a way shown that
-        // turns back from the facing is planned again from the feet and
-        // the facing (the way ahead), and an obeyed return noted.
-        let back = !self.round40 && self.way_turns_back(feet);
-        self.returns.update(back, self.heading, feet, t);
-        let renew = renew || (!self.round40 && self.returns.replan(back, self.heading, feet, t));
         if renew {
             self.tally.clear();
             // The facing the walker has at the hand-over (the window's
-            // view), for the way ahead (since the forty-seventh round).
+            // view), for the shown way's facing test (since the
+            // forty-seventh round).
             if self.heading.is_none() {
                 self.heading = self.walker.log.borrow().looks.last().map(|l| l.1);
             }
@@ -708,18 +694,6 @@ impl Follow {
                     command: Command::Toward(p[0], p[1]),
                 });
             }
-        }
-    }
-
-    /// Whether the way shown turns back from the feet facing the heading
-    /// (`route::turns_back`).
-    fn way_turns_back(&self, feet: [f64; 3]) -> bool {
-        match (self.way.as_ref(), self.heading) {
-            (Some(w), Some(h)) => {
-                let (sn, cs) = h.to_radians().sin_cos();
-                route::turns_back(w, feet, [feet[0] + cs, feet[1] + sn, feet[2]])
-            }
-            _ => false,
         }
     }
 
@@ -1367,20 +1341,8 @@ impl Follow {
                 avoid,
                 wet: route::WATER_WEIGHT,
                 off_road: self.off_road,
-                // As the window since the forty-seventh round: a way ahead
-                // of the facing preferred to one that turns back.
-                ahead: (!self.round40)
-                    .then_some(self.heading)
-                    .flatten()
-                    .and_then(|h| self.walker.ahead_point(feet, h)),
-
-                after_return: !self.round40
-                    && self.returns.quiet(
-                        t,
-                        self.way
-                            .as_ref()
-                            .map_or(f64::INFINITY, |w| route::off_way(w, feet)),
-                    ),
+                ahead: None,
+                after_return: false,
             };
             match self.cache.way(run.store, &ask, &b) {
                 Ok(mut w) => {
@@ -1977,7 +1939,6 @@ fn run() -> Result<(), E> {
             .ok()
             .map(|v| v.split(',').filter_map(|x| x.parse().ok()).collect())
             .unwrap_or_default(),
-        returns: route::Returns::default(),
     };
     let (_, counts) = fo4_play::new_game_with(args, Some(Box::new(follow)), play.run_options())?;
     for (k, v) in &counts {
