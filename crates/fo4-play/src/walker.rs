@@ -472,6 +472,12 @@ pub enum Room {
         units: u16,
         left: Option<bool>,
     },
+    /// No side and no back-off the walker's keys walk; from its feet the
+    /// way out is a turn of `turn` degrees from the facing (left positive;
+    /// [`GoRound::turn`], since the forty-seventh round).
+    Out {
+        turn: i16,
+    },
     Neither,
 }
 
@@ -501,6 +507,19 @@ pub const GO_ROUND_BACK: [f64; 4] = [0.0, 64.0, 128.0, 192.0];
 /// a walker with no side and no step back tries for a way out
 /// ([`Walker::go_round`]; a viewer's policy since the forty-sixth round).
 pub const GO_ROUND_OUT: [f64; 3] = [45.0, 90.0, 135.0];
+/// How much of each leg of a way round the walker's own keys must walk
+/// for it to be said ([`Walker::go_round_with`]; a viewer's policy since
+/// the forty-seventh round), the farthest back-off swept with the back
+/// key, the least back-off worth saying (units), and how far off the
+/// facing (degrees) a hold's contact lies for the walker to be held from
+/// behind.
+pub const GO_ROUND_KEYS: f64 = 0.75;
+/// How far ahead of the feet (units on the ground, the farthest first) a
+/// request's way ahead may begin ([`Walker::ahead_point`]).
+pub const AHEAD_STEPS: [f64; 2] = [256.0, 128.0];
+pub const GO_ROUND_BACK_MOST: f64 = 200.0;
+pub const GO_ROUND_BACK_LEAST: f64 = 60.0;
+pub const GO_ROUND_BEHIND: f64 = 120.0;
 
 impl Room {
     /// The words a person is told for this room at a hold: `pass it on the
@@ -522,6 +541,14 @@ impl Room {
                     None => g.words(),
                 })
             }
+            Room::Out { turn } => Some(
+                GoRound {
+                    back: 0.0,
+                    left: None,
+                    turn: f64::from(turn),
+                }
+                .words(),
+            ),
             Room::Neither => None,
         }
     }
@@ -548,12 +575,9 @@ impl GoRound {
                 (self.back / 10.0).round() * 10.0,
                 side(l)
             ),
-            // A short step back said as it walked (since the forty-sixth
-            // round), the longest rounded up.
-            None if self.back < 150.0 => {
-                format!("back off {:.0} units", (self.back / 10.0).floor() * 10.0)
-            }
-            None => format!("back off {:.0} units", (self.back / 100.0).ceil() * 100.0),
+            // A step back said as it walked (since the forty-sixth round;
+            // since the forty-seventh never rounded up).
+            None => format!("back off {:.0} units", (self.back / 10.0).floor() * 10.0),
         }
     }
 }
@@ -806,6 +830,9 @@ pub const NARROW_SIDE: f64 = 128.0;
 pub const NARROW_SIDE_FROM: f64 = 16.0;
 pub const NARROW_DROP: f64 = 96.0;
 pub const NARROW_MIN: f64 = 64.0;
+/// The step (units) a narrow stretch's half width is measured in
+/// ([`Walker::narrow_half_width`]).
+pub const NARROW_WIDTH_STEP: f64 = 8.0;
 
 /// Why the walker stopped when its commands' source closed.
 pub const SOURCE_CLOSED: &str = "the commands' source closed";
@@ -2340,6 +2367,87 @@ impl Walker {
         Some(out)
     }
 
+    /// The point straight ahead of `feet` facing `heading` (degrees from +X
+    /// toward +Y) that a copy of the walker walks to, the farthest of
+    /// [`AHEAD_STEPS`] that does, for a request's way ahead
+    /// (`crate::route::Ask::ahead`; a viewer's policy since the
+    /// forty-seventh round); `None` when none walks or before it stands.
+    pub fn ahead_point(&self, feet: [f64; 3], heading: f64) -> Option<[f64; 3]> {
+        let (sn, cs) = heading.to_radians().sin_cos();
+        AHEAD_STEPS.iter().find_map(|d| {
+            let p = [feet[0] + cs * d, feet[1] + sn * d, feet[2]];
+            (self.walks_path_from(feet, &[p]) == Some(true)).then_some(p)
+        })
+    }
+
+    /// The walker's own state now (feet, velocity, on the ground), for a
+    /// measurement's notes; `None` before it stands.
+    pub fn state(&self) -> Option<([f64; 3], [f64; 3], bool)> {
+        self.character
+            .as_ref()
+            .map(|c| (c.feet, c.velocity, c.grounded))
+    }
+
+    /// A person's keys walked by a copy of the walker as it stands now (a
+    /// viewer's policy since the forty-seventh round: the sloppy person
+    /// from the lift read `go round on the left`, which a copy set down on
+    /// the ground at the feet walked, and did not move): its state kept
+    /// (on the ground or not, its velocity), its own tick and speed (the
+    /// run key as held now), `legs` walked in turn, each a heading
+    /// (degrees from +X toward +Y), the forward key (`1.0`) or the back key
+    /// (`-1.0`) and the units the keys would walk on level ground; each
+    /// leg's keys held that long and a quarter more, and stopped once the
+    /// units are walked. The units each leg gained along its direction and
+    /// the feet at the end; `None` before the walker stands. Reading only.
+    pub fn keys_walk(&self, legs: &[(f64, f64, f64)]) -> Option<(Vec<f64>, [f64; 3])> {
+        let c = self.character.as_ref()?.clone();
+        self.keys_walk_with(c, legs)
+    }
+
+    fn keys_walk_with(
+        &self,
+        mut c: Character,
+        legs: &[(f64, f64, f64)],
+    ) -> Option<(Vec<f64>, [f64; 3])> {
+        let tick = self.opts.settings.tick;
+        c.settings.tick = tick;
+        let speed = if self.controls.run {
+            self.opts.params.run_speed
+        } else {
+            self.opts.params.walk_speed
+        };
+        let world = self.live.space();
+        let mut gained = Vec::with_capacity(legs.len());
+        for &(heading, key, units) in legs {
+            let (sn, cs) = heading.to_radians().sin_cos();
+            let dir = [cs * key.signum(), sn * key.signum()];
+            let from = c.feet;
+            let ticks = if speed > 0.0 && tick > 0.0 {
+                (1.25 * units / (speed * tick)).ceil().clamp(1.0, 4000.0) as usize
+            } else {
+                0
+            };
+            let mut got = 0.0f64;
+            for _ in 0..ticks {
+                let _ = c.tick(
+                    world,
+                    fo4_walk::Input {
+                        forward: key.signum(),
+                        right: 0.0,
+                        heading: heading.to_radians(),
+                        run: self.controls.run,
+                    },
+                );
+                got = (c.feet[0] - from[0]) * dir[0] + (c.feet[1] - from[1]) * dir[1];
+                if got >= units {
+                    break;
+                }
+            }
+            gained.push(got);
+        }
+        Some((gained, c.feet))
+    }
+
     /// Whether a way shown (`shown`) is kept over a newer answer (`new`)
     /// for the same goal (a viewer's policy, the thirty-ninth round): the
     /// newer way's next turn lies more than [`KEEP_LEG_TURN`] degrees from
@@ -2453,11 +2561,10 @@ impl Walker {
                     Room::Right
                 }
             }
-            // A way out by turning is the person's at the feet, not a way
-            // round a place on the way: backing off, as before it.
-            Some(g) if g.turn != 0.0 => Room::Back {
-                units: GO_ROUND_BACK[GO_ROUND_BACK.len() - 1] as u16,
-                left: None,
+            // A way out by turning (since the forty-seventh round; a
+            // back-off of 200 units before, which the keys may not walk).
+            Some(g) if g.turn != 0.0 => Room::Out {
+                turn: g.turn.round().clamp(-180.0, 180.0) as i16,
             },
             Some(g) => Room::Back {
                 units: g.back.round().clamp(0.0, f64::from(u16::MAX)) as u16,
@@ -2492,6 +2599,34 @@ impl Walker {
         prefer: Option<bool>,
         way: Option<&[[f64; 3]]>,
     ) -> Option<GoRound> {
+        self.go_round_with(feet, forward, prefer, way, false)
+    }
+
+    /// [`Walker::go_round`], with `no_back` (since the forty-seventh round)
+    /// leaving out every answer that backs off: a back-off said at this
+    /// place was walked and the person met the hold again.
+    ///
+    /// Since the forty-seventh round every answer is one the walker's own
+    /// keys walk ([`Walker::keys_walk`]: its state, its tick, its speed),
+    /// the whole stated move: the back key held as far as the back-off
+    /// says, then the step to the side, then on ([`GO_ROUND_KEYS`] of each
+    /// leg at least). The back-off is swept with the back key first, up to
+    /// [`GO_ROUND_BACK_MOST`]; only distances it walks are tried, and a
+    /// back-off said alone is the distance it walks, rounded down to tens,
+    /// at least [`GO_ROUND_BACK_LEAST`] (the 45th B read `back off 200
+    /// units`, moved 21 units and read `blocked - behind you ... back off
+    /// 200 units`). A walker held from behind (its hold's contact more than
+    /// 120 degrees off its facing) is never told to back off. Where no
+    /// back-off is said the way out is (the turn whose straight walk the
+    /// keys complete), at once.
+    pub fn go_round_with(
+        &self,
+        feet: [f64; 3],
+        forward: [f64; 2],
+        prefer: Option<bool>,
+        way: Option<&[[f64; 3]]>,
+        no_back: bool,
+    ) -> Option<GoRound> {
         let c = self.character.as_ref()?;
         let l = forward[0].hypot(forward[1]);
         if l <= 1e-9 {
@@ -2503,17 +2638,39 @@ impl Walker {
             Some(false) => [false, true],
             _ => [true, false],
         };
-        // The farthest step back that walked (since the forty-sixth round
-        // the back-off said is that, not the last tried).
-        let mut walked_back = 0.0;
+        let deg = |d: [f64; 2]| d[1].atan2(d[0]).to_degrees();
+        let facing = deg(f);
+        // The person's keys from `feet` (the walker's own state when they
+        // are its feet).
+        let keys = |legs: &[(f64, f64, f64)]| -> bool {
+            self.keys_walk_from(feet, legs).is_some_and(|(got, _)| {
+                got.iter()
+                    .zip(legs)
+                    .all(|(g, l)| *g >= GO_ROUND_KEYS * l.2 - 1e-6)
+            })
+        };
+        // Held from behind: no back-off at all.
+        let behind = self.held.and_then(|h| h.toward).is_some_and(|t| {
+            ground2(c.feet, feet) <= HELD_PROGRESS
+                && t[0] * f[0] + t[1] * f[1] < GO_ROUND_BEHIND.to_radians().cos()
+        });
+        let may_back = !no_back && !behind;
+        // How far the back key walks from the feet.
+        let swept = if may_back {
+            self.keys_walk_from(feet, &[(facing, -1.0, GO_ROUND_BACK_MOST)])
+                .map_or(0.0, |(g, _)| g[0])
+        } else {
+            0.0
+        };
         for back in GO_ROUND_BACK {
-            let start = [feet[0] - f[0] * back, feet[1] - f[1] * back, feet[2]];
-            if back > 0.0 && self.walks_path_from(feet, &[start]) != Some(true) {
-                // No straight step back that far: no farther distance
-                // either; the person backs off the way it came.
+            if back > 0.0 && (back > swept || !may_back) {
+                // No step back that far: no farther distance either.
                 break;
             }
-            walked_back = back;
+            let start = [feet[0] - f[0] * back, feet[1] - f[1] * back, feet[2]];
+            if back > 0.0 && self.walks_path_from(feet, &[start]) != Some(true) {
+                break;
+            }
             for o in GO_ROUND_ASIDE {
                 for left in order {
                     // Left of the facing is a quarter turn counter-clockwise.
@@ -2528,7 +2685,17 @@ impl Walker {
                         }
                         None => self.walks_path_from(start, &[p1, p2]),
                     };
-                    if passes == Some(true) {
+                    if passes != Some(true) {
+                        continue;
+                    }
+                    // The whole stated move by the keys.
+                    let mut legs = Vec::with_capacity(3);
+                    if back > 0.0 {
+                        legs.push((facing, -1.0, back));
+                    }
+                    legs.push((deg(s), 1.0, o));
+                    legs.push((facing, 1.0, GO_ROUND_ON));
+                    if keys(&legs) {
                         return Some(GoRound {
                             back,
                             left: Some(left),
@@ -2538,38 +2705,71 @@ impl Walker {
                 }
             }
         }
-        // No side and not even a short step back (since the forty-sixth
-        // round: the headless sloppy person from the lift backed off as
-        // `back off 200 units` said into a low piece behind it and stood
-        // there with the same words for the rest of the walk): the
-        // smallest turn from the facing after which a straight walk of
-        // [`GO_ROUND_ON`] gets out.
-        if walked_back <= 0.0 {
-            for deg in GO_ROUND_OUT {
-                for sign in if order[0] { [1.0, -1.0] } else { [-1.0, 1.0] } {
-                    let (sn, cs) = (deg * sign).to_radians().sin_cos();
-                    let d = [f[0] * cs - f[1] * sn, f[0] * sn + f[1] * cs];
-                    let on = GO_ROUND_ON + r;
-                    let to = [feet[0] + d[0] * on, feet[1] + d[1] * on, feet[2]];
-                    if self.walks_path_from(feet, &[to]) == Some(true) {
-                        return Some(GoRound {
-                            back: 0.0,
-                            left: None,
-                            turn: deg * sign,
-                        });
-                    }
+        // No side: a back-off said alone is what the back key walks, when
+        // that is worth saying.
+        if may_back && swept >= GO_ROUND_BACK_LEAST {
+            return Some(GoRound {
+                back: (swept.min(GO_ROUND_BACK_MOST) / 10.0).floor() * 10.0,
+                left: None,
+                turn: 0.0,
+            });
+        }
+        // The way out: the smallest turn from the facing after which a
+        // straight walk of [`GO_ROUND_ON`] gets out (since the forty-sixth
+        // round), the keys walking it too.
+        for deg_out in GO_ROUND_OUT {
+            for sign in if order[0] { [1.0, -1.0] } else { [-1.0, 1.0] } {
+                let (sn, cs) = (deg_out * sign).to_radians().sin_cos();
+                let d = [f[0] * cs - f[1] * sn, f[0] * sn + f[1] * cs];
+                let on = GO_ROUND_ON + r;
+                let to = [feet[0] + d[0] * on, feet[1] + d[1] * on, feet[2]];
+                if self.walks_path_from(feet, &[to]) == Some(true)
+                    && keys(&[(facing + deg_out * sign, 1.0, GO_ROUND_ON)])
+                {
+                    return Some(GoRound {
+                        back: 0.0,
+                        left: None,
+                        turn: deg_out * sign,
+                    });
                 }
             }
         }
-        Some(GoRound {
-            back: if walked_back > 0.0 {
-                walked_back
-            } else {
-                GO_ROUND_BACK[GO_ROUND_BACK.len() - 1]
-            },
+        // Nothing the copy walks: the turn the keys walk farthest, when
+        // that is at least the shortest useful step.
+        let mut best = (0.0f64, 0.0f64);
+        for deg_out in GO_ROUND_OUT {
+            for sign in [1.0, -1.0] {
+                let got = self
+                    .keys_walk_from(feet, &[(facing + deg_out * sign, 1.0, GO_ROUND_ON)])
+                    .map_or(0.0, |(g, _)| g[0]);
+                if got > best.0 + 1e-6 {
+                    best = (got, deg_out * sign);
+                }
+            }
+        }
+        (best.0 >= GO_ROUND_BACK_LEAST).then_some(GoRound {
+            back: 0.0,
             left: None,
-            turn: 0.0,
+            turn: best.1,
         })
+    }
+
+    /// [`Walker::keys_walk`] from `feet`: the walker as it stands when they
+    /// are its feet, else a copy set down there at rest on the ground.
+    pub fn keys_walk_from(
+        &self,
+        feet: [f64; 3],
+        legs: &[(f64, f64, f64)],
+    ) -> Option<(Vec<f64>, [f64; 3])> {
+        let c = self.character.as_ref()?;
+        if ground2(c.feet, feet) <= 1.0 && (c.feet[2] - feet[2]).abs() <= 1.0 {
+            return self.keys_walk(legs);
+        }
+        let mut w = c.clone();
+        w.feet = feet;
+        w.velocity = [0.0; 3];
+        w.grounded = true;
+        self.keys_walk_with(w, legs)
     }
 
     /// The side a walker steering along the way past a held place slides
@@ -3057,6 +3257,57 @@ impl Walker {
         }
         close(&mut run);
         out
+    }
+
+    /// Each narrow stretch's half width at its entry ([`Walker::narrow_half_width`]
+    /// across the way's leg there), in the order of `narrows`.
+    pub fn narrow_halves(&self, points: &[[f64; 3]], narrows: &[[[f64; 3]; 2]]) -> Vec<f64> {
+        narrows
+            .iter()
+            .map(|[a, z]| {
+                let d = [z[0] - a[0], z[1] - a[1]];
+                let l = d[0].hypot(d[1]);
+                let d = if l > 1e-6 {
+                    [d[0] / l, d[1] / l]
+                } else {
+                    crate::route::leg_direction(points, *a).unwrap_or([1.0, 0.0])
+                };
+                self.narrow_half_width(*a, [-d[1], d[0]])
+            })
+            .collect()
+    }
+
+    /// How far across (units, the nearer side) from `p` on narrow ground
+    /// the ground stays within [`NARROW_DROP`] of the ground at `p`, in
+    /// steps of [`NARROW_WIDTH_STEP`] out to [`NARROW_SIDE`] (a viewer's
+    /// policy since the forty-seventh round: the deck's half width, for
+    /// lining up with it); `n` the unit direction across.
+    pub fn narrow_half_width(&self, p: [f64; 3], n: [f64; 2]) -> f64 {
+        let Some((h, _)) = self.ground_below([p[0], p[1], p[2] + NARROW_SIDE_FROM]) else {
+            return 0.0;
+        };
+        [1.0, -1.0]
+            .iter()
+            .map(|s| {
+                let mut w = 0.0;
+                while w + NARROW_WIDTH_STEP <= NARROW_SIDE {
+                    let o = w + NARROW_WIDTH_STEP;
+                    let q = [
+                        p[0] + s * o * n[0],
+                        p[1] + s * o * n[1],
+                        h + NARROW_SIDE_FROM,
+                    ];
+                    if self
+                        .ground_below(q)
+                        .is_none_or(|(z, _)| z < h - NARROW_DROP)
+                    {
+                        break;
+                    }
+                    w = o;
+                }
+                w
+            })
+            .fold(f64::INFINITY, f64::min)
     }
 
     /// Whether the ground under the way at `p` is narrow ([`Walker::narrows`]),
@@ -5508,7 +5759,7 @@ mod tests {
         assert_eq!(
             w.room_beside(&way, at, None),
             Room::Back {
-                units: 192,
+                units: 200,
                 left: None
             }
         );
@@ -5531,7 +5782,7 @@ mod tests {
         assert_eq!(
             fenced(3000.0).room_beside(&way, at, None),
             Room::Back {
-                units: 192,
+                units: 200,
                 left: None
             }
         );
@@ -5596,9 +5847,44 @@ mod tests {
             [980.0, 1020.0, -2000.0, 2000.0],
             [850.0, 870.0, -2000.0, 2000.0],
         ]);
+        // (Since the forty-seventh round the back key's own sweep: the
+        // walker's radius short of the wall, rounded down to tens.)
         let g = w.go_round(feet, [1.0, 0.0], None, None).unwrap();
-        assert_eq!((g.left, g.turn, g.back), (None, 0.0, 64.0), "{g:?}");
-        assert_eq!(g.words(), "back off 60 units");
+        assert_eq!((g.left, g.turn, g.back), (None, 0.0, 70.0), "{g:?}");
+        assert_eq!(g.words(), "back off 70 units");
+    }
+
+    /// The 45th B read `back off 200 units`, moved 21 units and read
+    /// `blocked - behind you ... back off 200 units`: with nothing else
+    /// walking, round 46 said the longest back-off tried whatever the back
+    /// key walked. A back-off is now the distance the back key walks, and
+    /// none under the least worth saying; in a pocket where nothing walks
+    /// nothing is said (the way's own words stand).
+    #[test]
+    fn a_back_off_said_is_one_the_back_key_walks() {
+        let feet = [980.0 - 17.0, 0.0, 0.0];
+        let pocket = walled_hulls(&[
+            [980.0, 1020.0, -2000.0, 2000.0],
+            [920.0, 935.0, -2000.0, 2000.0],
+            [935.0, 980.0, 30.0, 60.0],
+            [935.0, 980.0, -60.0, -30.0],
+        ]);
+        let g = pocket.go_round(feet, [1.0, 0.0], None, None);
+        assert!(g.is_none(), "{g:?}");
+        // The back key walks 100 units: said as walked, not 200.
+        let w = walled_hulls(&[
+            [980.0, 1020.0, -2000.0, 2000.0],
+            [830.0, 845.0, -2000.0, 2000.0],
+        ]);
+        let g = w.go_round(feet, [1.0, 0.0], None, None).unwrap();
+        assert_eq!((g.left, g.turn), (None, 0.0), "{g:?}");
+        assert!(g.back >= GO_ROUND_BACK_LEAST && g.back <= 110.0, "{g:?}");
+        let (got, _) = w.keys_walk_from(feet, &[(0.0, -1.0, g.back)]).unwrap();
+        assert!(got[0] >= g.back - 1e-6, "{got:?} {g:?}");
+        // Left out: the way out instead.
+        let g = w.go_round_with(feet, [1.0, 0.0], None, None, true).unwrap();
+        assert_eq!((g.left, g.back), (None, 0.0), "{g:?}");
+        assert!(g.words().starts_with("way out: "), "{g:?}");
     }
 
     /// The 43rd L read `held 34 units to the right, try passing it on the
@@ -5621,7 +5907,7 @@ mod tests {
         assert_eq!(
             room,
             Room::Back {
-                units: 192,
+                units: 200,
                 left: None
             }
         );
@@ -5691,6 +5977,7 @@ mod tests {
             snapped: [0.0; 2],
             crossings: Vec::new(),
             narrows: Vec::new(),
+            narrow_half: Vec::new(),
         };
         let check = |checked: f64| WayCheck {
             checked,
@@ -5844,6 +6131,12 @@ mod tests {
         assert!(z[0] >= 368.0 && z[0] <= 432.0, "{z:?}");
         // Only as far as asked.
         assert!(w.narrows(&way, 300.0).is_empty());
+        // The deck is 100 wide: half width 48 in steps of 8 (since the
+        // forty-seventh round, for lining up with it).
+        let half = w.narrow_halves(&way, &n);
+        assert_eq!(half, vec![48.0]);
+        let off_centre = w.narrow_half_width([100.0, 30.0, 200.0], [0.0, 1.0]);
+        assert_eq!(off_centre, 16.0);
     }
 
     #[test]

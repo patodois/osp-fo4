@@ -1615,6 +1615,11 @@ mod enabled {
         /// holds it, by its own collision test (`on the left`, `back off 200
         /// units`; [`go_round_kept`]), said with the held cue.
         pub go_round: Option<String>,
+        /// The bearing (degrees from +X toward +Y) from the feet to the
+        /// way's next turn when the way shown begins behind the facing
+        /// (`fo4_play::route::turns_back`; since the forty-seventh round):
+        /// a later start's hand-over turns the view toward it.
+        pub way_behind: Option<f64>,
         /// The walker's walking world is being built again (the run is
         /// busy with it): the HUD says loading.
         pub building: bool,
@@ -1838,7 +1843,10 @@ mod enabled {
         distance_said: String,
         /// The way round what holds the walker said with the held cue
         /// ([`go_round_kept`], since the forty-fifth round).
-        go_round: Option<GoRoundKept>,
+        go_round: GoRoundState,
+        /// The returns said and obeyed (`fo4_play::route::Returns`, since
+        /// the forty-seventh round).
+        returns: fo4_play::route::Returns,
         lists: BTreeMap<(FormKey, i32), Vec<Vec<fo4_plugin::condition::Condition>>>,
         /// The manifest file the rows' process reads
         /// ([`waits_rows_in_a_process`]).
@@ -2198,7 +2206,7 @@ mod enabled {
     // forty-sixth round), so that `route_walk`'s person reads what the
     // window shows.
     pub use fo4_play::words::{
-        aim_line, cue_side, go_round_kept, route_line_door, GoRoundKept, CUE_STRAIGHT,
+        aim_line, cue_side, go_round_kept, route_line_door, GoRoundState, CUE_STRAIGHT,
         HOLD_SAID_WITHIN,
     };
     #[cfg(test)]
@@ -2347,6 +2355,13 @@ mod enabled {
     /// up to 256 units back, whose check said nothing of the hold).
     pub const ROUTE_RENEW_HELD: f64 = 1.5;
     pub const ROUTE_RENEW_HELD_MOVED: f64 = 16.0;
+
+    /// A point a unit ahead of `feet` facing `heading` (degrees from +X
+    /// toward +Y), for `fo4_play::route::turns_back`.
+    pub fn facing_point(feet: [f64; 3], heading: f64) -> [f64; 3] {
+        let (sn, cs) = heading.to_radians().sin_cos();
+        [feet[0] + cs, feet[1] + sn, feet[2]]
+    }
 
     /// Whether the way is asked for again: no ask yet, another space or
     /// goal, the feet [`ROUTE_RENEW`] from where it was asked in three
@@ -3739,6 +3754,7 @@ mod enabled {
                         distance: _,
                         distance_said: _,
                         go_round: _,
+                        returns,
                     } = &mut *a;
                     let cells = cells.get_or_insert_with(|| fo4_vm::track::Cells::read(store));
                     let ids = targets.entry((q.clone(), o)).or_insert_with(|| {
@@ -4281,14 +4297,33 @@ mod enabled {
                                                                 ROUTE_CHECK_STEP,
                                                             )
                                                             .is_some_and(|c| c.refused.is_none());
-                                                    let stays =
-                                                        shown_fine && !held_now && (near || far);
+                                                    // A shown way that turns back
+                                                    // from the facing gives way to a
+                                                    // newer one that does not (since
+                                                    // the forty-seventh round).
+                                                    let ahead_now = heading.is_some_and(|h| {
+                                                        let f = facing_point(feet, h);
+                                                        fo4_play::route::turns_back(
+                                                            &old.points,
+                                                            feet,
+                                                            f,
+                                                        ) && !fo4_play::route::turns_back(
+                                                            &new.points,
+                                                            feet,
+                                                            f,
+                                                        )
+                                                    });
+                                                    let stays = shown_fine
+                                                        && !held_now
+                                                        && !ahead_now
+                                                        && (near || far);
                                                     (
                                                         stays
-                                                            || self.walker.keeps_leg(
-                                                                &old.points,
-                                                                &new.points,
-                                                            ),
+                                                            || (!ahead_now
+                                                                && self.walker.keeps_leg(
+                                                                    &old.points,
+                                                                    &new.points,
+                                                                )),
                                                         stays,
                                                     )
                                                 }
@@ -4304,6 +4339,9 @@ mod enabled {
                                                     w.narrows = self
                                                         .walker
                                                         .narrows(&w.points, ROUTE_CHECK_MOST);
+                                                    w.narrow_half = self
+                                                        .walker
+                                                        .narrow_halves(&w.points, &w.narrows);
                                                 }
                                             } else if keep {
                                                 println!(
@@ -4317,6 +4355,9 @@ mod enabled {
                                                     w.narrows = self
                                                         .walker
                                                         .narrows(&w.points, ROUTE_CHECK_MOST);
+                                                    w.narrow_half = self
+                                                        .walker
+                                                        .narrow_halves(&w.points, &w.narrows);
                                                     w
                                                 });
                                                 *way = Some((ask, got));
@@ -4406,6 +4447,30 @@ mod enabled {
                                     to,
                                     feet,
                                 );
+                                // A way shown that turns back from the
+                                // facing is planned again from the feet and
+                                // the facing, and an obeyed return noted
+                                // (since the forty-seventh round).
+                                let shown_points = way
+                                    .as_ref()
+                                    .filter(|(q, _)| q.space == space)
+                                    .and_then(|(_, w)| w.as_ref().ok())
+                                    .map(|w| w.points.clone());
+                                let back = match (&shown_points, heading) {
+                                    (Some(p), Some(h)) => {
+                                        fo4_play::route::turns_back(p, feet, facing_point(feet, h))
+                                    }
+                                    _ => false,
+                                };
+                                let t_now = self.walker.place().map_or(0.0, |x| x.2);
+                                returns.update(back, heading, feet, t_now);
+                                let renew = renew || returns.replan(back, heading, feet, t_now);
+                                let after_return = returns.quiet(
+                                    t_now,
+                                    shown_points.as_deref().map_or(f64::INFINITY, |p| {
+                                        fo4_play::route::off_way(p, feet)
+                                    }),
+                                );
                                 if renew {
                                     tally.clear();
                                     *retries = 0;
@@ -4430,6 +4495,12 @@ mod enabled {
                                         } else {
                                             1.0
                                         },
+                                        // A way ahead of the facing preferred
+                                        // to one that turns back (since the
+                                        // forty-seventh round).
+                                        ahead: heading
+                                            .and_then(|h| self.walker.ahead_point(feet, h)),
+                                        after_return,
                                     };
                                     r.ask(q.clone());
                                     *asked = Some(q);
@@ -4569,14 +4640,30 @@ mod enabled {
                         heading,
                         seen_t,
                         crate::hud::HELD_SECONDS,
-                        |f, d, prefer| walker.go_round(f, d, prefer, points.as_deref()),
+                        |f, d, prefer, no_back| {
+                            walker.go_round_with(f, d, prefer, points.as_deref(), no_back)
+                        },
                     )
                 }
+                _ => None,
+            };
+            // The way's next turn when it lies behind the facing (the
+            // hand-over turns the view toward it).
+            let way_behind = match (feet, heading, space.as_ref()) {
+                (Some(feet), Some(h), Some(space)) => a
+                    .way
+                    .as_ref()
+                    .filter(|(q, _)| &q.space == space)
+                    .and_then(|(_, w)| w.as_ref().ok())
+                    .filter(|w| fo4_play::route::turns_back(&w.points, feet, facing_point(feet, h)))
+                    .and_then(|w| fo4_play::route::next_turn(&w.points, feet))
+                    .map(|t| (t.at[1] - feet[1]).atan2(t.at[0] - feet[0]).to_degrees()),
                 _ => None,
             };
             if let Ok(mut s) = self.seen.lock() {
                 s.objective_aim = line;
                 s.go_round = go;
+                s.way_behind = way_behind;
             }
         }
 
@@ -5621,6 +5708,7 @@ mod enabled {
                 snapped: [0.0, 0.0],
                 crossings: Vec::new(),
                 narrows: Vec::new(),
+                narrow_half: Vec::new(),
             });
             let c = WayCheck {
                 checked: 300.0,
@@ -5703,6 +5791,7 @@ mod enabled {
                 snapped: [0.0, 0.0],
                 crossings: Vec::new(),
                 narrows: Vec::new(),
+                narrow_half: Vec::new(),
             });
             let hold = |at: [f64; 3]| WayCheck {
                 checked: 0.0,
@@ -6173,6 +6262,7 @@ mod enabled {
                 snapped: [0.0; 2],
                 crossings: Vec::new(),
                 narrows: Vec::new(),
+                narrow_half: Vec::new(),
             };
             // Heading +X; the target 1000 units ahead, behind a wall the way
             // goes round: first 400 units to the left, then on.
@@ -6306,6 +6396,8 @@ mod enabled {
                         avoid: Vec::new(),
                         wet: 1.0,
                         off_road: 1.0,
+                        ahead: None,
+                        after_return: false,
                     },
                     Ok(Way {
                         length: 0.0,
@@ -6317,6 +6409,7 @@ mod enabled {
                         snapped: [0.0; 2],
                         crossings: Vec::new(),
                         narrows: Vec::new(),
+                        narrow_half: Vec::new(),
                     }),
                 )
             };
@@ -6432,6 +6525,7 @@ mod enabled {
                 snapped: [0.0; 2],
                 crossings: Vec::new(),
                 narrows: Vec::new(),
+                narrow_half: Vec::new(),
             });
             let line = |c: WayCheck| {
                 route_line_checked([0.0; 3], Some(0.0), &Aim::Target(to), Some(&w), Some(&c))
@@ -6486,11 +6580,15 @@ mod enabled {
                 left: Some(true)
             }))
             .ends_with("held 300 units to the left, back off 60 units, then pass it on the left (way 1800)"));
+            // (Since the forty-seventh round the distance the back key
+            // walks, rounded down; a turn out where it walks too little.)
             assert!(held(Some(Room::Back {
-                units: 192,
+                units: 200,
                 left: None
             }))
             .ends_with("held 300 units to the left, back off 200 units (way 1800)"));
+            assert!(held(Some(Room::Out { turn: 90 }))
+                .ends_with("held 300 units to the left, way out: to the left (way 1800)"));
             // No room known: no side, never `turn back` while the way is
             // checked up to the hold (the 39th B's open gate, since the
             // forty-first round).
@@ -6566,6 +6664,7 @@ mod enabled {
                     snapped: [0.0; 2],
                     crossings,
                     narrows: Vec::new(),
+                    narrow_half: Vec::new(),
                 })
             };
             let creek = way(vec![[[0.0, 400.0, 0.0], [0.0, 520.0, 0.0]]]);
@@ -6608,11 +6707,11 @@ mod enabled {
                 toward: Some([1.0, 0.0]),
                 source: None,
             };
-            let mut kept = None;
+            let mut kept = GoRoundState::default();
             let calls = std::cell::RefCell::new(Vec::new());
             let probe = |left: bool| {
                 let calls = &calls;
-                move |f: [f64; 3], d: [f64; 2], prefer: Option<bool>| {
+                move |f: [f64; 3], d: [f64; 2], prefer: Option<bool>, _no_back: bool| {
                     calls.borrow_mut().push((f, d, prefer));
                     Some(GoRound {
                         back: 0.0,
@@ -6728,6 +6827,7 @@ mod enabled {
                 snapped: [0.0; 2],
                 crossings: Vec::new(),
                 narrows: Vec::new(),
+                narrow_half: Vec::new(),
             });
             let hold = WayCheck {
                 checked: 100.0,
@@ -6779,6 +6879,7 @@ mod enabled {
                 snapped: [0.0; 2],
                 crossings: Vec::new(),
                 narrows: Vec::new(),
+                narrow_half: Vec::new(),
             };
             // Heading +X; the next corner 300 units ahead, where the way
             // doubles back to the left (a junction's far branch).

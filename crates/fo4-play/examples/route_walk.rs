@@ -165,6 +165,7 @@ struct Follow {
     /// narrow stretches (`route::Way::narrows`).
     crossings: Vec<[[f64; 3]; 2]>,
     narrows: Vec<[[f64; 3]; 2]>,
+    narrow_half: Vec<f64>,
     /// The session's refused places, the hold said, whether the shown
     /// way's check was refused, the hold words said last.
     refused: route::Refused,
@@ -182,7 +183,7 @@ struct Follow {
     /// kept as the window keeps them.
     sloppy: Option<Sloppy>,
     shown_check: Option<walker::WayCheck>,
-    go_kept: Option<fo4_play::words::GoRoundKept>,
+    go_kept: fo4_play::words::GoRoundState,
     held_kept: Option<HeldKept>,
     /// The forward key's speed (units a second) for the person's guesses.
     speed: f64,
@@ -191,6 +192,13 @@ struct Follow {
     sloppy_counts: SloppyCounts,
     /// The window's words said last along a record's path.
     words_said: String,
+    /// `FO4_ROUTE_WALK_PROBE=T1,T2,...` (since the forty-seventh round):
+    /// at the first step at or after each second, the walker's state and
+    /// what its keys walk from there in eight directions (`probe:` lines).
+    probe_at: Vec<f64>,
+    /// The returns said and obeyed (`route::Returns`, as the window since
+    /// the forty-seventh round).
+    returns: route::Returns,
 }
 
 /// The held cue kept (`hud::HeldKept`): its words, toward the contact, the
@@ -296,6 +304,16 @@ impl Sloppy {
             if let Some(l) = r.aside {
                 v.extend(aside(l));
             }
+        }
+        // `line up 80 units to the left` (since the forty-seventh round):
+        // a step that far to that side first.
+        if r.line_up.abs() >= 1.0 {
+            let a = if r.line_up > 0.0 { 90.0 } else { -90.0 };
+            v.extend([
+                Step::Turn(a),
+                Step::Walk(r.line_up.abs() / speed, 0.0),
+                Step::Turn(-a),
+            ]);
         }
         let t = self.steps_of(r.turn);
         if t != 0.0 {
@@ -567,6 +585,10 @@ impl Follow {
         if !self.round40 {
             self.say_hold(&space, feet, t);
         }
+        if self.probe_at.first().is_some_and(|p| t >= *p) {
+            self.probe_at.remove(0);
+            self.probe_here(feet, t);
+        }
         if !self.record && ground(feet, self.end) <= ARRIVED {
             self.arrived = true;
             let _ = writeln!(
@@ -586,9 +608,15 @@ impl Follow {
         if self.record {
             self.heading = self.walker.log.borrow().looks.last().map(|l| l.1);
             let held_long = self.walker.held().is_some_and(|h| t - h.since > 1.5);
-            if self
-                .asked_from
-                .is_none_or(|f| ground(f, feet) > 256.0 || (held_long && ground(f, feet) >= 16.0))
+            // As the window since the forty-seventh round (the record's
+            // facing): a way that turns back planned again.
+            let back = !self.round40 && self.way_turns_back(feet);
+            self.returns.update(back, self.heading, feet, t);
+            let replan = !self.round40 && self.returns.replan(back, self.heading, feet, t);
+            if replan
+                || self.asked_from.is_none_or(|f| {
+                    ground(f, feet) > 256.0 || (held_long && ground(f, feet) >= 16.0)
+                })
             {
                 self.search(run, feet, &space, t);
             }
@@ -637,8 +665,19 @@ impl Follow {
                 || near_turn
                 || (held && self.asked_from.is_none_or(|f| ground(f, feet) > 1.0))
         };
+        // As the window since the forty-seventh round: a way shown that
+        // turns back from the facing is planned again from the feet and
+        // the facing (the way ahead), and an obeyed return noted.
+        let back = !self.round40 && self.way_turns_back(feet);
+        self.returns.update(back, self.heading, feet, t);
+        let renew = renew || (!self.round40 && self.returns.replan(back, self.heading, feet, t));
         if renew {
             self.tally.clear();
+            // The facing the walker has at the hand-over (the window's
+            // view), for the way ahead (since the forty-seventh round).
+            if self.heading.is_none() {
+                self.heading = self.walker.log.borrow().looks.last().map(|l| l.1);
+            }
             self.search(run, feet, &space, t);
         }
         if self.sloppy.is_some() {
@@ -670,6 +709,58 @@ impl Follow {
                 });
             }
         }
+    }
+
+    /// Whether the way shown turns back from the feet facing the heading
+    /// (`route::turns_back`).
+    fn way_turns_back(&self, feet: [f64; 3]) -> bool {
+        match (self.way.as_ref(), self.heading) {
+            (Some(w), Some(h)) => {
+                let (sn, cs) = h.to_radians().sin_cos();
+                route::turns_back(w, feet, [feet[0] + cs, feet[1] + sn, feet[2]])
+            }
+            _ => false,
+        }
+    }
+
+    /// `FO4_ROUTE_WALK_PROBE`: the walker's state, what its keys walk from
+    /// there in eight directions (60 units of the forward key, the facing
+    /// first) and what the way round says from the facing.
+    fn probe_here(&mut self, feet: [f64; 3], t: f64) {
+        let facing = self
+            .sloppy
+            .as_ref()
+            .map(|p| p.facing)
+            .or(self.heading)
+            .unwrap_or(0.0);
+        let mut out = self.lines.borrow_mut();
+        if let Some((f, v, g)) = self.walker.state() {
+            let _ = writeln!(
+                out,
+                "{t:.3}\tprobe: feet {:.1},{:.1},{:.1} velocity {:.1},{:.1},{:.1} grounded {g} facing {:.0} held {:?}",
+                f[0], f[1], f[2], v[0], v[1], v[2], facing.rem_euclid(360.0), self.walker.held()
+            );
+        }
+        for k in 0..8 {
+            let h = facing + 45.0 * f64::from(k);
+            let fwd = self.walker.keys_walk(&[(h, 1.0, 60.0)]);
+            let (sn, cs) = h.to_radians().sin_cos();
+            let copy = self
+                .walker
+                .walks_path_from(feet, &[[feet[0] + 60.0 * cs, feet[1] + 60.0 * sn, feet[2]]]);
+            let _ = writeln!(
+                out,
+                "{t:.3}\tprobe: facing+{:.0}: keys gain {:.1} to {:?}; ground copy walks 60: {copy:?}",
+                45.0 * f64::from(k),
+                fwd.as_ref().map_or(f64::NAN, |x| x.0[0]),
+                fwd.map(|x| [x.1[0].round(), x.1[1].round(), x.1[2].round()])
+            );
+        }
+        let (sn, cs) = facing.to_radians().sin_cos();
+        let go = self
+            .walker
+            .go_round(feet, [cs, sn], None, self.way.as_deref());
+        let _ = writeln!(out, "{t:.3}\tprobe: go round from the facing: {go:?}");
     }
 
     /// The person reads the line, turns, walks a leg, stops, reads again.
@@ -758,6 +849,10 @@ impl Follow {
                 | walker::Room::Back {
                     left: Some(false), ..
                 } => [d[1], -d[0]],
+                walker::Room::Out { turn } => {
+                    let (sn, cs) = f64::from(turn).to_radians().sin_cos();
+                    [d[0] * cs - d[1] * sn, d[0] * sn + d[1] * cs]
+                }
                 walker::Room::Back { left: None, .. } | walker::Room::Neither => [-d[0], -d[1]],
             };
             let to = [feet[0] + step[0] * 80.0, feet[1] + step[1] * 80.0, feet[2]];
@@ -847,6 +942,7 @@ impl Follow {
             snapped: [0.0; 2],
             crossings: self.crossings.clone(),
             narrows: self.narrows.clone(),
+            narrow_half: self.narrow_half.clone(),
         });
         let said = match (self.hold_said.as_ref(), self.way.as_ref()) {
             (Some(h), Some(w)) => h
@@ -875,7 +971,8 @@ impl Follow {
             None => fo4_play::words::aim_line(feet, heading, &aim),
         };
         // The held cue (`hud::held_cue`): after half a second held, kept up
-        // to 8 s after while the feet stay within 8 units.
+        // to 8 s after while the feet stay within 60 units (8 before the
+        // forty-seventh round).
         let held = self.walker.held();
         let status = match held.filter(|h| t - h.since >= HELD_SECONDS) {
             Some(h) => {
@@ -888,7 +985,7 @@ impl Follow {
                 Some((s, h.toward))
             }
             None => match self.held_kept.clone() {
-                Some((s, toward, at, since)) if t - since < 8.0 && ground(at, feet) <= 8.0 => {
+                Some((s, toward, at, since)) if t - since < 8.0 && ground(at, feet) <= 60.0 => {
                     Some((s, toward))
                 }
                 _ => {
@@ -906,7 +1003,7 @@ impl Follow {
             heading,
             t,
             HELD_SECONDS,
-            |f, d, prefer| walker.go_round(f, d, prefer, points.as_deref()),
+            |f, d, prefer, no_back| walker.go_round_with(f, d, prefer, points.as_deref(), no_back),
         );
         let Some((s, toward)) = status else {
             return line;
@@ -940,6 +1037,25 @@ impl Follow {
             p.facing = self.walker.log.borrow().looks.last().map_or(0.0, |l| l.1);
             p.next_read = t;
             p.last_t = t;
+            // As the window since the forty-seventh round: the hand-over's
+            // view turned toward a way that begins behind it.
+            self.heading = Some(p.facing);
+            if !self.round40 && self.way_turns_back(feet) {
+                if let Some(nt) = self.way.as_ref().and_then(|w| route::next_turn(w, feet)) {
+                    let h = (nt.at[1] - feet[1]).atan2(nt.at[0] - feet[0]).to_degrees();
+                    let _ = writeln!(
+                        self.lines.borrow_mut(),
+                        "{t:.3}\tthe hand-over's view turned from {:.0} to {:.0}, toward the way",
+                        p.facing.rem_euclid(360.0),
+                        h.rem_euclid(360.0)
+                    );
+                    p.facing = h;
+                    self.walker.push_command(Event {
+                        t,
+                        command: Command::Face(h.rem_euclid(360.0)),
+                    });
+                }
+            }
         }
         let dt = (t - p.last_t).max(0.0);
         p.last_t = t;
@@ -1152,6 +1268,7 @@ impl Follow {
                 snapped: [0.0; 2],
                 crossings: self.crossings.clone(),
                 narrows: self.narrows.clone(),
+                narrow_half: self.narrow_half.clone(),
             };
             let cross = match route::crossing_ahead(
                 &w,
@@ -1269,6 +1386,20 @@ impl Follow {
                 avoid,
                 wet: route::WATER_WEIGHT,
                 off_road: self.off_road,
+                // As the window since the forty-seventh round: a way ahead
+                // of the facing preferred to one that turns back.
+                ahead: (!self.round40)
+                    .then_some(self.heading)
+                    .flatten()
+                    .and_then(|h| self.walker.ahead_point(feet, h)),
+
+                after_return: !self.round40
+                    && self.returns.quiet(
+                        t,
+                        self.way
+                            .as_ref()
+                            .map_or(f64::INFINITY, |w| route::off_way(w, feet)),
+                    ),
             };
             match self.cache.way(run.store, &ask, &b) {
                 Ok(mut w) => {
@@ -1301,9 +1432,13 @@ impl Follow {
                         },
                         None => "not checked".into(),
                     };
+                    let via = ask
+                        .ahead
+                        .filter(|a| w.points.get(1).is_some_and(|p| ground(*p, *a) < 64.0))
+                        .map_or("", |_| " (the way ahead)");
                     let _ = writeln!(
                         out,
-                        "{t:.3}\tfeet {:.0},{:.0},{:.0}\tway {:.0} units, {} corners\t{said}\tsettled {} moved, {} crowded, {} loops\tnear a solid {near:.0} of {all:.0} units",
+                        "{t:.3}\tfeet {:.0},{:.0},{:.0}\tway {:.0} units{via}, {} corners\t{said}\tsettled {} moved, {} crowded, {} loops\tnear a solid {near:.0} of {all:.0} units",
                         feet[0],
                         feet[1],
                         feet[2],
@@ -1437,6 +1572,21 @@ impl Follow {
                                         .check_way(&route::rest_from(old, feet), 1500.0)
                                         .is_some_and(|c| c.refused.is_none()))
                         });
+                    // As the window since the forty-seventh round: a shown
+                    // way that turns back from the facing gives way to a
+                    // newer one that does not.
+                    let facing_point = self.heading.map(|h| {
+                        let (sn, cs) = h.to_radians().sin_cos();
+                        [feet[0] + cs, feet[1] + sn, feet[2]]
+                    });
+                    let ahead_now = !self.round40
+                        && facing_point.is_some_and(|f| {
+                            self.way
+                                .as_ref()
+                                .is_some_and(|old| route::turns_back(old, feet, f))
+                                && !route::turns_back(&shown, feet, f)
+                        });
+                    let stays = stays && !ahead_now;
                     // As the window: a newer way that turns back while the
                     // shown leg walks is not taken.
                     if stays {
@@ -1446,8 +1596,10 @@ impl Follow {
                         // walking world is loaded as the walker goes on).
                         if let Some(w) = self.way.as_ref() {
                             self.narrows = self.walker.narrows(w, 6000.0);
+                            self.narrow_half = self.walker.narrow_halves(w, &self.narrows);
                         }
                     } else if !self.no_keep
+                        && !ahead_now
                         && self
                             .way
                             .as_ref()
@@ -1472,6 +1624,7 @@ impl Follow {
                             );
                         }
                         self.narrows = self.walker.narrows(&shown, 6000.0);
+                        self.narrow_half = self.walker.narrow_halves(&shown, &self.narrows);
                         // `FO4_ROUTE_WALK_ACROSS=1` (measurement only): the
                         // ground under the way and 64, 128 and 192 units to
                         // either side, every 32 units of its first 3000.
@@ -1511,6 +1664,14 @@ impl Follow {
                                         at,
                                         side: Some(room),
                                     });
+                                    // As the window (its check keeps the room
+                                    // found, `c.room`): the shown check says
+                                    // it too once the place said is passed
+                                    // (mirrored since the forty-seventh round;
+                                    // before, `held 0 units ahead` with no side).
+                                    if let Some(c) = self.shown_check.as_mut() {
+                                        c.room = Some(room);
+                                    }
                                     if self.round40 && room == walker::Room::Neither {
                                         self.counts.borrow_mut()[0] += 1;
                                         let _ = writeln!(
@@ -1785,6 +1946,7 @@ fn run() -> Result<(), E> {
         turn_said: None,
         crossings: Vec::new(),
         narrows: Vec::new(),
+        narrow_half: Vec::new(),
         refused: route::Refused::default(),
         hold_said: None,
         tally: route::HeldTally::default(),
@@ -1825,11 +1987,16 @@ fn run() -> Result<(), E> {
                 planned: String::new(),
             }),
         shown_check: None,
-        go_kept: None,
+        go_kept: Default::default(),
         held_kept: None,
         speed: play.walk_speed.unwrap_or(300.0),
         sloppy_counts: sloppy_counts.clone(),
         words_said: String::new(),
+        probe_at: std::env::var("FO4_ROUTE_WALK_PROBE")
+            .ok()
+            .map(|v| v.split(',').filter_map(|x| x.parse().ok()).collect())
+            .unwrap_or_default(),
+        returns: route::Returns::default(),
     };
     let (_, counts) = fo4_play::new_game_with(args, Some(Box::new(follow)), play.run_options())?;
     for (k, v) in &counts {

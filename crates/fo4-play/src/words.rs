@@ -94,14 +94,27 @@ pub fn route_line_door(
 }
 
 /// The way round a hold said with the held cue ([`go_round_kept`]):
-/// the feet it was found from, the hold's second, the side's direction
-/// on the ground and what was found.
+/// the feet it was found from, the hold's second, the move's direction on
+/// the ground (the side, the way out, or back for a back-off), what was
+/// found, and the facing it was found from (a unit direction on the
+/// ground; since the forty-seventh round).
 #[derive(Debug, Clone, Copy)]
 pub struct GoRoundKept {
     pub feet: [f64; 3],
     pub since: f64,
     pub side: Option<[f64; 2]>,
     pub go: crate::walker::GoRound,
+    pub forward: [f64; 2],
+}
+
+/// The way round kept between frames ([`go_round_kept`]) and the
+/// back-offs said (feet, second; since the forty-seventh round): a hold
+/// met again within [`BACKED_NEAR`] of where a back-off was said, within
+/// [`BACKED_SECONDS`], is not answered with another back-off.
+#[derive(Debug, Clone, Default)]
+pub struct GoRoundState {
+    pub kept: Option<GoRoundKept>,
+    pub backed: Vec<([f64; 3], f64)>,
 }
 
 /// How far (units on the ground) the feet may get from where the way
@@ -113,54 +126,139 @@ pub const GO_ROUND_TRIED: f64 = 16.0;
 /// How nearly (cosine) the contact of a new hold must lie toward the side
 /// said for that side to count as tried ([`go_round_kept`]).
 pub const GO_ROUND_MET: f64 = 0.7;
+/// Degrees the facing may turn from the one the way round was found from
+/// before its words are said again from the new facing ([`kept_words`];
+/// viewer policy since the forty-seventh round: the sloppy person from
+/// the lift read `go round on the left` found while it faced 105 degrees
+/// further left, turned left into the wall and stood there for the rest of
+/// its walk).
+pub const GO_ROUND_FACING: f64 = 45.0;
+/// How near (units on the ground) and how soon (seconds) a hold met again
+/// counts as the one a back-off was said at ([`GoRoundState`]; viewer
+/// policy since the forty-seventh round: the sloppy person from the lift
+/// backed off as said, walked the way's words into the same hold and was
+/// told to back off again, for the rest of its walk).
+pub const BACKED_NEAR: f64 = 96.0;
+pub const BACKED_SECONDS: f64 = 60.0;
+
+/// The words of a way out in the direction `rel` degrees from the facing
+/// (left positive): `way out: ahead`, `bear left`, `to the left`, `sharp
+/// left`, `turn back`.
+pub fn way_out_words(rel: f64) -> String {
+    let lr = if rel > 0.0 { "left" } else { "right" };
+    match rel.abs() {
+        a if a <= 20.0 => "way out: ahead".to_string(),
+        a if a <= 60.0 => format!("way out: bear {lr}"),
+        a if a <= 110.0 => format!("way out: to the {lr}"),
+        a if a <= 160.0 => format!("way out: sharp {lr}"),
+        _ => "way out: turn back".to_string(),
+    }
+}
+
+/// The kept way round said from the facing `heading` ([`GoRoundKept`]): its
+/// own words while the facing is within [`GO_ROUND_FACING`] of the one it
+/// was found from; else the same move on the ground said from the new
+/// facing: a side that now lies to the left or right (60 to 120 degrees
+/// off) as that side, a back-off that still lies behind as the back-off,
+/// anything else as the way out in its direction ([`way_out_words`]).
+pub fn kept_words(k: &GoRoundKept, heading: Option<f64>) -> String {
+    let (Some(h), Some(s)) = (heading, k.side) else {
+        return k.go.words();
+    };
+    let f = [h.to_radians().cos(), h.to_radians().sin()];
+    if f[0] * k.forward[0] + f[1] * k.forward[1] >= GO_ROUND_FACING.to_radians().cos() {
+        return k.go.words();
+    }
+    // A back-off then a side: its first move is back along the old facing.
+    let d = if k.go.back > 0.0 && k.go.left.is_some() {
+        [-k.forward[0], -k.forward[1]]
+    } else {
+        s
+    };
+    let rel = ((d[1].atan2(d[0]).to_degrees() - h + 180.0).rem_euclid(360.0)) - 180.0;
+    let back_alone = k.go.left.is_none() && k.go.turn == 0.0;
+    match k.go.left {
+        Some(_) if k.go.back < 1.0 && (60.0..=120.0).contains(&rel.abs()) => if rel > 0.0 {
+            "on the left"
+        } else {
+            "on the right"
+        }
+        .to_string(),
+        _ if back_alone && rel.abs() > 160.0 => k.go.words(),
+        _ => way_out_words(rel),
+    }
+}
 
 /// The words of the way round what holds the walker (viewer policy since
 /// the forty-fifth round: the 43rd F, held at a low piece, read `go
 /// round: ... bear right` from the way's next turn, bore right and did
 /// not move, then read the same hold with `to the left`): once held for
 /// `held_seconds` (the window's `hud::HELD_SECONDS`), the walker's own collision test from
-/// its feet facing its heading (`probe`: `Walker::go_round`) gives the
+/// its feet facing its heading (`probe`: `Walker::go_round_with`, with
+/// whether a back-off is left out) gives the
 /// side that gets past, else how far to back off; the words stay while
 /// the feet stay within [`GO_ROUND_KEEP`] of where it was found, found
 /// again only when a new hold comes after the person went
 /// [`GO_ROUND_TRIED`] units or more toward the side said (that side
-/// tried and failed: the other preferred). `None` with no hold found.
+/// tried and failed: the other preferred), and said from the facing
+/// ([`kept_words`]). A hold met near where a back-off was said, soon
+/// after, is not answered with another ([`GoRoundState`]). `None` with no
+/// hold found.
 pub fn go_round_kept(
-    kept: &mut Option<GoRoundKept>,
+    state: &mut GoRoundState,
     held: Option<crate::walker::Held>,
     feet: [f64; 3],
     heading: Option<f64>,
     now: f64,
     held_seconds: f64,
-    probe: impl FnOnce([f64; 3], [f64; 2], Option<bool>) -> Option<crate::walker::GoRound>,
+    probe: impl FnOnce([f64; 3], [f64; 2], Option<bool>, bool) -> Option<crate::walker::GoRound>,
 ) -> Option<String> {
     let ground = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]);
-    if kept.is_some_and(|k| ground(k.feet, feet) > GO_ROUND_KEEP) {
-        *kept = None;
+    if state
+        .kept
+        .is_some_and(|k| ground(k.feet, feet) > GO_ROUND_KEEP)
+    {
+        state.kept = None;
     }
+    state
+        .backed
+        .retain(|(_, t)| now - *t <= BACKED_SECONDS && now >= *t);
     if let Some(h) = held.filter(|h| now - h.since >= held_seconds) {
         // Tried and failed: held again after going toward the side said,
         // or held by something on that side (since the forty-sixth round:
         // the headless sloppy person read `blocked - at your left - go
         // round on the left` and stood against the left for the rest of
         // its walk); a way out or a back-off, held again after going that
-        // way or by something there.
-        let tried = kept.and_then(|k| {
+        // way or by something there. The side tried, on the ground.
+        let tried = state.kept.and_then(|k| {
             let s = k.side?;
             let v = [feet[0] - k.feet[0], feet[1] - k.feet[1]];
             let went = v[0] * s[0] + v[1] * s[1] >= GO_ROUND_TRIED;
             let met = h
                 .toward
                 .is_some_and(|d| d[0] * s[0] + d[1] * s[1] >= GO_ROUND_MET);
-            (h.since > k.since && (went || met)).then_some(k.go.left.unwrap_or(k.go.turn > 0.0))
+            (h.since > k.since && (went || met)).then_some((s, k))
         });
-        if kept.is_none() || tried.is_some() {
+        if state.kept.is_none() || tried.is_some() {
             let forward = heading
                 .map(|d| [d.to_radians().cos(), d.to_radians().sin()])
                 .or(h.toward);
             if let Some(f) = forward {
-                let prefer = tried.map(|l| !l);
-                if let Some(go) = probe(feet, f, prefer) {
+                // The other side than the one tried, from this facing.
+                let prefer = tried.map(|(s, k)| {
+                    let cross = f[0] * s[1] - f[1] * s[0];
+                    let left = if cross.abs() > 0.2 {
+                        cross > 0.0
+                    } else {
+                        k.go.left.unwrap_or(k.go.turn > 0.0)
+                    };
+                    !left
+                });
+                let no_back = state
+                    .backed
+                    .iter()
+                    .any(|(at, _)| ground(*at, feet) <= BACKED_NEAR);
+                if let Some(go) = probe(feet, f, prefer, no_back) {
                     // The way the person goes: the side, the way out, or
                     // back for a back-off.
                     let side = match go.left {
@@ -171,17 +269,21 @@ pub fn go_round_kept(
                         }
                         None => Some([-f[0], -f[1]]),
                     };
-                    *kept = Some(GoRoundKept {
+                    if go.back > 0.0 {
+                        state.backed.push((feet, now));
+                    }
+                    state.kept = Some(GoRoundKept {
                         feet,
                         since: h.since,
                         side,
                         go,
+                        forward: f,
                     });
                 }
             }
         }
     }
-    kept.map(|k| k.go.words())
+    state.kept.map(|k| kept_words(&k, heading))
 }
 
 /// Where a held place said lies from the person's facing (viewer policy
@@ -293,13 +395,36 @@ pub fn crossing_words(
         None => match crate::route::narrow_ahead(w, feet, within) {
             Some((_, l)) if l < 1.0 => "narrow crossing here, then ".to_string(),
             Some((at, l)) => format!(
-                "narrow crossing {:.0} units {}, then ",
+                "narrow crossing {:.0} units {}{}, then ",
                 l,
-                cue_side(feet, heading, at)
+                cue_side(feet, heading, at),
+                line_up_words(w, feet, heading)
             ),
             None => String::new(),
         },
     }
+}
+
+/// The words for lining up with a narrow stretch near ahead
+/// ([`crate::route::line_up`]; viewer policy since the forty-seventh
+/// round): `, line up 80 units to the left` (the side from the facing,
+/// else from the way's direction); empty when there is nothing to line up.
+pub fn line_up_words(w: &crate::route::Way, feet: [f64; 3], heading: Option<f64>) -> String {
+    let Some(off) = crate::route::line_up(w, feet) else {
+        return String::new();
+    };
+    let d = w
+        .narrows
+        .first()
+        .and_then(|[a, _]| crate::route::leg_direction(&w.points, *a))
+        .unwrap_or([1.0, 0.0]);
+    let to = [feet[0] - d[1] * off, feet[1] + d[0] * off, feet[2]];
+    let side = match cue_side(feet, heading, to) {
+        s @ ("to the left" | "to the right") => s,
+        _ if off > 0.0 => "to the left",
+        _ => "to the right",
+    };
+    format!(", line up {:.0} units {side}", off.abs())
 }
 
 /// Degrees the way turns at a corner beyond which the line says `turn
@@ -399,6 +524,9 @@ pub struct Reading {
     /// The side the words name for where to go (left: `Some(true)`),
     /// `None` for ahead, behind or no side.
     pub side: Option<bool>,
+    /// Units to step sideways first to line up with a narrow crossing
+    /// (`line up 80 units to the left`: 80; to the right negative).
+    pub line_up: f64,
 }
 
 /// How far a person turns for each side word (degrees): `bear`, `to the
@@ -495,6 +623,8 @@ pub fn reading(line: &str) -> Reading {
             if x.starts_with("turn back") {
                 r.turn = READ_BACK;
                 r.turn_back = true;
+            } else if x.starts_with("ahead") {
+                r.turn = 0.0;
             } else {
                 let lr = if x.ends_with("left") { 1.0 } else { -1.0 };
                 r.turn = lr
@@ -552,6 +682,15 @@ pub fn reading(line: &str) -> Reading {
                 r.turn = t;
                 r.side = side;
                 r.walk = n;
+                if let Some(i) = rest.find("line up ") {
+                    if let Some((u, lr)) = units(&rest[i + "line up ".len()..]) {
+                        r.line_up = if lr.trim_start().starts_with("to the left") {
+                            u
+                        } else {
+                            -u
+                        };
+                    }
+                }
                 return r;
             }
             if let Some(rest) = x.strip_prefix("here, then ") {
@@ -596,6 +735,12 @@ pub fn reading(line: &str) -> Reading {
                 } else if rest.contains("pass it on the right") {
                     r.aside = Some(false);
                 }
+                // `held 0 units ahead, way out: to the left` (since the
+                // forty-seventh round): the way out from where it stands.
+                if let Some(i) = rest.find("way out: ") {
+                    let out = rest[i..].split(" (way ").next().unwrap_or(&rest[i..]);
+                    return reading(&format!("blocked - ahead - {out}"));
+                }
             }
             return r;
         }
@@ -627,6 +772,9 @@ mod tests {
         assert_eq!((r.walk, r.aside, r.turn), (209.0, Some(false), 0.0));
         let r = reading("objective: 300 units to the left (way 310)");
         assert_eq!((r.turn, r.walk), (READ_SIDE, 300.0));
+        let r =
+            reading("objective: 900 units - held 0 units ahead, way out: to the left (way 1000)");
+        assert_eq!((r.turn, r.walk), (READ_SIDE, READ_OUT));
         let r = reading("blocked - ahead - go round: next turn 451 units ahead, bear right");
         assert_eq!((r.turn, r.walk), (-READ_BEAR, 451.0));
         assert_eq!(reading("objective: elsewhere"), Reading::default());
@@ -645,6 +793,7 @@ mod tests {
             snapped: [0.0; 2],
             crossings: Vec::new(),
             narrows: Vec::new(),
+            narrow_half: Vec::new(),
         };
         // Facing +X with the way's first corner behind: turned back.
         let line = route_line(
@@ -672,6 +821,7 @@ mod tests {
             snapped: [0.0; 2],
             crossings: Vec::new(),
             narrows: Vec::new(),
+            narrow_half: Vec::new(),
         };
         let end = [1000.0, 1000.0, 0.0];
         let w = way(vec![
@@ -716,6 +866,7 @@ mod tests {
             snapped: [0.0; 2],
             crossings: Vec::new(),
             narrows: vec![[[0.0, 400.0, 0.0], [0.0, 520.0, 0.0]]],
+            narrow_half: Vec::new(),
         };
         let line = route_line([0.0; 3], Some(90.0), &Aim::Target(to), Some(&Ok(w.clone())));
         assert!(
@@ -744,6 +895,201 @@ mod tests {
         assert!(!past.contains("narrow"), "{past}");
     }
 
+    /// The sloppy person from the lift was held facing 315 degrees, the
+    /// way round found `on the left` (toward 45); it then turned to 210 and
+    /// read `go round on the left`, turned left into the wall and stood
+    /// there. The kept move is said from the facing it is read with.
+    #[test]
+    fn a_kept_way_round_is_said_from_the_facing_it_is_read_with() {
+        use crate::walker::GoRound;
+        let f = |deg: f64| [deg.to_radians().cos(), deg.to_radians().sin()];
+        let side = |go: GoRound, from: f64| {
+            let fw = f(from);
+            let s = match go.left {
+                Some(true) => [-fw[1], fw[0]],
+                Some(false) => [fw[1], -fw[0]],
+                None => [-fw[0], -fw[1]],
+            };
+            GoRoundKept {
+                feet: [0.0; 3],
+                since: 0.0,
+                side: Some(s),
+                go,
+                forward: fw,
+            }
+        };
+        let left = GoRound {
+            back: 0.0,
+            left: Some(true),
+            turn: 0.0,
+        };
+        let k = side(left, 315.0);
+        assert_eq!(kept_words(&k, Some(320.0)), "on the left");
+        assert_eq!(kept_words(&k, Some(210.0)), "way out: turn back");
+        assert!(!reading(&format!(
+            "blocked - at your left - go round {}",
+            kept_words(&k, Some(210.0))
+        ))
+        .aside
+        .is_some());
+        // Facing farther right: a sharp left; turned round: the other side.
+        assert_eq!(kept_words(&k, Some(250.0)), "way out: sharp left");
+        assert_eq!(kept_words(&k, Some(135.0)), "on the right");
+        // A back-off read facing back the way it goes: still a back-off;
+        // read sideways: the way out that way.
+        let back = GoRound {
+            back: 100.0,
+            left: None,
+            turn: 0.0,
+        };
+        let k = side(back, 0.0);
+        assert_eq!(kept_words(&k, Some(10.0)), "back off 100 units");
+        assert_eq!(kept_words(&k, Some(90.0)), "way out: to the left");
+        let r = reading("blocked - ahead - way out: ahead");
+        assert_eq!((r.turn, r.walk), (0.0, READ_OUT));
+    }
+
+    /// The sloppy person from the lift backed off as said, walked the
+    /// way's words into the same hold and was told to back off again for
+    /// the rest of its walk: a hold met again near where a back-off was
+    /// said, soon after, asks for no back-off.
+    #[test]
+    fn a_hold_met_again_after_a_back_off_asks_for_no_other() {
+        use crate::walker::{GoRound, Held};
+        let hold = |since: f64| Held {
+            since,
+            at: [0.0; 3],
+            top: None,
+            edge: false,
+            toward: Some([1.0, 0.0]),
+            source: None,
+        };
+        let asked = std::cell::RefCell::new(Vec::new());
+        let probe = |_f: [f64; 3], _d: [f64; 2], _p: Option<bool>, no_back: bool| {
+            asked.borrow_mut().push(no_back);
+            Some(if no_back {
+                GoRound {
+                    back: 0.0,
+                    left: None,
+                    turn: 90.0,
+                }
+            } else {
+                GoRound {
+                    back: 120.0,
+                    left: None,
+                    turn: 0.0,
+                }
+            })
+        };
+        let mut state = GoRoundState::default();
+        let w = go_round_kept(
+            &mut state,
+            Some(hold(1.0)),
+            [0.0; 3],
+            Some(0.0),
+            1.6,
+            0.5,
+            probe,
+        );
+        assert_eq!(w.as_deref(), Some("back off 120 units"));
+        // Backed off 120 (the words go), walked back into the same place.
+        let w = go_round_kept(
+            &mut state,
+            None,
+            [-120.0, 0.0, 0.0],
+            Some(0.0),
+            3.0,
+            0.5,
+            probe,
+        );
+        assert_eq!(w, None);
+        let w = go_round_kept(
+            &mut state,
+            Some(hold(5.0)),
+            [2.0, 0.0, 0.0],
+            Some(0.0),
+            5.6,
+            0.5,
+            probe,
+        );
+        assert_eq!(w.as_deref(), Some("way out: to the left"));
+        assert_eq!(*asked.borrow(), vec![false, true]);
+        // Long after: a back-off may be said there again.
+        let mut late = state.clone();
+        late.kept = None;
+        let _ = go_round_kept(
+            &mut late,
+            Some(hold(90.0)),
+            [2.0, 0.0, 0.0],
+            Some(0.0),
+            90.6,
+            0.5,
+            probe,
+        );
+        assert_eq!(asked.borrow().last(), Some(&false));
+    }
+
+    /// The 45th L read `next turn 1648 units ahead` with the deck left of
+    /// the crosshair and was told to line up only at the lip: while a
+    /// narrow stretch is the next piece of the way within 400 units and
+    /// the feet stand off its entry's line by more than its half width,
+    /// the line says how far to which side.
+    #[test]
+    fn a_narrow_crossing_near_ahead_says_how_far_to_line_up() {
+        use crate::objective::Aim;
+        let to = [600.0, 1200.0, 0.0];
+        let w = crate::route::Way {
+            points: vec![[0.0; 3], [0.0, 1200.0, 0.0], to],
+            length: 1800.0,
+            cells: 0,
+            meshes: 0,
+            triangles: 0,
+            expanded: 0,
+            snapped: [0.0; 2],
+            crossings: Vec::new(),
+            narrows: vec![[[0.0, 400.0, 0.0], [0.0, 520.0, 0.0]]],
+            narrow_half: vec![40.0],
+        };
+        // Facing +Y, 100 units right of the deck's line (x = 100): 300
+        // units before it, line up 100 to the left.
+        let line = route_line(
+            [100.0, 100.0, 0.0],
+            Some(90.0),
+            &Aim::Target(to),
+            Some(&Ok(w.clone())),
+        );
+        assert!(
+            line.contains(", line up 100 units to the left, then "),
+            "{line}"
+        );
+        let r = reading(&line);
+        assert_eq!(r.line_up, 100.0, "{line}");
+        // Within the half width, or farther than 400 along: nothing.
+        let near = route_line(
+            [30.0, 100.0, 0.0],
+            Some(90.0),
+            &Aim::Target(to),
+            Some(&Ok(w.clone())),
+        );
+        assert!(!near.contains("line up"), "{near}");
+        let far = route_line(
+            [-100.0, -300.0, 0.0],
+            Some(90.0),
+            &Aim::Target(to),
+            Some(&Ok(w.clone())),
+        );
+        assert!(!far.contains("line up"), "{far}");
+        // Left of it: to the right.
+        let left = route_line(
+            [-90.0, 150.0, 0.0],
+            Some(90.0),
+            &Aim::Target(to),
+            Some(&Ok(w)),
+        );
+        assert!(left.contains("line up 90 units to the right"), "{left}");
+        assert_eq!(reading(&left).line_up, -90.0);
+    }
+
     /// The headless sloppy person read `blocked - at your left - go round
     /// on the left`, stepped left into what held it and stood there: a new
     /// hold whose contact lies on the side said is that side tried, and
@@ -760,7 +1106,7 @@ mod tests {
             source: None,
         };
         let asked = std::cell::RefCell::new(Vec::new());
-        let probe = |f: [f64; 3], _d: [f64; 2], prefer: Option<bool>| {
+        let probe = |f: [f64; 3], _d: [f64; 2], prefer: Option<bool>, _no_back: bool| {
             asked.borrow_mut().push((f, prefer));
             Some(GoRound {
                 back: 0.0,
@@ -768,7 +1114,7 @@ mod tests {
                 turn: 0.0,
             })
         };
-        let mut kept = None;
+        let mut kept = GoRoundState::default();
         let feet = [0.0; 3];
         // Facing +X, held ahead: left first.
         let w = go_round_kept(

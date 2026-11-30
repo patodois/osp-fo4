@@ -222,6 +222,11 @@ pub struct Way {
     /// stretch as where it begins and ends along the way; empty until
     /// looked.
     pub narrows: Vec<[[f64; 3]; 2]>,
+    /// Each narrow stretch's half width at its entry, across the way
+    /// (`crate::walker::Walker::narrow_half_width`; since the
+    /// forty-seventh round), in the order of [`Way::narrows`]; empty until
+    /// looked, a stretch without one not lined up.
+    pub narrow_half: Vec<f64>,
 }
 
 /// The way from `from` to `to` over `meshes` (`resolve` maps an edge
@@ -432,6 +437,7 @@ pub fn way_weighed_roads(
         snapped: [ground(from, start), ground(to, goal)],
         crossings,
         narrows: Vec::new(),
+        narrow_half: Vec::new(),
     })
 }
 
@@ -924,6 +930,63 @@ pub fn narrow_ahead(w: &Way, feet: [f64; 3], within: f64) -> Option<([f64; 3], f
     stretch_ahead(&w.points, &w.narrows, feet, within)
 }
 
+/// The unit direction on the ground of the way's leg nearest `at`.
+pub fn leg_direction(points: &[[f64; 3]], at: [f64; 3]) -> Option<[f64; 2]> {
+    let mut best: Option<(f64, [f64; 2])> = None;
+    for w in points.windows(2) {
+        let d = [w[1][0] - w[0][0], w[1][1] - w[0][1]];
+        let len2 = d[0] * d[0] + d[1] * d[1];
+        if len2 <= 1e-9 {
+            continue;
+        }
+        let u = (((at[0] - w[0][0]) * d[0] + (at[1] - w[0][1]) * d[1]) / len2).clamp(0.0, 1.0);
+        let dist = (at[0] - w[0][0] - d[0] * u).hypot(at[1] - w[0][1] - d[1] * u);
+        if best.is_none_or(|b| dist < b.0) {
+            let l = len2.sqrt();
+            best = Some((dist, [d[0] / l, d[1] / l]));
+        }
+    }
+    best.map(|b| b.1)
+}
+
+/// How near along the way (units) a narrow stretch must be for the line
+/// to say how far to line up with it ([`line_up`]; a viewer's policy since
+/// the forty-seventh round: the 45th L read `next turn 1648 units ahead`
+/// with the deck left of the crosshair and the sideways correction came
+/// only at the lip).
+pub const LINE_UP_WITHIN: f64 = 400.0;
+
+/// While the next narrow stretch of the way is nearer than
+/// [`LINE_UP_WITHIN`] and the feet are not on it: the signed distance
+/// across (units, left of the way's direction positive) from the feet to
+/// the line through its entry along the way's direction there, when it is
+/// more than the stretch's half width ([`Way::narrow_half`]); `None`
+/// otherwise.
+pub fn line_up(w: &Way, feet: [f64; 3]) -> Option<f64> {
+    let (i, l) = w.narrows.iter().enumerate().find_map(|(i, [a, z])| {
+        hold_ahead(&w.points, feet, *z).filter(|l| *l > 0.0)?;
+        hold_ahead(&w.points, feet, *a).map(|l| (i, l))
+    })?;
+    if l > LINE_UP_WITHIN || l < 1.0 {
+        return None;
+    }
+    let half = *w.narrow_half.get(i)?;
+    let [a, z] = w.narrows[i];
+    let d = {
+        let v = [z[0] - a[0], z[1] - a[1]];
+        let n = v[0].hypot(v[1]);
+        if n > 1e-6 {
+            [v[0] / n, v[1] / n]
+        } else {
+            leg_direction(&w.points, a)?
+        }
+    };
+    // Left of the axis's direction positive: where the axis lies from the
+    // feet.
+    let off = d[0] * (a[1] - feet[1]) - d[1] * (a[0] - feet[0]);
+    (off.abs() > half).then_some(off)
+}
+
 /// The first of `stretches` along the way `points` the feet have not left
 /// behind, whose entry lies no farther along the way than `within`: its
 /// entry (the feet when they stand in it) and how far along the way.
@@ -1054,7 +1117,161 @@ pub struct Ask {
     /// one that does ([`OFF_ROAD_WEIGHT`] under
     /// `play_objective_route_road_flag_v1`, 1 without it).
     pub off_road: f64,
+    /// A point straight ahead of the person's facing that a copy of the
+    /// walker walks to from the feet (a viewer's policy since the
+    /// forty-seventh round; `None`: the way as found): where the way found
+    /// from the feet would begin with `turn back` ([`turns_back`]), the way
+    /// through this point is taken instead when it does not turn back
+    /// itself and is no longer than the other by more than
+    /// [`ahead_margin`] ([`Cache::way`]).
+    pub ahead: Option<[f64; 3]>,
+    /// The person obeyed a `turn back` within [`RETURN_QUIET`] seconds and
+    /// is on the way ([`Returns::quiet`]): the way ahead is taken while it
+    /// is no longer than twice the way that turns back (since the
+    /// forty-seventh round).
+    pub after_return: bool,
 }
+
+/// The returns the line said and the person obeyed (a viewer's policy
+/// since the forty-seventh round): the 45th F obeyed a return of 529
+/// units and within seconds read another of 561 with the large bridge
+/// straight ahead. A `turn back` said ([`turns_back`] of the way shown
+/// from the facing) is obeyed when the facing then turns more than
+/// [`RETURN_TURNED`] degrees from the one it was said to; for
+/// [`RETURN_QUIET`] seconds after that, while the feet stay within
+/// [`KEEP_OFF_WAY_FAR`] of the way shown, the line is planned again as
+/// soon as it would say `turn back` ([`Returns::replan`]) and the way ahead
+/// is taken at up to twice the cost ([`Ask::after_return`]).
+#[derive(Debug, Clone, Default)]
+pub struct Returns {
+    /// The second and facing when the line began to say `turn back`.
+    said: Option<(f64, f64)>,
+    /// When and where the person turned round after one.
+    pub obeyed: Option<(f64, [f64; 3])>,
+    /// When and where the line was last planned again for a `turn back`.
+    replanned: Option<(f64, [f64; 3], f64)>,
+}
+pub const RETURN_QUIET: f64 = 20.0;
+pub const RETURN_TURNED: f64 = 120.0;
+/// How soon, how near and how little turned (seconds, units, degrees)
+/// the line is not planned again for a `turn back` after the last time.
+pub const REPLAN_AFTER: f64 = 2.0;
+pub const REPLAN_MOVED: f64 = 64.0;
+pub const REPLAN_TURNED: f64 = 45.0;
+
+impl Returns {
+    /// One frame: whether the way shown says `turn back` from the facing
+    /// now (`back`), the facing (degrees from +X toward +Y), the feet, the
+    /// second.
+    pub fn update(&mut self, back: bool, facing: Option<f64>, feet: [f64; 3], t: f64) {
+        if let (Some((_, f0)), Some(f)) = (self.said, facing) {
+            if angle_between(f, f0) > RETURN_TURNED {
+                self.obeyed = Some((t, feet));
+                self.said = None;
+            }
+        }
+        if !back {
+            self.said = None;
+        } else if self.said.is_none() {
+            self.said = facing.map(|f| (t, f));
+        }
+    }
+
+    /// Within [`RETURN_QUIET`] of an obeyed return with the feet within
+    /// [`KEEP_OFF_WAY_FAR`] of the way shown (`off`: how far off it).
+    pub fn quiet(&self, t: f64, off: f64) -> bool {
+        self.obeyed
+            .is_some_and(|(at, _)| t >= at && t - at <= RETURN_QUIET)
+            && off <= KEEP_OFF_WAY_FAR
+    }
+
+    /// Whether the line is planned again now from the feet and facing
+    /// (with [`Ask::ahead`]): the way shown says `turn back` (`back`) and
+    /// the last such plan was more than [`REPLAN_AFTER`] seconds ago, or the
+    /// feet moved [`REPLAN_MOVED`] or the facing turned [`REPLAN_TURNED`]
+    /// since. Marks it planned when so.
+    pub fn replan(&mut self, back: bool, facing: Option<f64>, feet: [f64; 3], t: f64) -> bool {
+        let (true, Some(f)) = (back, facing) else {
+            return false;
+        };
+        let due = self.replanned.is_none_or(|(t0, p, f0)| {
+            t - t0 > REPLAN_AFTER
+                && (ground(p, feet) > REPLAN_MOVED || angle_between(f, f0) > REPLAN_TURNED)
+        });
+        if due {
+            self.replanned = Some((t, feet, f));
+        }
+        due
+    }
+}
+
+/// Degrees between two bearings (0 to 180).
+fn angle_between(a: f64, b: f64) -> f64 {
+    ((a - b + 180.0).rem_euclid(360.0) - 180.0).abs()
+}
+
+/// Degrees off the facing beyond which the way's next turn is behind the
+/// person (the window's `turn back`, `crate::words::cue_side`'s `behind
+/// you`).
+pub const TURN_BACK_CONE: f64 = 135.0;
+
+/// Whether the way `points`'s next turn from `from` lies more than
+/// [`TURN_BACK_CONE`] degrees off the direction from `from` toward
+/// `facing` (a point the person faces).
+pub fn turns_back(points: &[[f64; 3]], from: [f64; 3], facing: [f64; 3]) -> bool {
+    let Some(t) = next_turn(points, from) else {
+        return false;
+    };
+    let a = [facing[0] - from[0], facing[1] - from[1]];
+    let b = [t.at[0] - from[0], t.at[1] - from[1]];
+    let (la, lb) = (a[0].hypot(a[1]), b[0].hypot(b[1]));
+    la > 1e-6
+        && lb >= 1.0
+        && (a[0] * b[0] + a[1] * b[1]) / (la * lb) < TURN_BACK_CONE.to_radians().cos()
+}
+
+/// The way ahead ([`Ask::ahead`]): from `from` straight to the point
+/// `ahead`, then the way `via` found from there, taken over `direct` (the
+/// way from the feet, which begins with `turn back`) when `via` does not
+/// turn back itself past the point and the whole costs no more than
+/// [`ahead_margin`] over `direct` (twice `direct` after a return obeyed:
+/// `after_return`); `None` otherwise.
+pub fn way_ahead(
+    direct: &Way,
+    via: Way,
+    from: [f64; 3],
+    ahead: [f64; 3],
+    after_return: bool,
+) -> Option<Way> {
+    let first = ground(from, ahead);
+    let margin = if after_return {
+        direct.length
+    } else {
+        ahead_margin(direct.length)
+    };
+    let beyond = [2.0 * ahead[0] - from[0], 2.0 * ahead[1] - from[1], ahead[2]];
+    if turns_back(&via.points, ahead, beyond) || via.length + first > direct.length + margin {
+        return None;
+    }
+    let mut v = via;
+    v.points.insert(0, from);
+    v.length += first;
+    Some(v)
+}
+
+/// How much longer (game units) a way ahead may be than the way that
+/// begins with `turn back` for it to be taken ([`Ask::ahead`]; a viewer's
+/// policy since the forty-seventh round): a quarter of the way behind,
+/// at least [`AHEAD_MARGIN_LEAST`] and at most [`AHEAD_MARGIN_MOST`]. The
+/// 45th F's later start opened with `turn back, next turn 1016 units
+/// behind you`, and after obeying a return of 529 units it read another of
+/// 561 units with the large bridge straight ahead.
+pub fn ahead_margin(behind: f64) -> f64 {
+    (AHEAD_MARGIN_SHARE * behind).clamp(AHEAD_MARGIN_LEAST, AHEAD_MARGIN_MOST)
+}
+pub const AHEAD_MARGIN_SHARE: f64 = 0.25;
+pub const AHEAD_MARGIN_LEAST: f64 = 400.0;
+pub const AHEAD_MARGIN_MOST: f64 = 1500.0;
 
 /// Byte 16's bit read as water under `play_objective_route_water_flag_v1`:
 /// in the postwar town's meshes 8,860 of the 8,884 triangles setting it lie
@@ -1144,8 +1361,35 @@ impl Cache {
     }
 
     /// The way for `ask`: an interior cell's meshes, or a world's cells
-    /// between the two points (widened once when no way is found).
+    /// between the two points (widened once when no way is found); with
+    /// [`Ask::ahead`], the way through the point ahead where the way from
+    /// the feet begins with `turn back` and the one ahead does not and
+    /// costs no more than [`ahead_margin`] over it (its first leg, the feet
+    /// to the point, counted).
     pub fn way(&mut self, store: &Store, ask: &Ask, b: &Budget) -> Result<Way, String> {
+        let direct = self.way_from(store, ask, b);
+        let (Some(a), Ok(d)) = (ask.ahead, direct.as_ref()) else {
+            return direct;
+        };
+        if !turns_back(&d.points, ask.from, a) {
+            return direct;
+        }
+        let via = Ask {
+            from: a,
+            ahead: None,
+            after_return: false,
+            ..ask.clone()
+        };
+        match self.way_from(store, &via, b) {
+            Ok(v) => {
+                Ok(way_ahead(d, v, ask.from, a, ask.after_return).unwrap_or_else(|| d.clone()))
+            }
+            Err(_) => direct,
+        }
+    }
+
+    /// [`Cache::way`] without the way ahead.
+    fn way_from(&mut self, store: &Store, ask: &Ask, b: &Budget) -> Result<Way, String> {
         let b = &b.child();
         match store.kind(&ask.space) {
             Some(CellKind::Interior) => {
@@ -1298,6 +1542,78 @@ impl Drop for Router {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn plain(points: Vec<[f64; 3]>) -> Way {
+        let length = points.windows(2).map(|w| ground(w[0], w[1])).sum();
+        Way {
+            points,
+            length,
+            cells: 0,
+            meshes: 0,
+            triangles: 0,
+            expanded: 0,
+            snapped: [0.0; 2],
+            crossings: Vec::new(),
+            narrows: Vec::new(),
+            narrow_half: Vec::new(),
+        }
+    }
+
+    /// The 45th F's later start opened with `turn back, next turn 1016
+    /// units behind you` while a way on ahead was hardly longer: the way
+    /// through the point ahead is taken within the margin, not when it is
+    /// much longer or turns back itself; after a return obeyed, up to
+    /// twice the way behind.
+    #[test]
+    fn a_way_ahead_is_taken_over_one_that_turns_back_within_the_margin() {
+        let from = [0.0; 3];
+        let ahead = [256.0, 0.0, 0.0];
+        // Facing +X; the way from the feet goes back -X then up to the goal.
+        let direct = plain(vec![from, [-1000.0, 0.0, 0.0], [-1000.0, 3000.0, 0.0]]);
+        assert!(turns_back(&direct.points, from, ahead));
+        // Ahead, then up and round: 256 + 3000 + 1256 = 4512 against 4000.
+        let via = plain(vec![ahead, [256.0, 3000.0, 0.0], [-1000.0, 3000.0, 0.0]]);
+        let v = way_ahead(&direct, via.clone(), from, ahead, false).expect("taken");
+        assert_eq!(v.points[0], from);
+        assert!(!turns_back(&v.points, from, ahead));
+        assert!((v.length - 4512.0).abs() < 1e-6);
+        // A way ahead 1861 longer is not taken, but after a return obeyed it is.
+        let long = plain(vec![ahead, [256.0, 4000.0, 0.0], [-1000.0, 3000.0, 0.0]]);
+        assert!(long.length + 256.0 > direct.length + ahead_margin(direct.length));
+        assert!(way_ahead(&direct, long.clone(), from, ahead, false).is_none());
+        assert!(way_ahead(&direct, long, from, ahead, true).is_some());
+        // One that turns back past the point: never.
+        let back = plain(vec![ahead, [-1000.0, 0.0, 0.0], [-1000.0, 3000.0, 0.0]]);
+        assert!(way_ahead(&direct, back, from, ahead, true).is_none());
+        assert_eq!(ahead_margin(400.0), AHEAD_MARGIN_LEAST);
+        assert_eq!(ahead_margin(40000.0), AHEAD_MARGIN_MOST);
+    }
+
+    /// A `turn back` the facing turns round from is obeyed; for 20 s after
+    /// it, on the way, the line is planned again as soon as it would say
+    /// another, not every frame.
+    #[test]
+    fn a_return_obeyed_is_noted_and_the_line_planned_again() {
+        let mut r = Returns::default();
+        let feet = [0.0; 3];
+        r.update(true, Some(0.0), feet, 1.0);
+        assert!(!r.quiet(1.0, 0.0));
+        r.update(true, Some(90.0), feet, 1.5);
+        assert!(r.obeyed.is_none());
+        r.update(false, Some(180.0), feet, 2.0);
+        assert_eq!(r.obeyed.map(|o| o.0), Some(2.0));
+        assert!(r.quiet(10.0, 50.0));
+        assert!(!r.quiet(10.0, KEEP_OFF_WAY_FAR + 1.0));
+        assert!(!r.quiet(30.0, 0.0));
+        // Planned again when the way turns back, then not before 2 s and
+        // a move or a turn.
+        assert!(!r.replan(false, Some(180.0), feet, 3.0));
+        assert!(r.replan(true, Some(180.0), feet, 3.0));
+        assert!(!r.replan(true, Some(180.0), feet, 3.5));
+        assert!(!r.replan(true, Some(180.0), feet, 6.0));
+        assert!(r.replan(true, Some(180.0), [100.0, 0.0, 0.0], 6.0));
+        assert!(r.replan(true, Some(0.0), [100.0, 0.0, 0.0], 8.5));
+    }
 
     /// A mesh from triangles given by corner points (shared corners
     /// merged), neighbour words from shared edges, no links.

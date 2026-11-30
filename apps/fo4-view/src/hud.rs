@@ -409,8 +409,11 @@ pub fn held_status(held: Option<(f64, Option<f64>, bool)>, t: f64) -> Option<Str
 /// now stays while the walker stands there, up to this. Viewer policy.
 pub const HELD_LINGER: f64 = 8.0;
 /// How far (units, across) the feet may get from where the held cue was
-/// shown for it to linger (as `fo4_play::walker::HELD_PROGRESS`).
-pub const HELD_LINGER_ACROSS: f64 = 8.0;
+/// shown for it to linger: 60 since the forty-seventh round (8 before, as
+/// `fo4_play::walker::HELD_PROGRESS`): the 45th session's person read two
+/// block clauses in the small view and found them gone or changed by the
+/// full picture, after a short step away.
+pub const HELD_LINGER_ACROSS: f64 = 60.0;
 
 /// Degrees either side of the view's heading within which the holding
 /// contact is said to be `ahead`; from there to 135 degrees it is at the
@@ -1030,7 +1033,12 @@ mod tests {
         let (c, kept3) = cue(None, feet, 17.0, kept2);
         assert_eq!(c.as_deref(), Some("blocked - low obstacle"));
         assert_eq!(cue(None, feet, 19.1, kept3), (None, None));
-        assert_eq!(cue(None, [20.0, 0.0, 0.0], 11.5, kept), (None, None));
+        // A step of 40 units away keeps it (the 45th session read two
+        // block clauses in the small view and found them gone by the full
+        // picture; since the forty-seventh round it stays until 60 units).
+        let (c, _) = cue(None, [40.0, 0.0, 0.0], 11.5, kept.clone());
+        assert_eq!(c.as_deref(), Some("blocked - low obstacle"));
+        assert_eq!(cue(None, [70.0, 0.0, 0.0], 11.5, kept), (None, None));
         assert_eq!(cue(None, feet, 11.5, None), (None, None));
     }
 

@@ -2541,6 +2541,9 @@ fn hud_update(
 #[cfg(feature = "script-event")]
 #[derive(Default)]
 struct PlayDrawn {
+    /// A later start's view turned toward the way at the hand-over (since
+    /// the forty-seventh round; `crate::play::Seen::way_behind`).
+    faced: bool,
     /// With `--timeline-quiet-markers`: the cast's stand-ins, each place
     /// and display name (`crate::timeline::CastScene::standins`).
     standins: Vec<([f64; 3], String)>,
@@ -4400,6 +4403,26 @@ fn play_scripted(
     };
     let given = if go { dt } else { 0.0 };
     let mut play_clock = seen.t;
+    // A later start handed over facing the way (viewer policy since the
+    // forty-seventh round: the 45th F's later start opened with `turn
+    // back, next turn 1016 units behind you`, the aimed point straight
+    // behind the record's look and no way ahead): while the window stands
+    // ready at the hand-over, before the person's first key, a way shown
+    // that begins behind the record's look turns the view toward it, once.
+    if let (Some(x), Some(crate::play::FromStage::Ready), Some(h), false) = (
+        person.as_deref_mut(),
+        p.play_from_stage(seen.t),
+        seen.way_behind,
+        drawn.faced,
+    ) {
+        println!(
+            "play: the hand-over's view turned from {:.0} to {:.0} degrees, toward the way",
+            x.person.heading,
+            h.rem_euclid(360.0)
+        );
+        x.person.heading = h.rem_euclid(360.0);
+        drawn.faced = true;
+    }
     let changed = match person.as_deref_mut() {
         // --play-keys: the person's commands of the frame go with its
         // seconds.
