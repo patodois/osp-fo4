@@ -538,65 +538,6 @@ pub struct WayWalk {
     pub done: bool,
 }
 
-/// How far off a leg's line (radii) a copy of the walker steered toward the
-/// leg's end each tick may stray and the leg still pass the way's check
-/// after the straight walk slid off it ([`steer_leg`]; a viewer's policy
-/// since the forty-fourth round).
-pub const CHECK_STEER_RADII: f64 = 3.0;
-
-/// A leg walked by a copy of the walker's character (`c`, at the leg's
-/// start) steered each tick toward `to` as a person steers
-/// ([`Walker::trace_leg`]'s ticks): the copy at the end when it gets
-/// within half a radius of `to` in the probe's ticks, never more than
-/// [`CHECK_STEER_RADII`] radii off the line from its start to `to` nor more
-/// than its height below the lower end. The way's check refused the 42nd
-/// L's way at the fence's torn opening for a slide off the leg its straight
-/// walk made at a post; the person, steering along it, walked through.
-pub fn steer_leg<W: fo4_walk::Space + ?Sized>(
-    world: &W,
-    c: &fo4_walk::controller::Character,
-    to: [f64; 3],
-) -> Option<fo4_walk::controller::Character> {
-    let mut c = c.clone();
-    let from = c.feet;
-    let r = c.params.radius;
-    let d = [to[0] - from[0], to[1] - from[1]];
-    let len = d[0].hypot(d[1]);
-    if len <= 0.5 * r || r <= 0.0 {
-        return None;
-    }
-    let u = [d[0] / len, d[1] / len];
-    c.velocity = [0.0; 3];
-    let speed = c.params.run_speed.max(c.params.walk_speed);
-    if speed <= 0.0 {
-        return None;
-    }
-    c.settings.tick = fo4_walk::controller::WALK_PROBE_TICK.min(0.5 * r / speed);
-    let ticks = (len / (0.5 * r)).ceil() as usize * 3 + 20;
-    let low = from[2].min(to[2]) - c.params.height;
-    for _ in 0..ticks {
-        let heading = (to[1] - c.feet[1]).atan2(to[0] - c.feet[0]);
-        let s = c.tick(
-            world,
-            fo4_walk::Input {
-                forward: 1.0,
-                right: 0.0,
-                heading,
-                run: true,
-            },
-        );
-        let v = [s.feet[0] - from[0], s.feet[1] - from[1]];
-        if (u[0] * v[1] - u[1] * v[0]).abs() > CHECK_STEER_RADII * r || s.feet[2] < low {
-            return None;
-        }
-        if (s.feet[0] - to[0]).hypot(s.feet[1] - to[1]) <= 0.5 * r {
-            c.velocity = [0.0; 3];
-            return Some(c);
-        }
-    }
-    None
-}
-
 /// The unit horizontal direction from the walker toward a wall contact
 /// whose normal (from the shape toward the walker) is `normal`: the
 /// normal's horizontal part reversed; `None` when it has almost none (a
@@ -2084,22 +2025,18 @@ impl Walker {
             if walk.out.checked >= until {
                 return false;
             }
-            let before = walk.c.clone();
             let c = &mut walk.c;
             let from = c.feet;
             // Brushing along a wall is walking: only a stop, a drop or a
-            // slide of several radii off the leg refuses it.
+            // slide of several radii off the leg refuses it. A leg the
+            // straight walk slides off stays refused (since the
+            // forty-fifth round, as before the forty-fourth: a copy steered
+            // round the slide passed ways through narrow gaps beside a
+            // creek, the refused place was not kept, and the 43rd F's way
+            // by the wooden bridge was turned back twice where round 43's
+            // way, round the gap, went on).
             let slide = slide_radii * c.params.radius;
-            let mut p = c.walk_toward_within(world, *to, slide);
-            // A slide off the leg: walked again as a person steers, toward
-            // the corner each tick (since the forty-fourth round).
-            if !p.reached && p.stop == Some(fo4_walk::controller::ProbeStop::Slid) {
-                if let Some(steered) = steer_leg(world, &before, *to) {
-                    *c = steered;
-                    p.reached = true;
-                    p.feet = c.feet;
-                }
-            }
+            let p = c.walk_toward_within(world, *to, slide);
             walk.out.checked += ground(from, p.feet);
             walk.next += 1;
             if !p.reached {
@@ -5128,31 +5065,29 @@ mod tests {
         );
     }
 
-    /// The 42nd L's way through the fence's torn opening was held where the
-    /// check's straight walk slid off a post by more than a radius; the
-    /// person, steering along the way, walked through. A leg the straight
-    /// walk slides off and a copy steered toward its end passes within
-    /// [`CHECK_STEER_RADII`] radii of the line is not refused; one whose
-    /// steered copy strays farther, or is stopped, still is.
+    /// The 43rd F's way by the wooden bridge turned back twice: the check
+    /// passed a leg its straight walk slid off because a copy steered
+    /// toward the leg's end got through (round 44), so the gap was not
+    /// refused nor kept, and the way went on through it. A leg the straight
+    /// walk slides off by more than [`CHECK_SLIDE_RADII`] radii is refused
+    /// at the slide, as before the forty-fourth round.
     #[test]
-    fn a_leg_a_steered_walk_passes_is_not_refused_for_a_slide() {
+    fn a_leg_the_straight_walk_slides_off_is_refused() {
         let way = [[500.0, 0.0, 0.0], [2000.0, 0.0, 0.0]];
         // A post whose side meets the walker's line a little off its
         // centre: the straight walk slides off it by more than a radius.
         let w = walled_solids(&[post(1000.0, 8.0, 30.0)]);
-        let straight = w.check_way_with(&way, 4000.0, CHECK_SLIDE_RADII);
-        let c = straight.unwrap();
-        assert!(c.refused.is_none(), "{c:?}");
-        assert!(c.whole);
-        // The same leg walked straight only (the check before the
-        // forty-fourth round) is refused for the slide.
-        let mut k = w.character.as_ref().unwrap().clone();
-        let p = k.walk_toward_within(w.live.space(), way[1], CHECK_SLIDE_RADII * 16.0);
-        assert_eq!(p.stop, Some(fo4_walk::controller::ProbeStop::Slid));
-        // A wall across with only a gap far to the side: stopped.
-        let shut = walled_hulls(&[[980.0, 1020.0, -2000.0, 150.0]]);
-        let c = shut.check_way(&way, 4000.0).unwrap();
-        assert!(c.refused.is_some());
+        let c = w.check_way_with(&way, 4000.0, CHECK_SLIDE_RADII).unwrap();
+        let (at, stop, _) = c.refused.clone().expect("refused at the slide");
+        assert_eq!(stop, Some(fo4_walk::controller::ProbeStop::Slid));
+        assert!(!c.whole);
+        assert!((at[0] - 1000.0).abs() < 120.0, "{at:?}");
+        // With room beside the post (no slide), the leg passes.
+        let open = walled_solids(&[post(1000.0, 200.0, 30.0)]);
+        let c = open
+            .check_way_with(&way, 4000.0, CHECK_SLIDE_RADII)
+            .unwrap();
+        assert!(c.refused.is_none() && c.whole, "{c:?}");
     }
 
     /// The 42nd L's line said `held 264 units ahead` at a creek bank with
