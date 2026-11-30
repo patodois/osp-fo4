@@ -34,7 +34,8 @@
 //! line named another turn a `cue reversal` line, counted at the end.
 //! `FO4_ROUTE_WALK_RECORD=1`: the input's own commands drive the walker
 //! to UNTIL (nothing dropped after AFTER) and from AFTER the line is only
-//! read as the window would give it along that path (a `line:` line at
+//! read as the window would give it along that path (a `turn:` line at
+//! each change of the named turn's place, a `line:` line at
 //! each change, the facing the record's), to set a session's account
 //! beside what this build's line says there.
 //! `FO4_ROUTE_WALK_ROUND40=1`: round 40's choices instead (each request
@@ -109,6 +110,10 @@ struct Follow {
     round40: bool,
     record: bool,
     line: String,
+    /// The next turn's place the record's line named last (`turn:` rows).
+    turn_said: Option<[f64; 3]>,
+    /// The shown way's water crossings (`route::Way::crossings`).
+    crossings: Vec<[[f64; 3]; 2]>,
     /// The session's refused places, the hold said, whether the shown
     /// way's check was refused, the hold words said last.
     refused: route::Refused,
@@ -627,6 +632,19 @@ impl Follow {
         };
         let side = side_of(feet, self.heading, nt.at);
         let back = if side == "behind" { "turn back, " } else { "" };
+        // Each change of the turn's place, for telling a way that turned
+        // from a side that flipped for the same turn.
+        if self.turn_said != Some(nt.at) {
+            let _ = writeln!(
+                self.lines.borrow_mut(),
+                "{t:.3}\tturn: {:.0},{:.0} (feet {:.0},{:.0})",
+                nt.at[0],
+                nt.at[1],
+                feet[0],
+                feet[1]
+            );
+            self.turn_said = Some(nt.at);
+        }
         // As the window since the forty-third round: a hold said that comes
         // no later along the way than the next turn is said alone.
         let hold_first = !self.round40
@@ -638,8 +656,33 @@ impl Follow {
         let line = if hold_first {
             self.said.clone()
         } else if !self.round40 {
+            // As the window since the forty-fifth round: water the way
+            // crosses before the turn said first.
+            let w = route::Way {
+                points: self.way.clone().unwrap_or_default(),
+                length: 0.0,
+                cells: 0,
+                meshes: 0,
+                triangles: 0,
+                expanded: 0,
+                snapped: [0.0; 2],
+                crossings: self.crossings.clone(),
+            };
+            let cross = match route::crossing_ahead(
+                &w,
+                feet,
+                route::CROSSING_SAID_WITHIN.min(ground(feet, nt.at)),
+            ) {
+                Some((_, l)) if l < 1.0 => "cross the water here, then ".to_string(),
+                Some((at, l)) => format!(
+                    "cross the water {:.0} units {}, then ",
+                    (l / 100.0).round() * 100.0,
+                    side_of(feet, self.heading, at)
+                ),
+                None => String::new(),
+            };
             format!(
-                "{back}next turn {:.0} units {side}{}",
+                "{cross}{back}next turn {:.0} units {side}{}",
                 (ground(feet, nt.at) / 100.0).round() * 100.0,
                 if nt.last { " (the aimed point)" } else { "" },
             )
@@ -821,6 +864,7 @@ impl Follow {
                         self.shown.borrow_mut().push((near, all));
                     }
                     let mut shown = w.points.clone();
+                    let mut shown_crossings = w.crossings.clone();
                     // As the window (`play::detour_instead`): a way round
                     // refused places more than twice the shortest refused
                     // one is not shown; that one is.
@@ -876,6 +920,7 @@ impl Follow {
                                     b.length, c.checked
                                 );
                                 shown = b.points;
+                                shown_crossings = b.crossings;
                                 shown_check = Some(c);
                             }
                         }
@@ -913,6 +958,7 @@ impl Follow {
                             writeln!(out, "{t:.3}\tthe shown leg kept (the newer way turns back)");
                     } else {
                         self.way = Some(shown);
+                        self.crossings = shown_crossings;
                         self.shown_refused =
                             shown_check.as_ref().is_some_and(|c| c.refused.is_some());
                         // The hold the line says with this way: near enough,
@@ -1153,6 +1199,8 @@ fn run() -> Result<(), E> {
         round40: std::env::var("FO4_ROUTE_WALK_ROUND40").is_ok_and(|v| v == "1"),
         record,
         line: String::new(),
+        turn_said: None,
+        crossings: Vec::new(),
         refused: route::Refused::default(),
         hold_said: None,
         tally: route::HeldTally::default(),

@@ -2587,8 +2587,11 @@ mod enabled {
                     let then = turn_after(&fo4_play::route::turns(&w.points), feet, t.at)
                         .map(|s| format!(", then {s}"))
                         .unwrap_or_default();
+                    // Water the way crosses before the turn: said first,
+                    // with where it lies (since the forty-fifth round).
+                    let cross = crossing_words(w, feet, heading, ground(feet, t.at));
                     format!(
-                        "objective: {door}{d:.0} units - {back}next turn {:.0} units {side}{then} (way {:.0})",
+                        "objective: {door}{d:.0} units - {cross}{back}next turn {:.0} units {side}{then} (way {:.0})",
                         ground(feet, t.at),
                         t.left
                     )
@@ -2596,6 +2599,32 @@ mod enabled {
                 None => aim_line(feet, heading, aim),
             },
             None => aim_line(feet, heading, aim),
+        }
+    }
+
+    /// The words for water the way crosses before its next turn
+    /// (`turn`: that turn's distance; viewer policy since the forty-fifth
+    /// round, `fo4_play::route::crossing_ahead`): `cross the water 300
+    /// units ahead, bear left, then ` (the side from the facing, as
+    /// [`cue_side`]), `cross the water here, then ` once in it; empty when
+    /// none comes within [`fo4_play::route::CROSSING_SAID_WITHIN`] and
+    /// before the turn. The 43rd L stood at a creek reading `next turn 627
+    /// units ahead` and could not tell where to cross.
+    pub fn crossing_words(
+        w: &fo4_play::route::Way,
+        feet: [f64; 3],
+        heading: Option<f64>,
+        turn: f64,
+    ) -> String {
+        let within = fo4_play::route::CROSSING_SAID_WITHIN.min(turn);
+        match fo4_play::route::crossing_ahead(w, feet, within) {
+            Some((_, l)) if l < 1.0 => "cross the water here, then ".to_string(),
+            Some((at, l)) => format!(
+                "cross the water {:.0} units {}, then ",
+                l,
+                cue_side(feet, heading, at)
+            ),
+            None => String::new(),
         }
     }
 
@@ -3987,8 +4016,8 @@ mod enabled {
                 key = fo4_play::waits::latest_stage_quest(&run.vm.world).map(|q| (q, -1));
             }
             let latest = latest && key.is_some();
-            let (feet, space, heading, building) = match self.seen.lock() {
-                Ok(s) => (s.feet, s.space.clone(), s.heading, s.building),
+            let (feet, space, heading, building, seen_t, seen_held) = match self.seen.lock() {
+                Ok(s) => (s.feet, s.space.clone(), s.heading, s.building, s.t, s.held),
                 Err(_) => return,
             };
             // While the walker builds its walking world the line said last
@@ -4825,12 +4854,14 @@ mod enabled {
                         .and_then(|(_, w)| w.as_ref().ok())
                         .map(|w| w.points.clone());
                     let walker = &self.walker;
+                    // The hold and the second the window shows (the run's
+                    // own second stands at its last event).
                     go_round_kept(
                         &mut a.go_round,
-                        walker.held(),
+                        seen_held,
                         feet,
                         heading,
-                        run.now(),
+                        seen_t,
                         |f, d, prefer| walker.go_round(f, d, prefer, points.as_deref()),
                     )
                 }
@@ -5881,6 +5912,7 @@ mod enabled {
                 triangles: 1,
                 expanded: 0,
                 snapped: [0.0, 0.0],
+                crossings: Vec::new(),
             });
             let c = WayCheck {
                 checked: 300.0,
@@ -5961,6 +5993,7 @@ mod enabled {
                 triangles: 1,
                 expanded: 0,
                 snapped: [0.0, 0.0],
+                crossings: Vec::new(),
             });
             let hold = |at: [f64; 3]| WayCheck {
                 checked: 0.0,
@@ -6429,6 +6462,7 @@ mod enabled {
                 triangles: 1,
                 expanded: 1,
                 snapped: [0.0; 2],
+                crossings: Vec::new(),
             };
             // Heading +X; the target 1000 units ahead, behind a wall the way
             // goes round: first 400 units to the left, then on.
@@ -6571,6 +6605,7 @@ mod enabled {
                         triangles: 1,
                         expanded: 1,
                         snapped: [0.0; 2],
+                        crossings: Vec::new(),
                     }),
                 )
             };
@@ -6684,6 +6719,7 @@ mod enabled {
                 triangles: 1,
                 expanded: 1,
                 snapped: [0.0; 2],
+                crossings: Vec::new(),
             });
             let line = |c: WayCheck| {
                 route_line_checked([0.0; 3], Some(0.0), &Aim::Target(to), Some(&w), Some(&c))
@@ -6791,6 +6827,55 @@ mod enabled {
                 route_line_checked([0.0; 3], Some(0.0), &Aim::Target(to), Some(&none), None),
                 "objective: 1000 units ahead (no stored way: straight line)"
             );
+        }
+
+        /// The 43rd L stood at a creek reading `next turn 627 units ahead`
+        /// and could not tell where to cross. Water the way crosses before
+        /// its next turn is said first, with where it lies; not past the
+        /// turn, nor once left behind.
+        #[test]
+        fn water_the_way_crosses_is_said_before_the_turn() {
+            use fo4_play::objective::Aim;
+            use fo4_play::route::Way;
+            let to = [0.0, 3000.0, 0.0];
+            let way = |crossings: Vec<[[f64; 3]; 2]>| {
+                Ok(Way {
+                    length: 0.0,
+                    points: vec![
+                        [0.0, 0.0, 0.0],
+                        [0.0, 1200.0, 0.0],
+                        [600.0, 1200.0, 0.0],
+                        to,
+                    ],
+                    cells: 1,
+                    meshes: 1,
+                    triangles: 1,
+                    expanded: 1,
+                    snapped: [0.0; 2],
+                    crossings,
+                })
+            };
+            let creek = way(vec![[[0.0, 400.0, 0.0], [0.0, 520.0, 0.0]]]);
+            let say = |feet: [f64; 3], w: &Result<Way, String>| {
+                route_line(feet, Some(90.0), &Aim::Target(to), Some(w))
+            };
+            assert!(
+                say([0.0, 0.0, 0.0], &creek).contains(
+                    " - cross the water 400 units ahead, then next turn 1200 units ahead (way "
+                ),
+                "{}",
+                say([0.0, 0.0, 0.0], &creek)
+            );
+            assert!(
+                say([0.0, 450.0, 0.0], &creek).contains(" - cross the water here, then next turn ")
+            );
+            let past = say([0.0, 700.0, 0.0], &creek);
+            assert!(!past.contains("water"), "{past}");
+            // Beyond the next turn: the turn alone.
+            let later = way(vec![[[300.0, 1200.0, 0.0], [400.0, 1200.0, 0.0]]]);
+            assert!(!say([0.0, 0.0, 0.0], &later).contains("water"));
+            // No crossing: as before.
+            assert!(!say([0.0, 0.0, 0.0], &way(Vec::new())).contains("water"));
         }
 
         /// The 43rd F, held at a low piece, bore right as the line said and
@@ -6915,6 +7000,7 @@ mod enabled {
                 triangles: 1,
                 expanded: 1,
                 snapped: [0.0; 2],
+                crossings: Vec::new(),
             });
             let hold = WayCheck {
                 checked: 100.0,
@@ -6964,6 +7050,7 @@ mod enabled {
                 triangles: 1,
                 expanded: 1,
                 snapped: [0.0; 2],
+                crossings: Vec::new(),
             };
             // Heading +X; the next corner 300 units ahead, where the way
             // doubles back to the left (a junction's far branch).

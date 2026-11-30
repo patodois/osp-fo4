@@ -2334,8 +2334,10 @@ impl Walker {
     /// along it ([`point_along`]; a side that does not lead back to the way
     /// does not count, as for [`Walker::room_beside`]); the nearest step
     /// that passes wins, `prefer`'s side (`Some(true)`: left) first at the
-    /// same step. No pass from any distance: the last distance and no side.
-    /// `None` before the walker stands or with no facing. Reading only.
+    /// same step. No pass from any distance (or no straight step back): the
+    /// last distance of [`GO_ROUND_BACK`] and no side, said as `back off 200
+    /// units` (the person backs off the way it came). `None` before the
+    /// walker stands or with no facing. Reading only.
     pub fn go_round(
         &self,
         feet: [f64; 3],
@@ -2357,8 +2359,9 @@ impl Walker {
         for back in GO_ROUND_BACK {
             let start = [feet[0] - f[0] * back, feet[1] - f[1] * back, feet[2]];
             if back > 0.0 && self.walks_path_from(feet, &[start]) != Some(true) {
-                // Nothing to back off into: no farther distance helps.
-                return Some(GoRound { back, left: None });
+                // No straight step back that far: no farther distance
+                // either; the person backs off the way it came.
+                break;
             }
             for o in GO_ROUND_ASIDE {
                 for left in order {
@@ -5361,6 +5364,7 @@ mod tests {
             triangles: 1,
             expanded: 1,
             snapped: [0.0; 2],
+            crossings: Vec::new(),
         };
         let check = |checked: f64| WayCheck {
             checked,

@@ -211,6 +211,11 @@ pub struct Way {
     /// How far the walker and the aimed point were put to reach the
     /// meshes, on the ground.
     pub snapped: [f64; 2],
+    /// Where the way crosses triangles that read as water ([`WATER_BIT`]):
+    /// each run of such triangles along its corridor as where the way
+    /// enters it and where it leaves it (the middles of the crossed edges,
+    /// or the way's ends); empty for a way found otherwise.
+    pub crossings: Vec<[[f64; 3]; 2]>,
 }
 
 /// The way from `from` to `to` over `meshes` (`resolve` maps an edge
@@ -367,6 +372,39 @@ pub fn way_weighed_roads(
             fo4_nav::PathError::NoPath { .. } => "no stored way joins them".to_string(),
             other => format!("{other:?}"),
         })?;
+    let crossings = {
+        let wet = |n: &NodeId| {
+            graph.meshes()[n.mesh as usize]
+                .triangles
+                .get(usize::from(n.triangle))
+                .is_some_and(|x| x.flags[0] & WATER_BIT != 0)
+        };
+        let mid = |i: usize| {
+            let [l, r] = c.portals[i];
+            [
+                (l[0] + r[0]) / 2.0,
+                (l[1] + r[1]) / 2.0,
+                (l[2] + r[2]) / 2.0,
+            ]
+        };
+        let (first, last) = (c.points[0], c.points[c.points.len() - 1]);
+        let mut out = Vec::new();
+        let mut entered: Option<[f64; 3]> = None;
+        for (i, n) in c.nodes.iter().enumerate() {
+            match (wet(n), entered) {
+                (true, None) => entered = Some(if i == 0 { first } else { mid(i - 1) }),
+                (false, Some(e)) => {
+                    out.push([e, mid(i - 1)]);
+                    entered = None;
+                }
+                _ => {}
+            }
+        }
+        if let Some(e) = entered {
+            out.push([e, last]);
+        }
+        out
+    };
     let mut points = c.points;
     clear_corners(&mut points, &c.portals, CLEARANCE);
     let length = points
@@ -386,6 +424,7 @@ pub fn way_weighed_roads(
         triangles,
         expanded: c.expanded,
         snapped: [ground(from, start), ground(to, goal)],
+        crossings,
     })
 }
 
@@ -822,6 +861,29 @@ pub fn hold_ahead(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> Option<f
 /// How far behind the feet along the way a held place may lie and still
 /// be said, as held at the feet ([`hold_ahead`]).
 pub const HOLD_PASSED_SLACK: f64 = 16.0;
+
+/// The water the way `w` crosses next from the feet (a viewer's policy
+/// since the forty-fifth round: the 43rd L stood at a creek reading `next
+/// turn 627 units ahead` and could not tell where to cross): the first of
+/// its [`Way::crossings`] the feet have not left behind along the way,
+/// whose entry lies no farther along the way than `within`; its entry (the
+/// feet when they stand in it) and how far along the way that lies.
+pub fn crossing_ahead(w: &Way, feet: [f64; 3], within: f64) -> Option<([f64; 3], f64)> {
+    w.crossings.iter().find_map(|[a, z]| {
+        // Left behind once the feet are past where the way leaves it.
+        hold_ahead(&w.points, feet, *z).filter(|l| *l > 0.0)?;
+        match hold_ahead(&w.points, feet, *a) {
+            Some(l) if l <= within => Some((*a, l)),
+            Some(_) => None,
+            // Past the entry, before the exit: in it.
+            None => Some((feet, 0.0)),
+        }
+    })
+}
+
+/// How far along the way (units) a crossing of water is said before it
+/// ([`crossing_ahead`]; a viewer's policy since the forty-fifth round).
+pub const CROSSING_SAID_WITHIN: f64 = 1000.0;
 
 /// Whether a held place `at` comes no later along the way `points` from
 /// the feet than the way's next turn ([`next_turn`]), or there is no
@@ -1698,6 +1760,26 @@ mod tests {
         let dry = way_weighed(vec![&m], |_, _| None, a, z, &[], WATER_WEIGHT, &b).unwrap();
         assert!(dry.points.iter().any(|p| p[1] > 750.0), "{:?}", dry.points);
         assert!(dry.length > wade.length);
+        // The wade crosses the channel once, from about x 400 to 600; the
+        // dry way crosses no water.
+        assert_eq!(wade.crossings.len(), 1, "{:?}", wade.crossings);
+        let [ein, eout] = wade.crossings[0];
+        assert!((350.0..=450.0).contains(&ein[0]), "{ein:?}");
+        assert!((550.0..=650.0).contains(&eout[0]), "{eout:?}");
+        assert!(dry.crossings.is_empty(), "{:?}", dry.crossings);
+        // Said from the feet while ahead within the distance, from inside
+        // it while in it, not once left behind.
+        let (at, l) = crossing_ahead(&wade, [200.0, 150.0, 0.0], CROSSING_SAID_WITHIN).unwrap();
+        assert_eq!(at, ein);
+        assert!((150.0..=250.0).contains(&l), "{l}");
+        assert!(crossing_ahead(&wade, [200.0, 150.0, 0.0], 100.0).is_none());
+        assert_eq!(
+            crossing_ahead(&wade, [500.0, 150.0, 0.0], CROSSING_SAID_WITHIN)
+                .unwrap()
+                .1,
+            0.0
+        );
+        assert!(crossing_ahead(&wade, [800.0, 150.0, 0.0], CROSSING_SAID_WITHIN).is_none());
     }
 
     /// The 41st session's F: the way back from the fork cut across a wooded
