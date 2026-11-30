@@ -1519,6 +1519,69 @@ impl Follow {
                                 }
                             }
                         }
+                        // A leg refused as a drop (since the fifty-first
+                        // round, for the notes): the ground under the leg
+                        // nearest the place every 16 units (the highest
+                        // surface below 300 units above the leg, and whose
+                        // collision it is), then the copy traced along the
+                        // leg from its first corner set on that ground.
+                        if let Some((at, Some(fo4_walk::controller::ProbeStop::Dropped), _)) =
+                            check.as_ref().and_then(|c| c.refused.clone())
+                        {
+                            if let Some(seg) = w
+                                .points
+                                .windows(2)
+                                .min_by(|a, b| seg_dist(at, a).total_cmp(&seg_dist(at, b)))
+                            {
+                                let (a, b) = (seg[0], seg[1]);
+                                let len = ground(a, b);
+                                let _ = writeln!(
+                                    out,
+                                    "\tdrop leg {:.0},{:.0},{:.0} to {:.0},{:.0},{:.0} ({len:.0} units), the copy stopped at {:.0},{:.0},{:.0}",
+                                    a[0], a[1], a[2], b[0], b[1], b[2], at[0], at[1], at[2]
+                                );
+                                let mut u = 0.0;
+                                while u <= len {
+                                    let f = if len > 0.0 { u / len } else { 0.0 };
+                                    let p = [
+                                        a[0] + (b[0] - a[0]) * f,
+                                        a[1] + (b[1] - a[1]) * f,
+                                        a[2] + (b[2] - a[2]) * f,
+                                    ];
+                                    let g = self.walker.ground_reference_below([
+                                        p[0],
+                                        p[1],
+                                        p[2] + 300.0,
+                                    ]);
+                                    let _ = writeln!(
+                                        out,
+                                        "\t  under {u:.0} at {:.0},{:.0} way z {:.0} ground {}",
+                                        p[0],
+                                        p[1],
+                                        p[2],
+                                        g.map_or("-".to_string(), |(z, k)| format!(
+                                            "{z:.0} {}",
+                                            k.map_or("terrain or box".to_string(), |k| format!(
+                                                "{}:{:08X}",
+                                                k.plugin, k.object_id
+                                            ))
+                                        ))
+                                    );
+                                    u += 16.0;
+                                }
+                                let start = self
+                                    .walker
+                                    .ground_below([a[0], a[1], a[2] + 64.0])
+                                    .map_or(a, |(z, _)| [a[0], a[1], z]);
+                                if let Some(tr) = self.walker.trace_leg(start, b, 400) {
+                                    for (k, (f, g, bl)) in
+                                        tr.iter().enumerate().filter(|(k, _)| k % 4 == 0)
+                                    {
+                                        let _ = writeln!(out, "\t  copy tick {k} feet {:.1},{:.1},{:.1} grounded {g} blocked {bl}", f[0], f[1], f[2]);
+                                    }
+                                }
+                            }
+                        }
                     }
                     if check.as_ref().is_some_and(|c| c.refused.is_none()) {
                         self.shown.borrow_mut().push((near, all));

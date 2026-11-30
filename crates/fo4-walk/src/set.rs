@@ -260,11 +260,23 @@ impl<K: Ord> WorldSet<K> {
     /// through `(x, y)` in any world ([`World::ray_down`]), with its entry
     /// and source numbered across the set.
     pub fn ray_down(&self, x: f64, y: f64, z_from: f64) -> Option<RayHit> {
+        self.ray_down_with(x, y, z_from, false)
+    }
+
+    /// [`WorldSet::ray_down`], with `terrain_shown` its hidden terrain
+    /// sources met as shown ([`TerrainShown`]).
+    fn ray_down_with(&self, x: f64, y: f64, z_from: f64, terrain_shown: bool) -> Option<RayHit> {
         let mut best: Option<RayHit> = None;
         for (((_, w), (entry, source)), hidden) in
             self.pieces.iter().zip(&self.bases).zip(&self.hidden)
         {
-            let keep = |s: u32| !hidden.get(s as usize).copied().unwrap_or(false);
+            let keep = |s: u32| {
+                !hidden.get(s as usize).copied().unwrap_or(false)
+                    || (terrain_shown
+                        && w.sources
+                            .get(s as usize)
+                            .is_some_and(|x| x.terrain.is_some()))
+            };
             let h = if hidden.iter().any(|x| *x) {
                 w.ray_down_where(x, y, z_from, &keep)
             } else {
@@ -304,14 +316,18 @@ impl<K: Ord> WorldSet<K> {
     }
 }
 
-impl<K: Ord> Space for WorldSet<K> {
-    fn contacts(
+impl<K: Ord> WorldSet<K> {
+    /// [`Space::contacts`], with `terrain_shown` its hidden terrain sources
+    /// met as shown ([`TerrainShown`]).
+    #[allow(clippy::too_many_arguments)]
+    fn contacts_with(
         &self,
         segment: [V3; 2],
         radius: f64,
         margin: f64,
         scratch: &mut Vec<u32>,
         out: &mut Vec<Contact>,
+        terrain_shown: bool,
     ) {
         out.clear();
         let Some(q) = Aabb::of(&segment, radius + margin) else {
@@ -326,7 +342,12 @@ impl<K: Ord> Space for WorldSet<K> {
                     let mut k = from;
                     for i in from..out.len() {
                         let local = w.entries[(out[i].entry - entry) as usize].source;
-                        if !hidden.get(local as usize).copied().unwrap_or(false) {
+                        if !hidden.get(local as usize).copied().unwrap_or(false)
+                            || (terrain_shown
+                                && w.sources
+                                    .get(local as usize)
+                                    .is_some_and(|x| x.terrain.is_some()))
+                        {
                             out[k] = out[i];
                             k += 1;
                         }
@@ -335,6 +356,19 @@ impl<K: Ord> Space for WorldSet<K> {
                 }
             }
         }
+    }
+}
+
+impl<K: Ord> Space for WorldSet<K> {
+    fn contacts(
+        &self,
+        segment: [V3; 2],
+        radius: f64,
+        margin: f64,
+        scratch: &mut Vec<u32>,
+        out: &mut Vec<Contact>,
+    ) {
+        self.contacts_with(segment, radius, margin, scratch, out, false);
     }
     fn source_of(&self, entry: u32) -> u32 {
         let k = self
@@ -346,5 +380,43 @@ impl<K: Ord> Space for WorldSet<K> {
     }
     fn bounds(&self) -> Option<Aabb> {
         self.bounds
+    }
+}
+
+/// A read of a [`WorldSet`] in which its hidden terrain sources are met as
+/// shown, every other hidden source still left out: the walking world as a
+/// walker that has stepped off a ride's piece meets it
+/// (`walk_ride_rider_passes_terrain_v1` hides the terrain only while the
+/// walker stands on the piece), for reads of where a person will walk
+/// (since the fifty-first round: the objective aid's check of the way,
+/// read from the lift's deck, found no ground past it and refused every
+/// way through the yard).
+#[derive(Debug, Clone, Copy)]
+pub struct TerrainShown<'a, K>(pub &'a WorldSet<K>);
+
+impl<K: Ord> TerrainShown<'_, K> {
+    /// [`WorldSet::ray_down`] with the terrain shown.
+    pub fn ray_down(&self, x: f64, y: f64, z_from: f64) -> Option<RayHit> {
+        self.0.ray_down_with(x, y, z_from, true)
+    }
+}
+
+impl<K: Ord> Space for TerrainShown<'_, K> {
+    fn contacts(
+        &self,
+        segment: [V3; 2],
+        radius: f64,
+        margin: f64,
+        scratch: &mut Vec<u32>,
+        out: &mut Vec<Contact>,
+    ) {
+        self.0
+            .contacts_with(segment, radius, margin, scratch, out, true);
+    }
+    fn source_of(&self, entry: u32) -> u32 {
+        self.0.source_of(entry)
+    }
+    fn bounds(&self) -> Option<Aabb> {
+        self.0.bounds()
     }
 }

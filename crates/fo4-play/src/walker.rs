@@ -2340,7 +2340,7 @@ impl Walker {
         if walk.done {
             return true;
         }
-        let world = self.live.space();
+        let world = &self.way_space();
         let ground = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]);
         while let Some(to) = points.get(walk.next) {
             if !self.loaded_at(*to) {
@@ -2393,7 +2393,7 @@ impl Walker {
         c.feet = from;
         c.velocity = [0.0; 3];
         c.grounded = true;
-        let world = self.live.space();
+        let world = &self.way_space();
         let slide = CHECK_SLIDE_RADII * c.params.radius;
         for p in points {
             if !self.loaded_at(*p) || !c.walk_toward_falls(world, *p, slide, fall).reached {
@@ -2411,7 +2411,7 @@ impl Walker {
         c.feet = from;
         c.velocity = [0.0; 3];
         c.grounded = true;
-        let world = self.live.space();
+        let world = &self.way_space();
         let slide = CHECK_SLIDE_RADII * c.params.radius;
         let mut out = Vec::new();
         for p in points {
@@ -2444,7 +2444,7 @@ impl Walker {
         c.grounded = true;
         let speed = c.params.run_speed.max(c.params.walk_speed);
         c.settings.tick = fo4_walk::controller::WALK_PROBE_TICK.min(0.5 * c.params.radius / speed);
-        let world = self.live.space();
+        let world = &self.way_space();
         let mut out = Vec::new();
         for _ in 0..ticks {
             let heading = (to[1] - c.feet[1]).atan2(to[0] - c.feet[0]);
@@ -2540,7 +2540,7 @@ impl Walker {
             self.opts.params.walk_speed
         };
         let r = c.params.radius;
-        let world = self.live.space();
+        let world = &self.way_space();
         let mut gained = Vec::with_capacity(legs.len());
         let mut fell = None;
         // Where the feet left the ground: what the leg had gained then and
@@ -3173,7 +3173,7 @@ impl Walker {
         let hi = (p[2] + c.params.height - r).max(lo);
         let (mut scratch, mut out) = (Vec::new(), Vec::new());
         fo4_walk::Space::contacts(
-            self.live.space(),
+            &self.way_space(),
             [[p[0], p[1], lo], [p[0], p[1], hi]],
             r + clear,
             0.0,
@@ -3279,7 +3279,7 @@ impl Walker {
     /// solid within `clear`; `None` when none is beside it or none is
     /// found.
     fn off_drop(&self, p: [f64; 3], along: [[f64; 2]; 2], clear: f64) -> Option<[f64; 3]> {
-        let ground = |q: [f64; 3]| self.ground_below([q[0], q[1], q[2] + NARROW_SIDE_FROM]);
+        let ground = |q: [f64; 3]| self.ground_below_way([q[0], q[1], q[2] + NARROW_SIDE_FROM]);
         let (h, _) = ground(p)?;
         let dirs: Vec<[f64; 2]> = (0..8)
             .map(|k| {
@@ -3512,7 +3512,7 @@ impl Walker {
     /// character. Reads only; the window's cue asks it (viewer policy).
     pub fn walks_to(&self, to: [f64; 3]) -> Option<bool> {
         let c = self.character.as_ref()?;
-        Some(c.walks_to(self.live.space(), to))
+        Some(c.walks_to(&self.way_space(), to))
     }
 
     /// The stretches of the way `points` (its first `most` units, as far
@@ -3626,7 +3626,7 @@ impl Walker {
     /// policy since the forty-seventh round: the deck's half width, for
     /// lining up with it); `n` the unit direction across.
     pub fn narrow_half_width(&self, p: [f64; 3], n: [f64; 2]) -> f64 {
-        let Some((h, _)) = self.ground_below([p[0], p[1], p[2] + NARROW_SIDE_FROM]) else {
+        let Some((h, _)) = self.ground_below_way([p[0], p[1], p[2] + NARROW_SIDE_FROM]) else {
             return 0.0;
         };
         [1.0, -1.0]
@@ -3653,7 +3653,7 @@ impl Walker {
     /// Whether the ground under the way at `p` is narrow ([`Walker::narrows`]),
     /// `n` the unit direction across the way.
     fn narrow_at(&self, p: [f64; 3], n: [f64; 2]) -> bool {
-        let Some((h, _)) = self.ground_below([p[0], p[1], p[2] + NARROW_SIDE_FROM]) else {
+        let Some((h, _)) = self.ground_below_way([p[0], p[1], p[2] + NARROW_SIDE_FROM]) else {
             return false;
         };
         if (p[2] - h).abs() > NARROW_WAY_OFF {
@@ -3675,12 +3675,27 @@ impl Walker {
     /// drop; since the forty-ninth round), or ground more than
     /// [`NARROW_DROP`] below `h`.
     fn side_drops(&self, q: [f64; 3], h: f64) -> bool {
-        match self.ground_below(q) {
+        match self.ground_below_way(q) {
             Some((z, _)) => z < h - NARROW_DROP,
             None => self
-                .ground_below([q[0], q[1], q[2] + NARROW_RISE])
+                .ground_below_way([q[0], q[1], q[2] + NARROW_RISE])
                 .is_none_or(|(z, _)| z < h - NARROW_DROP),
         }
+    }
+
+    /// The walking world as reads of where a person will walk meet it: the
+    /// terrain a ride hides from its rider shown
+    /// ([`fo4_walk::TerrainShown`]; a viewer's policy since the
+    /// fifty-first round). The walker's own steps never read it.
+    pub fn way_space(&self) -> fo4_walk::TerrainShown<'_, crate::live::Key> {
+        fo4_walk::TerrainShown(self.live.space())
+    }
+
+    /// [`Walker::ground_below`] in [`Walker::way_space`].
+    pub fn ground_below_way(&self, at: [f64; 3]) -> Option<(f64, f64)> {
+        self.way_space()
+            .ray_down(at[0], at[1], at[2])
+            .map(|h| (h.z, h.normal[2]))
     }
 
     /// The highest surface of the walking world as the walker stands in it
@@ -5992,6 +6007,67 @@ mod tests {
     /// The 35th sessions' way led into a street post and a bank the walker
     /// cannot climb: the way is checked against the walking world, leg by
     /// leg, as far as it is loaded, and the place that refuses it is said.
+    /// The 49th L stood on the lift's deck with the terrain hidden from
+    /// its rider (`walk_ride_rider_passes_terrain_v1`) and the check of
+    /// every way through the yard walked off the deck into nothing and
+    /// was refused as a drop (fifty-first round): the reads of where a
+    /// person will walk meet the terrain the ride hides; the walker's own
+    /// ground does not.
+    #[test]
+    fn the_way_is_checked_over_the_terrain_a_ride_hides_from_its_rider() {
+        let b = Budget::new(1 << 24);
+        let mut world = World::new();
+        let quad = |x0: f64, x1: f64| {
+            [
+                [[x0, -2000.0, 0.0], [x1, -2000.0, 0.0], [x1, 2000.0, 0.0]],
+                [[x0, -2000.0, 0.0], [x1, 2000.0, 0.0], [x0, 2000.0, 0.0]],
+            ]
+        };
+        world.add_triangles(&quad(0.0, 400.0), "deck", &b).unwrap();
+        let land_source = world
+            .add_triangles(&quad(400.0, 4000.0), "terrain", &b)
+            .unwrap();
+        world.sources[land_source as usize].terrain = Some([0, 0]);
+        world.rebuild(256.0, &b).unwrap();
+        let land: std::collections::BTreeSet<[i32; 2]> = [[0, 0], [0, -1]].into_iter().collect();
+        let start = Point {
+            t: 0.0,
+            space: key(1),
+            pos: [200.0, 0.0, 5.0],
+            facing: None,
+        };
+        let mut w = Walker::new(
+            world,
+            vec![None, None],
+            Script::parse("0 face 0\n2 end\n").unwrap(),
+            Options::default(),
+        )
+        .unwrap()
+        .with_land(Some(land));
+        let _ = w.step(0.0, Some(&start)).unwrap();
+        let feet = w.character.as_ref().unwrap().feet;
+        let way = [feet, [1500.0, 0.0, 0.0], [1500.0, 800.0, 0.0]];
+        assert!(w.check_way(&way, 4000.0).unwrap().refused.is_none());
+        // The ride hides the terrain from its rider.
+        assert!(w
+            .live
+            .space_mut()
+            .set_hidden(&crate::live::BASE, land_source, true));
+        assert!(w.ground_below([1000.0, 0.0, 50.0]).is_none());
+        let c = w.check_way(&way, 4000.0).unwrap();
+        assert!(c.refused.is_none() && c.whole, "{c:?}");
+        assert!(w.walks_path_from(feet, &way[1..]) == Some(true));
+        assert_eq!(w.keys_fall(feet, 0.0, 600.0), Some(false));
+        assert!(w.ground_below_way([1000.0, 0.0, 50.0]).is_some());
+        // A hidden source that is no terrain stays out of the reads.
+        assert!(w
+            .live
+            .space_mut()
+            .set_hidden(&crate::live::BASE, land_source, false));
+        assert!(w.live.space_mut().set_hidden(&crate::live::BASE, 0, true));
+        assert!(w.ground_below_way([200.0, 0.0, 50.0]).is_none());
+    }
+
     #[test]
     fn a_way_is_checked_against_the_walking_world_as_far_as_it_is_loaded() {
         let b = Budget::new(1 << 24);
