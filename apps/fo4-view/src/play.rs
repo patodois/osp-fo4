@@ -188,6 +188,13 @@ mod enabled {
     }
 
     /// The status line's words for a later start's stage.
+    /// [`PlayRun::seek_skips_loads`] on its parts: a seek not done and not
+    /// there, the run's second `t` short of the second `at` and the run not
+    /// waiting at it.
+    pub fn seek_short(done: bool, there: bool, t: f64, at: f64, waits: bool) -> bool {
+        !done && !there && t < at && !waits
+    }
+
     pub fn from_words(stage: FromStage) -> String {
         match stage {
             FromStage::Preparing { now, at } => {
@@ -982,6 +989,23 @@ mod enabled {
             if let Some(f) = self.scripted.as_mut().and_then(|s| s.from.as_mut()) {
                 f.keyed = true;
             }
+        }
+
+        /// Whether `--play-from`'s seek has not yet reached its second
+        /// (the run's second `t` short of it and the run not waiting at its
+        /// horizon): the window loads no cell meanwhile (viewer policy since
+        /// the forty-fourth round: the window loaded and kept the drawing
+        /// of every space the seek passed through, which it never draws,
+        /// and its memory peaked during the seek), then the walker's own
+        /// cell once there.
+        pub fn seek_skips_loads(&self, t: f64) -> bool {
+            let Some(s) = self.scripted.as_ref() else {
+                return false;
+            };
+            let Some(f) = s.from.as_ref() else {
+                return false;
+            };
+            seek_short(f.done, f.there, t, f.at, s.gate.waits_at(f.at))
         }
 
         /// `--play-from`'s stage while the window has not taken over
@@ -5952,6 +5976,12 @@ mod enabled {
                 "preparing: 3206 of 3206 s"
             );
             assert_eq!(from_words(FromStage::Ready), "ready - press any key");
+            // No cell is loaded while the seek is short of its second.
+            assert!(seek_short(false, false, 812.0, 3206.0, false));
+            assert!(!seek_short(false, false, 3206.0, 3206.0, false));
+            assert!(!seek_short(false, false, 3205.9, 3206.0, true));
+            assert!(!seek_short(false, true, 812.0, 3206.0, false));
+            assert!(!seek_short(true, false, 812.0, 3206.0, false));
         }
 
         #[test]

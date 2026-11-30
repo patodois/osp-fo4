@@ -4357,7 +4357,9 @@ fn play_scripted(
     if std::mem::take(&mut drawn.shots.after_load) {
         drawn.shots.after_until = seen.t + 1.0;
     }
-    if ready {
+    // --play-from: no cell is loaded while the seek is short of its
+    // second (`PlayRun::seek_skips_loads`).
+    if ready && !p.seek_skips_loads(seen.t) {
         if let Some(cell) = p.cell_wanted(&seen) {
             p.load(cell, seen.t, &seen);
             ready = false;
