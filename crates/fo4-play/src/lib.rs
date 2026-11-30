@@ -31,6 +31,7 @@ pub mod state;
 pub mod step;
 pub mod waits;
 pub mod walker;
+pub mod words;
 pub mod world;
 
 pub use fo4_vm::player::Action as PlayerAction;

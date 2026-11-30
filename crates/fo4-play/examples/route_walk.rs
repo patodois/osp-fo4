@@ -13,6 +13,18 @@
 //! `FO4_ROUTE_WALK_DUMP=1` writes each way's points; each hold met is a
 //! line of its own.
 //!
+//! `FO4_ROUTE_WALK_SLOPPY=1` (since the forty-sixth round) follows the
+//! line as a sloppy person does instead (`Sloppy`): it sees only the
+//! status line's text, the window's own words (`fo4_play::words`: the
+//! held cue with the way round, else the objective aid's line), re-reads
+//! it every 2 to 4 s, turns in keyboard look steps of 15 degrees (the
+//! arrow keys' 90 a second), walks in presses of the forward key of 0.5 to
+//! 6 s, walks a turn's distance over by 0 to 100 %, and obeys the words
+//! literally (`fo4_play::words::reading`); it never sees the way. Each
+//! read is a `sloppy reads:` line; the end counts the reads, those saying
+//! `turn back`, and the side flips (a read naming the other side than the
+//! read before within 300 units walked).
+//!
 //! `FO4_ROUTE_WALK_OBJECTIVE=1` follows the status line's objective
 //! instead of the point: the way goes to the point the window's aid aims
 //! at for the displayed objective (the nearest target whose alias holds a
@@ -63,6 +75,41 @@ type E = Box<dyn std::error::Error>;
 
 /// How near the point the walk counts as arrived (units on the ground).
 const ARRIVED: f64 = 300.0;
+
+/// The window's `hud::HELD_SECONDS`: how long a hold lasts before the held
+/// cue says it.
+const HELD_SECONDS: f64 = 0.5;
+
+/// The window's `hud::blocked_with_way`, mirrored (the viewer's HUD is
+/// built without fo4-play): the held cue, then the way round, then the
+/// way's own next instruction.
+fn blocked_with_way(cue: String, aim: Option<&str>, round: Option<&str>) -> String {
+    if !cue.starts_with("blocked") {
+        return cue;
+    }
+    let what = aim.filter(|a| a.contains("(way ")).map(|aim| {
+        let what = match aim.split_once(" - ") {
+            Some((_, rest)) => rest,
+            None => aim.strip_prefix("objective: ").unwrap_or(aim),
+        };
+        what.split(" (way ").next().unwrap_or(what)
+    });
+    match (round, what) {
+        (Some(r), w) => {
+            let first = if r.starts_with("on the") {
+                format!("go round {r}")
+            } else {
+                r.to_string()
+            };
+            match w.filter(|w| !w.starts_with("held ")) {
+                Some(w) => format!("{cue} - {first}, then {w}"),
+                None => format!("{cue} - {first}"),
+            }
+        }
+        (None, Some(w)) => format!("{cue} - go round: {w}"),
+        (None, None) => cue,
+    }
+}
 
 struct Follow {
     walker: Walker,
@@ -126,6 +173,136 @@ struct Follow {
     counts: Rc<RefCell<[u32; 3]>>,
     /// What an off-road triangle costs the search (`--play-objective-route-roads`).
     off_road: f64,
+    /// `FO4_ROUTE_WALK_SLOPPY=1`: the sloppy person ([`Sloppy`]), the
+    /// shown way's own check, the way round a hold said and the held cue
+    /// kept as the window keeps them.
+    sloppy: Option<Sloppy>,
+    shown_check: Option<walker::WayCheck>,
+    go_kept: Option<fo4_play::words::GoRoundKept>,
+    held_kept: Option<HeldKept>,
+    /// The forward key's speed (units a second) for the person's guesses.
+    speed: f64,
+    /// The sloppy person's reads, reads saying `turn back`, side flips and
+    /// seconds of the forward key, for the end.
+    sloppy_counts: SloppyCounts,
+}
+
+/// The held cue kept (`hud::HeldKept`): its words, toward the contact, the
+/// feet and the second it was last given.
+type HeldKept = (String, Option<[f64; 2]>, [f64; 3], f64);
+/// The sloppy person's counts shared with the end of the walk.
+type SloppyCounts = Rc<RefCell<Option<(u32, u32, u32, f64)>>>;
+
+/// The sloppy person (`FO4_ROUTE_WALK_SLOPPY=1`; measurement only).
+struct Sloppy {
+    seed: u64,
+    next_read: f64,
+    /// What the person does next, and the step under way with when it
+    /// ends (seconds of the run).
+    steps: std::collections::VecDeque<Step>,
+    doing: Option<(Step, f64)>,
+    /// The facing (degrees from +X toward +Y).
+    facing: f64,
+    /// How far over (fraction) the person walks the distance of the
+    /// instruction it follows now, drawn when it begins.
+    over: f64,
+    /// The forward key held now, and the pause between presses (until).
+    pressing: bool,
+    pause_until: f64,
+    /// Seconds of forward key left in the walk under way, and the turn
+    /// after it.
+    walk_left: f64,
+    then: f64,
+    /// Counts: reads, reads saying `turn back`, side flips; the side the
+    /// read before named and where the feet stood then.
+    reads: u32,
+    turn_backs: u32,
+    flips: u32,
+    last_side: Option<(bool, [f64; 3])>,
+    /// Seconds the forward key was held in all; the second of the last
+    /// step and when the press under way ends.
+    walked: f64,
+    last_t: f64,
+    press_end: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Step {
+    /// The back key held this many seconds.
+    Back(f64),
+    /// Turned by the arrow keys this many degrees (left positive).
+    Turn(f64),
+    /// The forward key, this many seconds in presses; then turn so many
+    /// degrees.
+    Walk(f64, f64),
+}
+
+impl Sloppy {
+    /// Degrees of one keyboard look step, the arrow keys' rate.
+    const LOOK_STEP: f64 = 15.0;
+    const ARROW_RATE: f64 = 90.0;
+    /// How far aside (units) the person steps for `go round on the ...`.
+    const ASIDE: f64 = 200.0;
+    /// An even draw in [0, 1) (xorshift; measurement only).
+    fn unit(&mut self) -> f64 {
+        let mut x = self.seed;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.seed = x;
+        (x >> 11) as f64 / (1u64 << 53) as f64
+    }
+    /// A turn as the keys give it: whole look steps, one step off now and
+    /// then.
+    fn steps_of(&mut self, deg: f64) -> f64 {
+        if deg.abs() < 1.0 {
+            return 0.0;
+        }
+        let n = (deg / Self::LOOK_STEP).round();
+        let u = self.unit();
+        let off = if u < 0.15 {
+            -1.0
+        } else if u > 0.85 {
+            1.0
+        } else {
+            0.0
+        };
+        let n = if n == 0.0 { deg.signum() } else { n + off };
+        n * Self::LOOK_STEP
+    }
+    /// The plan for one reading, the walk's seconds from the speed.
+    fn plan(&mut self, r: &fo4_play::words::Reading, speed: f64) -> Vec<Step> {
+        let mut v = Vec::new();
+        if r.back > 0.0 {
+            v.push(Step::Back(r.back / speed));
+        }
+        let aside = |left: bool| {
+            let a = if left { 90.0 } else { -90.0 };
+            [
+                Step::Turn(a),
+                Step::Walk(Self::ASIDE / speed, 0.0),
+                Step::Turn(-a),
+            ]
+        };
+        if r.walk <= 0.0 {
+            if let Some(l) = r.aside {
+                v.extend(aside(l));
+            }
+        }
+        let t = self.steps_of(r.turn);
+        if t != 0.0 {
+            v.push(Step::Turn(t));
+        }
+        if r.walk > 0.0 {
+            self.over = self.unit();
+            let then = self.steps_of(r.then);
+            v.push(Step::Walk(r.walk * (1.0 + self.over) / speed, then));
+            if let Some(l) = r.aside {
+                v.extend(aside(l));
+            }
+        }
+        v
+    }
 }
 
 /// The window's side words for `to` from `feet` facing `heading`
@@ -417,7 +594,7 @@ impl Follow {
         // The person's line is renewed as the window renews it (every
         // ROUTE_RENEW units walked); the autopilot's also at a turn and
         // when held.
-        let renew = if self.person.is_some() {
+        let renew = if self.person.is_some() || self.sloppy.is_some() {
             // As the window (`play::route_renew`): after 256 units, or
             // held 1.5 s 16 units or more from where it was asked (since
             // the forty-first round over the holds at one place,
@@ -439,6 +616,10 @@ impl Follow {
         if renew {
             self.tally.clear();
             self.search(run, feet, &space, t);
+        }
+        if self.sloppy.is_some() {
+            self.sloppy_step(&space, feet, t);
+            return;
         }
         if self.person.is_some() {
             self.person_step(feet, t);
@@ -617,6 +798,277 @@ impl Follow {
             t,
             command: Command::Key(fo4_play::input::Key::Forward, true),
         });
+    }
+
+    /// The status line the window would show now, from the person's
+    /// facing: the held cue with the way round (`hud::held_cue`,
+    /// `hud::blocked_with_way` in the window, mirrored here), else the
+    /// objective aid's line (`fo4_play::words::route_line_door`).
+    fn status_line(
+        &mut self,
+        space: &fo4_plugin::FormKey,
+        feet: [f64; 3],
+        t: f64,
+        facing: f64,
+    ) -> String {
+        use fo4_play::objective::Aim;
+        let heading = Some(facing);
+        let way = self.way.as_ref().map(|p| route::Way {
+            points: p.clone(),
+            length: 0.0,
+            cells: 0,
+            meshes: 0,
+            triangles: 0,
+            expanded: 0,
+            snapped: [0.0; 2],
+            crossings: self.crossings.clone(),
+        });
+        let said = match (self.hold_said.as_ref(), self.way.as_ref()) {
+            (Some(h), Some(w)) => h
+                .left(space, w, feet)
+                .filter(|l| *l <= fo4_play::words::HOLD_SAID_WITHIN)
+                .map(|left| walker::WayCheck {
+                    checked: left,
+                    whole: false,
+                    refused: Some((h.at, None, None)),
+                    wall: None,
+                    room: h.side.or(Some(walker::Room::Neither)),
+                }),
+            _ => None,
+        };
+        let check = said.or_else(|| self.shown_check.clone());
+        let aim = Aim::Target(self.to);
+        let line = match way {
+            Some(w) => fo4_play::words::route_line_door(
+                feet,
+                heading,
+                &aim,
+                Some(&Ok(w)),
+                check.as_ref(),
+                false,
+            ),
+            None => fo4_play::words::aim_line(feet, heading, &aim),
+        };
+        // The held cue (`hud::held_cue`): after half a second held, kept up
+        // to 8 s after while the feet stay within 8 units.
+        let held = self.walker.held();
+        let status = match held.filter(|h| t - h.since >= HELD_SECONDS) {
+            Some(h) => {
+                let s = match h.top {
+                    _ if h.edge => "blocked - no ground beyond".to_string(),
+                    Some(top) if top <= 36.0 => "blocked - low obstacle".to_string(),
+                    _ => "blocked".to_string(),
+                };
+                self.held_kept = Some((s.clone(), h.toward, feet, t));
+                Some((s, h.toward))
+            }
+            None => match self.held_kept.clone() {
+                Some((s, toward, at, since)) if t - since < 8.0 && ground(at, feet) <= 8.0 => {
+                    Some((s, toward))
+                }
+                _ => {
+                    self.held_kept = None;
+                    None
+                }
+            },
+        };
+        let points = self.way.clone();
+        let walker = &self.walker;
+        let go = fo4_play::words::go_round_kept(
+            &mut self.go_kept,
+            held,
+            feet,
+            heading,
+            t,
+            HELD_SECONDS,
+            |f, d, prefer| walker.go_round(f, d, prefer, points.as_deref()),
+        );
+        let Some((s, toward)) = status else {
+            return line;
+        };
+        let side = toward.map(|d| {
+            let rel = (d[1].atan2(d[0]).to_degrees() - facing + 180.0).rem_euclid(360.0) - 180.0;
+            match rel {
+                r if r.abs() <= 30.0 => "ahead",
+                r if (30.0..=135.0).contains(&r) => "at your left",
+                r if (-135.0..=-30.0).contains(&r) => "at your right",
+                _ => "behind you",
+            }
+        });
+        let cue = match side {
+            Some(_) if s.ends_with("no ground beyond") => s,
+            Some(side) if s == "blocked" => format!("blocked - {side}"),
+            Some(side) => format!("{s} {side}"),
+            None => s,
+        };
+        blocked_with_way(cue, Some(&line), go.as_deref())
+    }
+
+    /// The sloppy person: reads the status line when due, plans from its
+    /// words, and presses the keys.
+    fn sloppy_step(&mut self, space: &fo4_plugin::FormKey, feet: [f64; 3], t: f64) {
+        let Some(mut p) = self.sloppy.take() else {
+            return;
+        };
+        if p.next_read < 0.0 {
+            // The first read: the facing the walker has now.
+            p.facing = self.walker.log.borrow().looks.last().map_or(0.0, |l| l.1);
+            p.next_read = t;
+            p.last_t = t;
+        }
+        let dt = (t - p.last_t).max(0.0);
+        p.last_t = t;
+        if p.pressing {
+            p.walked += dt;
+            p.walk_left -= dt;
+        }
+        self.heading = Some(p.facing);
+        let busy = matches!(p.doing, Some((Step::Turn(_) | Step::Back(_), _)));
+        if t >= p.next_read && !busy {
+            p.next_read = t + 2.0 + 2.0 * p.unit();
+            let line = self.status_line(space, feet, t, p.facing);
+            let r = fo4_play::words::reading(&line);
+            p.reads += 1;
+            if line.contains("turn back") {
+                p.turn_backs += 1;
+            }
+            let mut out = self.lines.borrow_mut();
+            if let Some(side) = r.side {
+                if let Some((prev, at)) = p.last_side {
+                    if prev != side && ground(at, feet) < 300.0 {
+                        p.flips += 1;
+                        let _ = writeln!(
+                            out,
+                            "{t:.3}\tsloppy flip: {} then {} within {:.0} units",
+                            if prev { "left" } else { "right" },
+                            if side { "left" } else { "right" },
+                            ground(at, feet)
+                        );
+                    }
+                }
+                p.last_side = Some((side, feet));
+            }
+            let walking = matches!(p.doing, Some((Step::Walk(..), _)));
+            let straight = (r.turn / Sloppy::LOOK_STEP).round() == 0.0
+                && r.back <= 0.0
+                && r.aside.is_none()
+                && r.walk > 0.0;
+            let what = if walking && straight {
+                // Still the way it walks: the distance read again.
+                p.walk_left = r.walk * (1.0 + p.over) / self.speed;
+                p.then = p.steps_of(r.then);
+                "walks on".to_string()
+            } else {
+                if p.pressing {
+                    self.walker.push_command(Event {
+                        t,
+                        command: Command::Key(fo4_play::input::Key::Forward, false),
+                    });
+                    p.pressing = false;
+                }
+                p.doing = None;
+                let plan = p.plan(&r, self.speed);
+                let w = format!("{plan:?}");
+                p.steps = plan.into();
+                w
+            };
+            let _ = writeln!(
+                out,
+                "{t:.3}\tsloppy reads: {line} | feet {:.0},{:.0},{:.0} facing {:.0} | {what}",
+                feet[0],
+                feet[1],
+                feet[2],
+                p.facing.rem_euclid(360.0)
+            );
+        }
+        // The steps under way.
+        loop {
+            match p.doing {
+                None => {
+                    let Some(s) = p.steps.pop_front() else {
+                        break;
+                    };
+                    match s {
+                        Step::Turn(d) => {
+                            p.facing += d;
+                            let until = t + d.abs() / Sloppy::ARROW_RATE;
+                            self.walker.push_command(Event {
+                                t: until,
+                                command: Command::Face(p.facing.rem_euclid(360.0)),
+                            });
+                            p.doing = Some((s, until));
+                        }
+                        Step::Back(secs) => {
+                            self.walker.push_command(Event {
+                                t,
+                                command: Command::Key(fo4_play::input::Key::Back, true),
+                            });
+                            p.doing = Some((s, t + secs));
+                        }
+                        Step::Walk(secs, then) => {
+                            p.walk_left = secs;
+                            p.then = then;
+                            p.pause_until = t;
+                            p.doing = Some((s, f64::INFINITY));
+                        }
+                    }
+                }
+                Some((Step::Turn(_), until)) => {
+                    if t + 1e-9 < until {
+                        break;
+                    }
+                    self.heading = Some(p.facing);
+                    p.doing = None;
+                }
+                Some((Step::Back(_), until)) => {
+                    if t + 1e-9 < until {
+                        break;
+                    }
+                    self.walker.push_command(Event {
+                        t,
+                        command: Command::Key(fo4_play::input::Key::Back, false),
+                    });
+                    p.doing = None;
+                }
+                Some((Step::Walk(..), _)) => {
+                    if p.walk_left <= 0.0 {
+                        if p.pressing {
+                            self.walker.push_command(Event {
+                                t,
+                                command: Command::Key(fo4_play::input::Key::Forward, false),
+                            });
+                            p.pressing = false;
+                        }
+                        p.doing = None;
+                        if p.then != 0.0 {
+                            p.steps.push_front(Step::Turn(p.then));
+                            p.then = 0.0;
+                        }
+                        continue;
+                    }
+                    if p.pressing && t + 1e-9 >= p.press_end {
+                        self.walker.push_command(Event {
+                            t,
+                            command: Command::Key(fo4_play::input::Key::Forward, false),
+                        });
+                        p.pressing = false;
+                        p.pause_until = t + 0.1 + 0.3 * p.unit();
+                    }
+                    if !p.pressing && t + 1e-9 >= p.pause_until {
+                        let press = (0.5 + 5.5 * p.unit()).min(p.walk_left).max(0.1);
+                        p.press_end = t + press;
+                        p.pressing = true;
+                        self.walker.push_command(Event {
+                            t,
+                            command: Command::Key(fo4_play::input::Key::Forward, true),
+                        });
+                    }
+                    break;
+                }
+            }
+        }
+        *self.sloppy_counts.borrow_mut() = Some((p.reads, p.turn_backs, p.flips, p.walked));
+        self.sloppy = Some(p);
     }
 
     /// `FO4_ROUTE_WALK_RECORD=1`: the line's next turn (its side from the
@@ -959,6 +1411,7 @@ impl Follow {
                     } else {
                         self.way = Some(shown);
                         self.crossings = shown_crossings;
+                        self.shown_check = shown_check.clone();
                         self.shown_refused =
                             shown_check.as_ref().is_some_and(|c| c.refused.is_some());
                         // The hold the line says with this way: near enough,
@@ -1157,6 +1610,7 @@ fn run() -> Result<(), E> {
     let shown = Rc::new(RefCell::new(Vec::new()));
     let reversals = Rc::new(RefCell::new(0u32));
     let said_counts = Rc::new(RefCell::new([0u32; 3]));
+    let sloppy_counts: SloppyCounts = Rc::new(RefCell::new(None));
     let follow = Follow {
         walker: w,
         cache: route::Cache::default(),
@@ -1212,6 +1666,38 @@ fn run() -> Result<(), E> {
         } else {
             1.0
         },
+        sloppy: std::env::var("FO4_ROUTE_WALK_SLOPPY")
+            .is_ok_and(|v| v == "1")
+            .then(|| Sloppy {
+                seed: std::env::var("FO4_ROUTE_WALK_SEED")
+                    .ok()
+                    .and_then(|v| v.parse::<u64>().ok())
+                    .map_or(0x9E37_79B9_7F4A_7C15, |s| {
+                        // Seeds 1, 2, 3 ... spread over the bits.
+                        s.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1
+                    }),
+                next_read: -1.0,
+                steps: Default::default(),
+                doing: None,
+                facing: 0.0,
+                over: 0.0,
+                pressing: false,
+                pause_until: 0.0,
+                walk_left: 0.0,
+                then: 0.0,
+                reads: 0,
+                turn_backs: 0,
+                flips: 0,
+                last_side: None,
+                walked: 0.0,
+                last_t: 0.0,
+                press_end: 0.0,
+            }),
+        shown_check: None,
+        go_kept: None,
+        held_kept: None,
+        speed: play.walk_speed.unwrap_or(300.0),
+        sloppy_counts: sloppy_counts.clone(),
     };
     let (_, counts) = fo4_play::new_game_with(args, Some(Box::new(follow)), play.run_options())?;
     for (k, v) in &counts {
@@ -1242,6 +1728,12 @@ fn run() -> Result<(), E> {
             lines.borrow_mut(),
             "holds said with turn back: {}; cue reversals (a side obeyed, then the other): {}; cues renamed before reached: {}",
             c[0], c[1], c[2]
+        );
+    }
+    if let Some((reads, backs, flips, walked)) = *sloppy_counts.borrow() {
+        let _ = writeln!(
+            lines.borrow_mut(),
+            "sloppy: reads {reads}, reads saying turn back {backs}, side flips {flips}, forward key held {walked:.1} s"
         );
     }
     {

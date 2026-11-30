@@ -2194,178 +2194,15 @@ mod enabled {
         route_line_door(feet, heading, aim, way, check, false)
     }
 
-    /// [`route_line_checked`], where `door` says the hold is a shut door
-    /// the person opens with E (a held door of a door record, its box
-    /// standing; [`hold_is_door`]): said as `a door N units ahead, open
-    /// it` instead of `held` (viewer policy since the forty-second round:
-    /// the 40th B read `held 420 units ahead` at the shut front door, the
-    /// way out, as blocked, and walked to the kitchen's back, where no door
-    /// record stands).
-    pub fn route_line_door(
-        feet: [f64; 3],
-        heading: Option<f64>,
-        aim: &fo4_play::objective::Aim,
-        way: Option<&Result<fo4_play::route::Way, String>>,
-        check: Option<&fo4_play::walker::WayCheck>,
-        door: bool,
-    ) -> String {
-        let line = route_line(feet, heading, aim, way);
-        let Some(c) = check.filter(|_| matches!(way, Some(Ok(_)))) else {
-            return line;
-        };
-        let words = match (&c.refused, c.whole) {
-            (Some((at, _, _)), _) => {
-                // Counted along the way from the feet as they move; said
-                // only near enough to act on, with a side only where a
-                // walk round it found room.
-                // A place the feet have passed along the way is not said
-                // (since the forty-fourth round: the 42nd L read `held 78
-                // units ahead` past the fence's opening it was held at, the
-                // distance counted back along the way).
-                let left = match way.and_then(|w| w.as_ref().ok()) {
-                    Some(w) => match fo4_play::route::hold_ahead(&w.points, feet, *at) {
-                        Some(l) => l,
-                        None => return line,
-                    },
-                    None => c.checked,
-                };
-                if left > HOLD_SAID_WITHIN {
-                    return line;
-                }
-                let at_side = hold_where(feet, heading, *at);
-                // The side said is one the walker's own collision test
-                // passes (since the forty-fifth round: round 44 said a side
-                // to try where no walk passed, and the 43rd L at a creek
-                // moved sideways only); where none passes, how far to back
-                // off (`fo4_play::walker::Walker::go_round`).
-                match c.room.and_then(|r| r.words()) {
-                    _ if door => format!("a door {left:.0} units {at_side}, open it"),
-                    Some(w) => format!("held {left:.0} units {at_side}, {w}"),
-                    // No side at all (before the walker stands): never
-                    // `turn back` while the way ahead is checked up to it
-                    // (since the forty-first round).
-                    None => format!("held {left:.0} units {at_side}"),
-                }
-            }
-            (None, true) => "checked".to_string(),
-            (None, false) => format!("checked {:.0} units ahead", c.checked),
-        };
-        // A hold said is one instruction (viewer policy since the
-        // forty-third round: the 41st F read `held 176 units ahead, pass it
-        // on the left` beside `next turn 251 units to the right`, followed
-        // the turn and never saw the hold count down): when it comes no
-        // later along the way than the next turn it takes the turn's place;
-        // when the turn comes first the turn is said alone, and the hold
-        // once the turn is passed.
-        if let (Some((at, _, _)), Some(Ok(w))) = (&c.refused, way) {
-            let head = line.split(" - ").next().unwrap_or(&line);
-            let head = head.split(" (way ").next().unwrap_or(head);
-            let way_left = line
-                .rfind("(way ")
-                .map(|i| line[i..].trim_end_matches(')').to_string());
-            let (Some(way_left), true) = (way_left, line.starts_with("objective: ")) else {
-                return line;
-            };
-            if fo4_play::route::hold_comes_first(&w.points, feet, *at) {
-                let head = match head.rsplit_once(" units ") {
-                    Some((h, _)) => format!("{h} units"),
-                    None => head.to_string(),
-                };
-                return format!("{head} - {words} {way_left})");
-            }
-            return line;
-        }
-        match line.strip_suffix(')') {
-            Some(head) if head.contains("(way ") => format!("{head}, {words})"),
-            _ => line,
-        }
-    }
-
-    /// The way round a hold said with the held cue ([`go_round_kept`]):
-    /// the feet it was found from, the hold's second, the side's direction
-    /// on the ground and what was found.
-    #[derive(Debug, Clone, Copy)]
-    pub struct GoRoundKept {
-        pub feet: [f64; 3],
-        pub since: f64,
-        pub side: Option<[f64; 2]>,
-        pub go: fo4_play::walker::GoRound,
-    }
-
-    /// How far (units on the ground) the feet may get from where the way
-    /// round a hold was found and it still be said for the same obstacle
-    /// ([`go_round_kept`]), and how far toward the side said they must have
-    /// got, held again, for that side to count as tried and failed.
-    pub const GO_ROUND_KEEP: f64 = 96.0;
-    pub const GO_ROUND_TRIED: f64 = 16.0;
-
-    /// The words of the way round what holds the walker (viewer policy since
-    /// the forty-fifth round: the 43rd F, held at a low piece, read `go
-    /// round: ... bear right` from the way's next turn, bore right and did
-    /// not move, then read the same hold with `to the left`): once held for
-    /// [`crate::hud::HELD_SECONDS`], the walker's own collision test from
-    /// its feet facing its heading (`probe`: `Walker::go_round`) gives the
-    /// side that gets past, else how far to back off; the words stay while
-    /// the feet stay within [`GO_ROUND_KEEP`] of where it was found, found
-    /// again only when a new hold comes after the person went
-    /// [`GO_ROUND_TRIED`] units or more toward the side said (that side
-    /// tried and failed: the other preferred). `None` with no hold found.
-    pub fn go_round_kept(
-        kept: &mut Option<GoRoundKept>,
-        held: Option<fo4_play::walker::Held>,
-        feet: [f64; 3],
-        heading: Option<f64>,
-        now: f64,
-        probe: impl FnOnce([f64; 3], [f64; 2], Option<bool>) -> Option<fo4_play::walker::GoRound>,
-    ) -> Option<String> {
-        let ground = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]);
-        if kept.is_some_and(|k| ground(k.feet, feet) > GO_ROUND_KEEP) {
-            *kept = None;
-        }
-        if let Some(h) = held.filter(|h| now - h.since >= crate::hud::HELD_SECONDS) {
-            let tried = kept.and_then(|k| {
-                let s = k.side?;
-                let v = [feet[0] - k.feet[0], feet[1] - k.feet[1]];
-                (h.since > k.since && v[0] * s[0] + v[1] * s[1] >= GO_ROUND_TRIED)
-                    .then_some(k.go.left)
-                    .flatten()
-            });
-            if kept.is_none() || tried.is_some() {
-                let forward = heading
-                    .map(|d| [d.to_radians().cos(), d.to_radians().sin()])
-                    .or(h.toward);
-                if let Some(f) = forward {
-                    let prefer = tried.map(|l| !l);
-                    if let Some(go) = probe(feet, f, prefer) {
-                        let side = go
-                            .left
-                            .map(|l| if l { [-f[1], f[0]] } else { [f[1], -f[0]] });
-                        *kept = Some(GoRoundKept {
-                            feet,
-                            since: h.since,
-                            side,
-                            go,
-                        });
-                    }
-                }
-            }
-        }
-        kept.map(|k| k.go.words())
-    }
-
-    /// Where a held place said lies from the person's facing (viewer policy
-    /// since the forty-fourth round: the 42nd F stood held in a corner
-    /// reading `held 121 units ahead` while the place lay behind its left
-    /// shoulder, and pressed W into the wall): `ahead` within the
-    /// straight-on cone and its bear-left or bear-right widening, else
-    /// [`cue_side`]'s `to the left`, `to the right` or `behind you`; `ahead`
-    /// with no facing known.
-    pub fn hold_where(feet: [f64; 3], heading: Option<f64>, at: [f64; 3]) -> &'static str {
-        match cue_side(feet, heading, at) {
-            s @ ("to the left" | "to the right" | "behind you") => s,
-            _ => "ahead",
-        }
-    }
+    // The line's words are fo4-play's (`fo4_play::words`, since the
+    // forty-sixth round), so that `route_walk`'s person reads what the
+    // window shows.
+    #[cfg(test)]
+    pub use fo4_play::words::{route_line, turn_after};
+    pub use fo4_play::words::{
+        aim_line, cue_side, go_round_kept, route_line_door, GoRoundKept, CUE_STRAIGHT,
+        HOLD_SAID_WITHIN,
+    };
 
     /// Whether a hold is a shut door the person opens with E: its
     /// reference's base is a door record and the held doors' reading holds
@@ -2432,11 +2269,6 @@ mod enabled {
             }
         }
     }
-
-    /// How near along the way (game units) a place the way's check was
-    /// held at is said (viewer policy, the thirty-ninth round: the 37th
-    /// session's `held 4318 units ahead` was too far to mean anything).
-    pub const HOLD_SAID_WITHIN: f64 = 600.0;
 
     /// The side [`pass_side`] suggests as a [`fo4_play::walker::Room`], for
     /// the walk round the held place to try first.
@@ -2542,136 +2374,6 @@ mod enabled {
             || (held_long && moved >= ROUTE_RENEW_HELD_MOVED)
     }
 
-    /// The objective aid's words with the way over the stored meshes
-    /// (`--play-objective-route`, `play_objective_route_navmesh_v1`): the
-    /// straight distance to the aimed point as [`aim_line`] gives it, then
-    /// the next turn of the way ([`fo4_play::route::next_turn`]): `- next
-    /// turn N units <side>` when a corner comes before the aimed point,
-    /// the side of the aimed point's end of the way when none does, and the
-    /// way left in brackets; `(no stored way: straight line)` with the
-    /// straight side when the search found none; [`aim_line`]'s words while
-    /// no answer has come.
-    pub fn route_line(
-        feet: [f64; 3],
-        heading: Option<f64>,
-        aim: &fo4_play::objective::Aim,
-        way: Option<&Result<fo4_play::route::Way, String>>,
-    ) -> String {
-        use fo4_play::objective::Aim;
-        let (door, to) = match aim {
-            Aim::Target(p) => ("", *p),
-            Aim::Door(p) => ("door ", *p),
-            Aim::Elsewhere => return aim_line(feet, heading, aim),
-        };
-        let ground = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]);
-        let d = ground(feet, to);
-        match way {
-            Some(Err(_)) => format!(
-                "objective: {door}{d:.0} units {} (no stored way: straight line)",
-                cue_side(feet, heading, to)
-            ),
-            Some(Ok(w)) => match fo4_play::route::next_turn(&w.points, feet) {
-                Some(t) if t.last => format!(
-                    "objective: {door}{d:.0} units {} (way {:.0})",
-                    cue_side(feet, heading, t.at),
-                    t.left
-                ),
-                Some(t) => {
-                    let side = cue_side(feet, heading, t.at);
-                    // Behind the walker: said plainly, before the turn.
-                    let back = if side == "behind you" {
-                        "turn back, "
-                    } else {
-                        ""
-                    };
-                    let then = turn_after(&fo4_play::route::turns(&w.points), feet, t.at)
-                        .map(|s| format!(", then {s}"))
-                        .unwrap_or_default();
-                    // Water the way crosses before the turn: said first,
-                    // with where it lies (since the forty-fifth round).
-                    let cross = crossing_words(w, feet, heading, ground(feet, t.at));
-                    format!(
-                        "objective: {door}{d:.0} units - {cross}{back}next turn {:.0} units {side}{then} (way {:.0})",
-                        ground(feet, t.at),
-                        t.left
-                    )
-                }
-                None => aim_line(feet, heading, aim),
-            },
-            None => aim_line(feet, heading, aim),
-        }
-    }
-
-    /// The words for water the way crosses before its next turn
-    /// (`turn`: that turn's distance; viewer policy since the forty-fifth
-    /// round, `fo4_play::route::crossing_ahead`): `cross the water 300
-    /// units ahead, bear left, then ` (the side from the facing, as
-    /// [`cue_side`]), `cross the water here, then ` once in it; empty when
-    /// none comes within [`fo4_play::route::CROSSING_SAID_WITHIN`] and
-    /// before the turn. The 43rd L stood at a creek reading `next turn 627
-    /// units ahead` and could not tell where to cross.
-    pub fn crossing_words(
-        w: &fo4_play::route::Way,
-        feet: [f64; 3],
-        heading: Option<f64>,
-        turn: f64,
-    ) -> String {
-        let within = fo4_play::route::CROSSING_SAID_WITHIN.min(turn);
-        match fo4_play::route::crossing_ahead(w, feet, within) {
-            Some((_, l)) if l < 1.0 => "cross the water here, then ".to_string(),
-            Some((at, l)) => format!(
-                "cross the water {:.0} units {}, then ",
-                l,
-                cue_side(feet, heading, at)
-            ),
-            None => String::new(),
-        }
-    }
-
-    /// Degrees the way turns at a corner beyond which the line says
-    /// `sharp left` or `sharp right` (viewer policy), and beyond which it
-    /// says `turn back`.
-    pub const TURN_SHARP: f64 = 100.0;
-    pub const TURN_BACK: f64 = 150.0;
-
-    /// How the way turns at its corner `at` (reached from `feet`): `sharp
-    /// left` or `sharp right` past [`TURN_SHARP`], `turn back` past
-    /// [`TURN_BACK`]; `None` for a gentler turn or the way's end.
-    pub fn turn_after(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> Option<&'static str> {
-        let i = points.iter().position(|p| *p == at)?;
-        let next = points.get(i + 1)?;
-        let a = (at[1] - feet[1]).atan2(at[0] - feet[0]);
-        let b = (next[1] - at[1]).atan2(next[0] - at[0]);
-        let turn = ((b - a).to_degrees() + 180.0).rem_euclid(360.0) - 180.0;
-        match turn {
-            t if t.abs() > TURN_BACK => Some("turn back"),
-            t if t > TURN_SHARP => Some("sharp left"),
-            t if t < -TURN_SHARP => Some("sharp right"),
-            _ => None,
-        }
-    }
-
-    /// The objective aid's words (viewer aid, `--play-objective-aim`): the
-    /// ground distance and side from the heading as the cues give them
-    /// ([`cue_side`]) to the target, or to the load door toward it, or
-    /// `objective: elsewhere`.
-    pub fn aim_line(
-        feet: [f64; 3],
-        heading: Option<f64>,
-        aim: &fo4_play::objective::Aim,
-    ) -> String {
-        use fo4_play::objective::Aim;
-        let words = |to: [f64; 3]| {
-            let d = (to[0] - feet[0]).hypot(to[1] - feet[1]);
-            format!("{d:.0} units {}", cue_side(feet, heading, to))
-        };
-        match aim {
-            Aim::Target(p) => format!("objective: {}", words(*p)),
-            Aim::Door(p) => format!("objective: door {}", words(*p)),
-            Aim::Elsewhere => "objective: elsewhere".to_string(),
-        }
-    }
-
     /// The asked-again cue's words with what it sends the walker into (viewer
     /// policy, the fortieth round: the 38th B read `Go back: 134 units
     /// behind you` in the house without knowing for what): the place is a
@@ -2743,34 +2445,6 @@ mod enabled {
         let (dx, dy) = (to[0] - feet[0], to[1] - feet[1]);
         let d = (dx * dx + dy * dy).sqrt();
         format!("Go back: {d:.0} units {}", cue_side(feet, heading, to))
-    }
-
-    /// Degrees either side of the heading within which a place is said to
-    /// be straight `ahead`; from there to 45 degrees it is `ahead, bear
-    /// left` or `ahead, bear right` (viewer policy). The 24th session's A
-    /// stood at the house with its cue's aim, the doorway, 39 degrees to
-    /// the right and the crosshair on the siding beside it while the cue
-    /// said only `ahead`.
-    pub const CUE_STRAIGHT: f64 = 15.0;
-
-    /// Where `to` lies from the walker's heading (degrees from +X towards
-    /// +Y) as the cue words it.
-    pub fn cue_side(feet: [f64; 3], heading: Option<f64>, to: [f64; 3]) -> &'static str {
-        let (dx, dy) = (to[0] - feet[0], to[1] - feet[1]);
-        match heading {
-            Some(h) if dx.hypot(dy) >= 1.0 => {
-                let rel = (dy.atan2(dx).to_degrees() - h).rem_euclid(360.0);
-                match rel {
-                    r if !(CUE_STRAIGHT..360.0 - CUE_STRAIGHT).contains(&r) => "ahead",
-                    r if r < 45.0 => "ahead, bear left",
-                    r if r > 315.0 => "ahead, bear right",
-                    r if r < 135.0 => "to the left",
-                    r if r < 225.0 => "behind you",
-                    _ => "to the right",
-                }
-            }
-            _ => "here",
-        }
     }
 
     /// How much nearer than the way's whole length (game units) the cue's
@@ -4862,6 +4536,7 @@ mod enabled {
                         feet,
                         heading,
                         seen_t,
+                        crate::hud::HELD_SECONDS,
                         |f, d, prefer| walker.go_round(f, d, prefer, points.as_deref()),
                     )
                 }
@@ -6916,6 +6591,7 @@ mod enabled {
                     feet,
                     Some(0.0),
                     10.2,
+                    crate::hud::HELD_SECONDS,
                     probe(true)
                 ),
                 None
@@ -6929,6 +6605,7 @@ mod enabled {
                     feet,
                     Some(0.0),
                     10.6,
+                    crate::hud::HELD_SECONDS,
                     probe(true)
                 )
                 .as_deref(),
@@ -6948,6 +6625,7 @@ mod enabled {
                         near,
                         Some(heading),
                         12.5,
+                        crate::hud::HELD_SECONDS,
                         probe(false)
                     )
                     .as_deref(),
@@ -6965,6 +6643,7 @@ mod enabled {
                     tried,
                     Some(0.0),
                     14.6,
+                    crate::hud::HELD_SECONDS,
                     probe(false)
                 )
                 .as_deref(),
@@ -6975,7 +6654,15 @@ mod enabled {
             // Gone past it: nothing said once the feet are far.
             let far = [400.0, 0.0, 0.0];
             assert_eq!(
-                go_round_kept(&mut kept, None, far, Some(0.0), 20.0, probe(true)),
+                go_round_kept(
+                    &mut kept,
+                    None,
+                    far,
+                    Some(0.0),
+                    20.0,
+                    crate::hud::HELD_SECONDS,
+                    probe(true)
+                ),
                 None
             );
         }
