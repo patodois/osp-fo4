@@ -581,6 +581,15 @@ pub fn crossing_words(
             match crate::route::narrow_ahead(w, feet, within.min(crate::route::NARROW_SAID_WITHIN))
             {
                 Some((_, l)) if l < 1.0 => "narrow crossing here, then ".to_string(),
+                // Near the entry the words come from the stretch's own
+                // direction, never from the bearing to the entry's point
+                // (since the fiftieth round: the 48th L read the side flip
+                // with tiny steps two units from it).
+                Some((_, l)) if l <= NARROW_HERE_WITHIN => match near_entry_words(w, feet, heading)
+                {
+                    None => "narrow crossing here, then ".to_string(),
+                    Some(x) => format!("narrow crossing {l:.0} units ahead{x}, then "),
+                },
                 Some((at, l)) => format!(
                     "narrow crossing {:.0} units {}{}, then ",
                     l,
@@ -680,6 +689,44 @@ pub fn line_up_words(w: &crate::route::Way, feet: [f64; 3], heading: Option<f64>
 /// (units along the way) that is said ([`line_up_words`]).
 pub const LINE_UP_FACING: f64 = 10.0;
 pub const LINE_UP_NEAR: f64 = 150.0;
+
+/// How near a narrow crossing's entry (units along the way) the line says
+/// `narrow crossing here` once the feet stand on its axis facing along it
+/// within [`LINE_UP_FACING`], and takes the side of anything still to do
+/// from the stretch's direction alone ([`near_entry_words`]; viewer policy
+/// since the fiftieth round).
+pub const NARROW_HERE_WITHIN: f64 = 120.0;
+
+/// What is left to do within [`NARROW_HERE_WITHIN`] of a narrow crossing's
+/// entry, from the stretch's direction and the feet's offset from its axis
+/// only, so that a step that does not cross the axis or a turn never flips
+/// a side: `, line up 30 units to the left` off the axis (left of the
+/// stretch's direction), `, line up: bear right` on it facing more than
+/// [`LINE_UP_FACING`] off; `None` when on the axis facing along it (the
+/// crossing is here) or with no stretch near.
+pub fn near_entry_words(
+    w: &crate::route::Way,
+    feet: [f64; 3],
+    heading: Option<f64>,
+) -> Option<String> {
+    let (off, half, _, d) = crate::route::line_up_at(w, feet)?;
+    if off.abs() > half {
+        let side = if off > 0.0 {
+            "to the left"
+        } else {
+            "to the right"
+        };
+        return Some(format!(", line up {:.0} units {side}", off.abs()));
+    }
+    let h = heading?;
+    let rel = ((d[1].atan2(d[0]).to_degrees() - h + 180.0).rem_euclid(360.0)) - 180.0;
+    let lr = if rel > 0.0 { "left" } else { "right" };
+    match rel.abs() {
+        a if a <= LINE_UP_FACING => None,
+        a if a <= 45.0 => Some(format!(", line up: bear {lr}")),
+        _ => Some(format!(", line up: turn {lr}")),
+    }
+}
 
 /// Degrees the way turns at a corner beyond which the line says `turn
 /// left` or `turn right` after the turn's distance (viewer policy since the
@@ -1084,6 +1131,14 @@ pub struct Edges {
 /// degrees) before [`EdgeCache`] looks again.
 pub const EDGE_LOOK: f64 = 300.0;
 pub const EDGE_LOOK_ON: f64 = 1200.0;
+/// The farthest turn (units from the feet) whose walk past looks as far on
+/// as the turn lies ([`Edges::past`]); past a farther turn the walk looks
+/// [`EDGE_LOOK`] on, as before the forty-ninth round. A turn farther than
+/// about one read's walk is read again before it is reached (viewer policy
+/// since the fiftieth round: the far look said `drop past it` for turns
+/// 1000 to 1500 units on, and the sloppy person's fork walk went from 1 to
+/// 5 falls over 150 units).
+pub const EDGE_PAST_NEAR: f64 = 800.0;
 pub const EDGE_AIM: f64 = 20.0;
 pub const EDGE_AGAIN: f64 = 32.0;
 pub const EDGE_AGAIN_TURN: f64 = 10.0;
@@ -1115,9 +1170,21 @@ pub fn edges(
         right: falls(feet, b - EDGE_AIM, look),
         // As far on past the turn as the turn lies (since the forty-ninth
         // round; EDGE_LOOK before: the sloppy person overshot a turn 724
-        // units on by more than 300 and stepped off the deck's broken end).
-        past: !last && falls(to, b, d.min(EDGE_LOOK_ON)),
+        // units on by more than 300 and stepped off the deck's broken end),
+        // for a turn within EDGE_PAST_NEAR (since the fiftieth round).
+        past: !last && falls(to, b, past_look(d)),
         on: falls(feet, b, d.min(EDGE_LOOK_ON)),
+    }
+}
+
+/// How far on past a turn `d` units from the feet [`edges`] looks: as far
+/// as the turn lies within [`EDGE_PAST_NEAR`] (at most [`EDGE_LOOK_ON`]),
+/// [`EDGE_LOOK`] past a farther turn.
+pub fn past_look(d: f64) -> f64 {
+    if d <= EDGE_PAST_NEAR {
+        d.min(EDGE_LOOK_ON)
+    } else {
+        d.min(EDGE_LOOK)
     }
 }
 
@@ -2287,6 +2354,59 @@ mod tests {
         assert!(near.contains("narrow crossing 500 units ahead"), "{near}");
     }
 
+    /// The 48th L stood two units from the footbridge's entry and the side
+    /// flipped with tiny steps (fiftieth round): within NARROW_HERE_WITHIN
+    /// of the entry, on its axis and facing along it, the line says the
+    /// crossing is here until the far bank; a side said there comes from
+    /// the stretch's direction, so steps on either side of the entry's
+    /// point never flip it.
+    #[test]
+    fn near_the_entry_the_crossing_is_here_and_its_side_holds() {
+        use crate::objective::Aim;
+        let mut w = way_of(vec![[0.0; 3], [0.0, 2000.0, 0.0], [900.0, 2000.0, 0.0]]);
+        w.narrows = vec![[[0.0, 800.0, 0.0], [0.0, 1000.0, 0.0]]];
+        w.narrow_half = vec![40.0];
+        let to = Aim::Target([900.0, 2000.0, 0.0]);
+        let line = |feet: [f64; 3], h: f64| route_line(feet, Some(h), &to, Some(&Ok(w.clone())));
+        // 100 units before the entry, on the axis, facing along within 10
+        // degrees: here, no side, no line up.
+        for (feet, h) in [
+            ([0.0, 700.0, 0.0], 90.0),
+            ([3.0, 790.0, 0.0], 84.0),
+            ([-3.0, 798.0, 0.0], 97.0),
+        ] {
+            let l = line(feet, h);
+            assert!(l.contains(" - narrow crossing here, then "), "{l}");
+            assert!(
+                !l.contains("line up") && !l.contains("left") && !l.contains("right,"),
+                "{l}"
+            );
+        }
+        // On the planks and to the far bank: here.
+        assert!(line([0.0, 900.0, 0.0], 60.0).contains("narrow crossing here"));
+        // Two units before the entry, a tap to either side of its point:
+        // the side comes from the stretch's direction and stays.
+        let a = line([1.5, 798.0, 0.0], 120.0);
+        let b = line([-1.5, 798.0, 0.0], 120.0);
+        assert!(
+            a.contains(" units ahead, line up: bear right, then "),
+            "{a}"
+        );
+        assert!(
+            b.contains(" units ahead, line up: bear right, then "),
+            "{b}"
+        );
+        // Off the axis: how far, the side from the axis.
+        let off = line([60.0, 760.0, 0.0], 90.0);
+        assert!(
+            off.contains(" units ahead, line up 60 units to the left, then "),
+            "{off}"
+        );
+        // Farther than NARROW_HERE_WITHIN: as before, the side of the entry.
+        let far = line([0.0, 500.0, 0.0], 90.0);
+        assert!(far.contains("narrow crossing 300 units ahead"), "{far}");
+    }
+
     /// The sloppy person overshot a turn 724 units on by more than
     /// EDGE_LOOK and stepped off the deck's broken end (forty-ninth round):
     /// the walk past the turn looks as far on as the turn lies.
@@ -2300,5 +2420,27 @@ mod tests {
         let e = edges([0.0; 3], Some(0.0), turn, false, falls);
         assert!(e.past, "{e:?}");
         assert!(!edges([0.0; 3], Some(0.0), [400.0, 0.0, 0.0], false, falls).past);
+    }
+
+    /// The fiftieth round: past a turn farther than EDGE_PAST_NEAR the walk
+    /// looks EDGE_LOOK on (the far look made the sloppy fork walk read
+    /// `drop past it` for turns 1000 to 1500 units on, and fall more).
+    #[test]
+    fn a_drop_far_past_a_far_turn_waits_for_a_nearer_read() {
+        let turn = [1340.0, 0.0, 0.0];
+        // From the turn on along +X the keys fall after 500 units.
+        let falls = |from: [f64; 3], h: f64, u: f64| {
+            from == turn && h.rem_euclid(360.0) < 1.0 && u >= 500.0
+        };
+        assert!(!edges([0.0; 3], Some(0.0), turn, false, falls).past);
+        // Near the turn the far look is said.
+        assert!(edges([700.0, 0.0, 0.0], Some(0.0), turn, false, falls).past);
+        // A drop within EDGE_LOOK past a far turn is still said.
+        let near_drop = |from: [f64; 3], h: f64, u: f64| {
+            from == turn && h.rem_euclid(360.0) < 1.0 && u >= 250.0
+        };
+        assert!(edges([0.0; 3], Some(0.0), turn, false, near_drop).past);
+        assert_eq!(past_look(724.0), 724.0);
+        assert_eq!(past_look(1340.0), EDGE_LOOK);
     }
 }

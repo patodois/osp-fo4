@@ -3389,6 +3389,43 @@ across the stretch and within `words::LINE_UP_NEAR` (150) units of its entry, th
 the facing is more than `words::LINE_UP_FACING` (10) degrees off its direction (`, line up: bear left`, `, line up:
 turn right`; `route::line_up_at`); farther, the crossing's own side aims at the entry. Viewer policy.
 
+### One step, the window's memory at a later start, the far drop words and the crossing said here (the forty-eighth-session step)
+
+**One step.** The rule and its test are in How the run is stepped, One step for everything that moves. The free play
+mode's clock (`fo4_play::link::Frames`) now moves by whole steps of the walker's tick (`fo4_walk::StepClock`), the
+free walk's fall recovery counts the steps' seconds; the play preset's path (the walker on the run's thread) was
+already on the step, and the 48th sessions' records replay as before. Engineering rule, no game claim.
+
+**The window's memory at the hand-over.** On the 48th F's record (`--play-from 3206`) the window's footprint stood
+at 3.5 GB behind the curtain and peaked at 4.95 to 5.01 GB as the fork's cell was loaded and uploaded. The three
+largest holders then were the play data thread's kept assets for the next load: the parsed asset graph (750 MiB of
+credits), the kept archive files (640 MiB, at their cap) and the kept models (191 MiB, at their cap), beside the
+new cell's textures on their way to the GPU (426 MiB as stored blocks, 773 MB of graphics once uploaded). The kept
+assets are now dropped before a cell load whose squares meet none of the drawn cell's (`play::drops_kept`: two
+worldspaces, or one with no grid square of the one within the loaded squares of the other; interiors keep them),
+which lets go of the first cell's and the seek's casts' assets at a later start; alone it left the peak where it was
+(the new cell's reads fill the caps again). The kept files' cap is 320 MiB (`load::KEPT_FILES_MAX`, 640 before) and
+the kept models' 96 MiB (`load::KEPT_MODELS_MAX`, 192 before): the hand-over's peak fell to 4.39 GB, the loads after
+it within a second of their times. Viewer policy.
+
+**The far drop words.** The sloppy person's fork walk went from 1 fall over 150 units to 5 between round 49's first
+two items and its whole (seeds 1 to 10): read side by side, five of the ten walks part at the first line saying
+`drop past it` for a turn 1000 to 1500 units on (the walk past the turn looked as far on as the turn lay, round 49's
+last change), one at the narrow ground's reading and one at a corner moved off a drop; three of the four new falls
+come after such a parting, the fourth after the narrow ground's. A turn farther than `words::EDGE_PAST_NEAR` (800) units is read again before it is
+reached: past it the walk looks `words::EDGE_LOOK` (300) on, as before round 49 (`words::past_look`); a nearer turn
+keeps the far look (the deck's 724-unit turn). Seeds 1 to 10 against round 49: the fork's falls 5 to 1, median 226.1 to 214.0 s; the lift unchanged (119.5 s, 3 falls); the deck 7 of 10 without a fall both, its three falls now after the first read's turn 2589 units on, no longer said with `drop past it` (the sloppy person walks a turn's distance up to twice over). Viewer policy.
+
+**The crossing said here.** Along the 48th L's record the line said `narrow crossing 2 units to the right`, then `3
+units to the left`, `2 units behind you`, `2 units to the left` while the person stood at the footbridge's entry: the
+side came from the bearing to the entry's point. Within `words::NARROW_HERE_WITHIN` (120) units of the entry the
+words now come from the stretch's own direction and the feet's offset from its axis (`words::near_entry_words`): on
+the axis facing along it within `words::LINE_UP_FACING` (10) degrees the line says `narrow crossing here` and holds it
+over the planks to the far bank; off the axis, `line up N units to the left` by the axis's side; on it facing more
+than 10 degrees off, `line up: bear left` by the facing, which a step that does not cross the axis never flips. Along
+the same record the line now says `narrow crossing here` from 79 units before the entry (2197.1 s) to the far bank.
+Viewer policy.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;

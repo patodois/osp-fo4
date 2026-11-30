@@ -498,6 +498,20 @@ window's memory (peak 5154 MB at the fork's later start, 5306 MB with round 42's
 while the small allocations grow with the run's seconds: not bounded), the lower end of the first lift ride, a
 person to play the fork's return along the roads, and round 41's leftovers.
 
+Fiftieth-round fixes (the forty-eighth sessions; `spec/play.md`, the forty-eighth-session step, and How the run is
+stepped, One step for everything that moves): the rule that everything that changes an outcome advances only on the
+fixed step is written (AGENTS.md) and tested (one recorded input through a frame loop at 30, 60, 144 and uneven
+frames gives the same slices, positions, seconds, holds and trigger crossings byte for byte; synthetic, in CI); the
+free play mode's clock and the free walk's fall recovery moved to the step (`fo4_walk::StepClock`). The window's
+peak at the fork's later start fell from 4.95-5.01 GB to 4.39-4.61 GB at the hand-over (4.77 GB over the walk to
+3420 s) with the kept files' and models' caps halved and the kept assets dropped across a jump. The far `drop past
+it` is said only for a turn within 800 units. Near a narrow crossing's entry the line says `narrow crossing here`
+from the stretch's direction. Seeds 1 to 10, round 49's line against this round's: fork median 226.1 and 214.0 s,
+falls over 150 units 5 and 1 (target 213.2 s and 2); lift median 119.5 and 119.5 s, falls 3 and 3; deck 10 of 10 to its far end both, median 26.5 and 28.0 s, 7 of 10 without a fall both (target 8: this round's three falls follow the first read's turn 2589 units on, no longer said with `drop past it`). The
+48th's four records replay SAME (D and F to 2740.4 s, L to 2318.7 s, B to 467.3 s). Open: the lift yard's way
+still goes round its edge (every way through its middle is refused at a drop of about 200 units; the first read's
+way is 15,871 units); the fork's median 0.8 s above round 48's; a rule for the far drop words that keeps the deck's long first turn without the fork's swings.
+
 Forty-ninth-round fixes (the forty-seventh sessions; `spec/play.md`, the forty-seventh-session step): the lift's yard
 way grew by half between two reads because round 48's fall limit refused the way round the yard's edge, every way of a
 request was then refused, and a refused shown way gave way to the newer refused one, longer; a refused shown way now
