@@ -791,7 +791,8 @@ pub fn ahead_along(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> Option<
 
 /// How far along the way `points` a held place `at` lies ahead of the
 /// feet (their places on the way as [`ahead_along`] finds them, however
-/// far off the way either lies), down to 0 within [`HOLD_PASSED_SLACK`]
+/// far off the way either lies; the feet's distance off the way added, as
+/// [`along`] adds it), down to that distance within [`HOLD_PASSED_SLACK`]
 /// behind; `None` once the feet are farther past it (a viewer's policy
 /// since the forty-fourth round: a hold behind the walker is not said).
 pub fn hold_ahead(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> Option<f64> {
@@ -810,10 +811,12 @@ pub fn hold_ahead(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> Option<f
             }
             start += len;
         }
-        best.1
+        best
     };
-    let (s, f) = (place(at), place(feet));
-    (s + HOLD_PASSED_SLACK >= f).then_some((s - f).max(0.0))
+    let ((_, s), (off, f)) = (place(at), place(feet));
+    // Counted as `along` counts: from the feet's nearest point of the way
+    // (their distance off it added) along it to the place.
+    (s + HOLD_PASSED_SLACK >= f).then_some((s - f).max(0.0) + off)
 }
 
 /// How far behind the feet along the way a held place may lie and still
