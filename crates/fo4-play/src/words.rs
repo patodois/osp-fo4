@@ -1064,7 +1064,9 @@ pub fn reading(line: &str) -> Reading {
 /// while the straight walk to the turn stays on the deck): the facing
 /// itself (`ahead`), a walk [`EDGE_AIM`] degrees left or right of the
 /// turn's bearing, and a walk on past the turn along the same bearing
-/// (`past`), each for at most [`EDGE_LOOK`] units.
+/// (`past`), each for at most [`EDGE_LOOK`] units (the walk past the turn
+/// as far as the turn lies, at most [`EDGE_LOOK_ON`], since the
+/// forty-ninth round).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Edges {
     pub ahead: bool,
@@ -1111,7 +1113,10 @@ pub fn edges(
         ahead: heading.is_some_and(|h| off(h) > CUE_STRAIGHT && falls(feet, h, look)),
         left: falls(feet, b + EDGE_AIM, look),
         right: falls(feet, b - EDGE_AIM, look),
-        past: !last && falls(to, b, d.min(EDGE_LOOK)),
+        // As far on past the turn as the turn lies (since the forty-ninth
+        // round; EDGE_LOOK before: the sloppy person overshot a turn 724
+        // units on by more than 300 and stepped off the deck's broken end).
+        past: !last && falls(to, b, d.min(EDGE_LOOK_ON)),
         on: falls(feet, b, d.min(EDGE_LOOK_ON)),
     }
 }
@@ -2280,5 +2285,20 @@ mod tests {
         assert!(!far.contains("narrow crossing"), "{far}");
         let near = route_line([0.0, 300.0, 0.0], Some(90.0), &to, Some(&Ok(w)));
         assert!(near.contains("narrow crossing 500 units ahead"), "{near}");
+    }
+
+    /// The sloppy person overshot a turn 724 units on by more than
+    /// EDGE_LOOK and stepped off the deck's broken end (forty-ninth round):
+    /// the walk past the turn looks as far on as the turn lies.
+    #[test]
+    fn a_drop_past_a_far_turn_is_said() {
+        let turn = [700.0, 0.0, 0.0];
+        // From the turn on along +X the keys fall after 500 units.
+        let falls = |from: [f64; 3], h: f64, u: f64| {
+            from == turn && h.rem_euclid(360.0) < 1.0 && u >= 500.0
+        };
+        let e = edges([0.0; 3], Some(0.0), turn, false, falls);
+        assert!(e.past, "{e:?}");
+        assert!(!edges([0.0; 3], Some(0.0), [400.0, 0.0, 0.0], false, falls).past);
     }
 }
