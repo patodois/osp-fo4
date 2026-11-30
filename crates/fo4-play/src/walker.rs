@@ -670,6 +670,109 @@ pub fn next_held(
     }
 }
 
+/// The walker sliding along what it meets over the presses of its keys
+/// (`--play-held-cue`, a viewer aid; since the forty-sixth round): the
+/// 44th B pressed the forward key three times for 0.7 s into a wall at a
+/// slant and slid about 33 units along it; each press's hold ([`Held`])
+/// ended as the feet slid [`HELD_PROGRESS`] across, so none lasted the
+/// half second the held cue needs. A slide counts the seconds a
+/// direction key was held on blocked ticks and the units gained along the
+/// keys' direction on them, across presses (letting the keys go does not
+/// end it), while the feet stay within [`SLIDE_REACH`] of where it began;
+/// a tick that gains freely, or [`SLIDE_FORGET`] seconds without a blocked
+/// tick, ends it. Once [`SLIDE_SECONDS`] were keyed with a gain of at most
+/// [`SLIDE_GAIN`] of what the keys would walk, it is a hold
+/// ([`Slide::slides`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Slide {
+    /// The second it began and the feet then.
+    pub since: f64,
+    pub at: [f64; 3],
+    /// Seconds keyed on blocked ticks and units gained along the keys'
+    /// direction on them.
+    pub keyed: f64,
+    pub gain: f64,
+    /// The second of its last blocked tick.
+    pub last: f64,
+}
+
+/// How far (units on the ground) the feet may slide from where a slide
+/// began and it still count as one ([`Slide`]), how many seconds of keys
+/// on blocked ticks make it a hold, the most it may gain (a fraction of
+/// what the keys walk), and how long without a blocked tick it is kept.
+pub const SLIDE_REACH: f64 = 64.0;
+pub const SLIDE_SECONDS: f64 = 0.5;
+pub const SLIDE_GAIN: f64 = 0.25;
+pub const SLIDE_FORGET: f64 = 10.0;
+
+impl Slide {
+    /// Whether the slide is a hold: [`SLIDE_SECONDS`] keyed, at most
+    /// [`SLIDE_GAIN`] of what the keys walk at `speed` gained.
+    pub fn slides(&self, speed: f64) -> bool {
+        self.keyed >= SLIDE_SECONDS && self.gain <= SLIDE_GAIN * speed * self.keyed
+    }
+}
+
+/// The unit direction on the ground the held keys walk (forward, back
+/// and the strafe keys with the heading); `None` with none held or when
+/// they cancel.
+pub fn key_direction(c: &crate::input::Controls) -> Option<[f64; 2]> {
+    let i = c.walker();
+    let (sin, cos) = i.heading.sin_cos();
+    // Forward along the heading; right is the heading turned clockwise.
+    let d = [
+        i.forward * cos + i.right * sin,
+        i.forward * sin - i.right * cos,
+    ];
+    let l = d[0].hypot(d[1]);
+    (l > 1e-9).then(|| [d[0] / l, d[1] / l])
+}
+
+/// The slide after one tick of `dt` seconds ending at `t` ([`Slide`]):
+/// `keys`, whether a direction key is held; `blocked`, whether the tick
+/// was; the feet `before` and after it; `toward`, the keys' direction
+/// ([`key_direction`]); `speed`, what the keys walk a second.
+#[allow(clippy::too_many_arguments)]
+pub fn next_slide(
+    prev: Option<Slide>,
+    t: f64,
+    dt: f64,
+    keys: bool,
+    blocked: bool,
+    before: [f64; 3],
+    feet: [f64; 3],
+    toward: Option<[f64; 2]>,
+    speed: f64,
+) -> Option<Slide> {
+    let prev = prev.filter(|s| t - s.last <= SLIDE_FORGET);
+    if !keys {
+        return prev;
+    }
+    let gain = toward.map_or(0.0, |d| {
+        (feet[0] - before[0]) * d[0] + (feet[1] - before[1]) * d[1]
+    });
+    if !blocked {
+        // Walking freely ends it; a tick that barely moves keeps it.
+        return if gain >= 0.5 * speed * dt { None } else { prev };
+    }
+    let across = |a: [f64; 3]| (a[0] - feet[0]).hypot(a[1] - feet[1]);
+    Some(match prev {
+        Some(s) if across(s.at) <= SLIDE_REACH => Slide {
+            keyed: s.keyed + dt,
+            gain: s.gain + gain.max(0.0),
+            last: t,
+            ..s
+        },
+        _ => Slide {
+            since: t,
+            at: before,
+            keyed: dt,
+            gain: gain.max(0.0),
+            last: t,
+        },
+    })
+}
+
 /// Why the walker stopped when its commands' source closed.
 pub const SOURCE_CLOSED: &str = "the commands' source closed";
 
@@ -1119,8 +1222,10 @@ pub struct Walker {
     /// `--play-report-platforms`: each named platform's state the log last
     /// gave ([`platform_state`]).
     platforms_logged: Vec<String>,
-    /// `--play-held-cue`: the walker's hold now ([`Held`]).
+    /// `--play-held-cue`: the walker's hold now ([`Held`]), and its slide
+    /// along what it meets over the presses of its keys ([`Slide`]).
     held: Option<Held>,
+    slide: Option<Slide>,
     /// The grid squares of the walking world whose terrain is loaded
     /// (`crate::world::Built::land`), for `--play-land-edge`.
     land: Option<std::collections::BTreeSet<[i32; 2]>>,
@@ -1307,6 +1412,7 @@ impl Walker {
             leaves_logged: Default::default(),
             platforms_logged: Vec::new(),
             held: None,
+            slide: None,
             land: None,
             toggled_open: Default::default(),
             nowait: false,
@@ -3219,6 +3325,40 @@ impl Walker {
         if self.opts.held_cue {
             let toward = s.wall.and_then(|w| toward_contact(w.normal));
             self.held = next_held(self.held, to, keys, s.blocked, s.feet, top, edge, toward);
+            // A slide with little gain over the presses is a hold too
+            // (since the forty-sixth round).
+            let speed = if self.controls.run {
+                self.opts.params.run_speed
+            } else {
+                self.opts.params.walk_speed
+            };
+            self.slide = next_slide(
+                self.slide,
+                to,
+                dt,
+                keys,
+                s.blocked,
+                before.0,
+                s.feet,
+                key_direction(&self.controls),
+                speed,
+            );
+            if let (true, Some(sl)) = (s.blocked, self.slide.filter(|x| x.slides(speed))) {
+                match self.held {
+                    // The walker's own hold began no later: it stands.
+                    Some(h) if h.since <= sl.since => {}
+                    h => {
+                        self.held = Some(Held {
+                            since: sl.since,
+                            at: s.feet,
+                            top: top.or(h.and_then(|h| h.top)),
+                            edge,
+                            toward: toward.or(h.and_then(|h| h.toward)),
+                            source: h.and_then(|h| h.source),
+                        })
+                    }
+                }
+            }
             if let (Some(h), true, Some(w)) = (self.held.as_mut(), s.blocked, s.wall) {
                 h.source = Some(w.source);
             }
@@ -5466,6 +5606,75 @@ mod tests {
     /// The hold the window's status line reads: it begins at a blocked
     /// tick, goes on while the feet stay put (blocked or not), ends with
     /// progress or with the keys let go.
+    #[test]
+    fn a_slide_along_a_wall_over_short_presses_is_a_hold() {
+        // Three presses of 0.7 s into a wall at a slant, each sliding 11
+        // units along it (the 44th B's), the keys let go between them:
+        // each press's own hold ends past HELD_PROGRESS, the slide does not.
+        let speed = 300.0;
+        let dt = 1.0 / 60.0;
+        let toward = Some([1.0, 0.0]);
+        let mut slide = None;
+        let mut held = None;
+        let mut feet = [0.0, 0.0, 0.0];
+        let mut t = 10.0;
+        let mut first_hold_long = None;
+        for press in 0..3 {
+            for _ in 0..42 {
+                let before = feet;
+                // Sliding along y with a little gain along x.
+                feet = [feet[0] + 0.02, feet[1] + 11.0 / 42.0, 0.0];
+                t += dt;
+                held = next_held(held, t, true, true, feet, None, false, None);
+                slide = next_slide(slide, t, dt, true, true, before, feet, toward, speed);
+                if slide.is_some_and(|x: Slide| x.slides(speed)) && first_hold_long.is_none() {
+                    first_hold_long = Some((press, t));
+                }
+            }
+            // The press's own hold never lasts the half second.
+            assert!(held.is_none_or(|h| t - h.since < 0.5), "press {press}");
+            // Keys let go: the hold ends, the slide stays.
+            held = next_held(held, t + 0.3, false, false, feet, None, false, None);
+            slide = next_slide(slide, t + 0.3, 0.3, false, false, feet, feet, None, speed);
+            assert!(held.is_none());
+            assert!(slide.is_some());
+            t += 0.3;
+        }
+        let (press, at) = first_hold_long.expect("the slide is a hold");
+        assert_eq!(press, 0);
+        assert!(at - 10.0 < 0.6, "{at}");
+        // Walking freely ends it.
+        let before = feet;
+        let after = [feet[0] + 5.0, feet[1], 0.0];
+        assert!(next_slide(slide, t + dt, dt, true, false, before, after, toward, speed).is_none());
+        // A slide that gains half of what the keys walk is no hold.
+        let mut g = None;
+        let mut f = [0.0; 3];
+        for k in 0..60 {
+            let b = f;
+            f = [f[0] + 2.5, f[1] + 2.5, 0.0];
+            g = next_slide(g, 20.0 + k as f64 * dt, dt, true, true, b, f, toward, speed);
+        }
+        assert!(g.is_some_and(|x| !x.slides(speed)));
+    }
+
+    #[test]
+    fn the_keys_direction_follows_the_heading_and_the_strafe_keys() {
+        let mut c = crate::input::Controls {
+            forward: true,
+            heading: 90.0,
+            ..Default::default()
+        };
+        let d = key_direction(&c).unwrap();
+        assert!(d[0].abs() < 1e-9 && (d[1] - 1.0).abs() < 1e-9);
+        c.forward = false;
+        c.right = true;
+        let d = key_direction(&c).unwrap();
+        assert!((d[0] - 1.0).abs() < 1e-9 && d[1].abs() < 1e-9);
+        c.right = false;
+        assert!(key_direction(&c).is_none());
+    }
+
     #[test]
     fn a_hold_begins_blocked_and_ends_with_progress_or_no_key() {
         let f = |x: f64| [x, 0.0, 0.0];
