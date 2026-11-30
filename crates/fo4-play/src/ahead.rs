@@ -387,7 +387,9 @@ mod tests {
         // The thread kept its state between builds.
         let order = built.lock().unwrap().clone();
         assert_eq!(order.first(), Some(&([7, 7], 1)));
-        assert_eq!(order.last().map(|x| x.0), Some([2, 2]));
+        // The thread may already have gone on to a square still queued, so
+        // the waited one is looked for, not taken to be the last.
+        assert!(order.iter().skip(1).any(|x| x.0 == [2, 2]));
         assert!(order.windows(2).all(|w| w[1].1 == w[0].1 + 1));
     }
 
