@@ -3026,6 +3026,55 @@ in the callers' gates (`--action-after`): each slice asked for the quests of the
 every quest record. The quest an editor ID names is now found once a run and kept in the run's quest table
 (`Quests::editor_ids`); the run's outputs are unchanged.
 
+### A side at every hold, the opening walked through, the door before a scene's line, the seek's loads and the hands and feet (the forty-second-session step)
+
+**The opening walked through.** The 42nd L read `held 78 units ahead` with no side at the lift yard's torn fence opening.
+Two things together: the way's check had refused the leg through the opening because its straight walk
+(`walk_toward_within`, fixed heading) slid off the post at the opening's edge by more than a radius
+(`CHECK_SLIDE_RADII`), and the line then counted that place along the way from feet that had already passed it,
+counting back (`route::along`). A leg refused for a slide is now walked again by a copy steered toward the leg's end at
+each tick, as a person steers (`walker::steer_leg`): it passes when the copy gets there within `CHECK_STEER_RADII` (3)
+radii of the line and no more than its height below the lower end. A hold the feet have passed along the way is not
+said (`route::hold_ahead`, `HOLD_PASSED_SLACK` 16 units). Viewer policy.
+
+**A side at every hold.** The walk round a hold (`Walker::room_beside`) also begins `ROOM_BACK` (96) units before the
+place, no farther back than the feet (`room_plans_back`: the post beside the fence left no room for a step aside taken
+against it), steps aside up to 320 units (`ROOM_ASIDE`), and a copy steered past the place gives the side it slid by
+(`room_by_slide`). Where no walk passes, the side whose walks got farther past the place is said as one to try
+(`Room::TryLeft`, `Room::TryRight`: `held 20 units ahead, try passing it on the right`), else the side the contact's
+normal suggests (`play::room_first`). The 42nd L stood at a creek bank reading `held 264 units ahead` with no side and
+passed it by a wider step to the side whose walks get farther. Viewer policy.
+
+**Where the hold lies.** A hold says where it lies from the person's facing, `ahead` within the straight-on and
+bear-left or bear-right cones, else `to the left`, `to the right` or `behind you` (`play::hold_where`): the 42nd F stood
+held in a corner of a house's siding and a tree reading `held 121 units ahead` while the place lay behind its left
+shoulder (its record: the walker held from 3769.7 s, facing about 119 degrees, the held place bearing about 236
+degrees), and pressed W into the corner, which moved nothing. The distance counts the feet's distance off the way, as
+`route::along` does. Viewer policy.
+
+**The door before a scene's line.** The 42nd B stood back from the shut front door at 153.0 s reading `no objective
+shown - next: talk to someone`. The latest quest then waited on three stages: the first set by a line beginning whose
+topic a scene action names, the other two by that scene's phases; the next stage after them is set by using the door.
+Under `play_objective_waits_scene_lines_v1` (`--play-objective-waits-scene-lines`, in the preset) such a line is no act
+of the person's (`waits::scene_lines`, kept in the rows as a talk on `Subject::Scene`), the stages read go on up to six
+(`waits::NEXT_STAGES_SCENE`) and the line names the acts of the first three that wait on an act
+(`waits::first_stages_with_acts`): `no objective shown - next: use NAME 214 units ahead, bear right` at the same second
+of the same record.
+
+**The jogs, not cut.** Cutting a corner within 96 units of the straight line between its neighbours where the
+walker's copy walks that line was tried and taken back: from the fork the headless walks' left and right flips within
+300 units walked fell (8, 10, 11 against round 43's 13, 11, 11), from the lift yard the walks were held more along the
+cut lines and took 72 to 136 s against 71 to 104 s.
+
+**The seek loads no cell.** While a later start's seek is short of its second the window loads no cell
+(`PlayRun::seek_skips_loads`, `play::seek_short`); once there it loads the walker's own cell before the clock is handed
+over, as before. The window had loaded the drawing of every space the seek passed through. Viewer policy.
+
+**Hands and feet.** The quiet stand-in (`fo4_render::timeline::figure_boxes`) has hands and feet as boxes of their own
+in the darkest shade (`FigurePart::End`, `FIGURE_END_SHADE`), the feet pointing forward past the shins and the hands
+below the arms' ends, the stride and the arms' swing wider: the 42nd session's oblique view merged the near arm with
+the trunk and read the legs and feet as one. Presentation only.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;

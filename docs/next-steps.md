@@ -498,6 +498,25 @@ window's memory (peak 5154 MB at the fork's later start, 5306 MB with round 42's
 while the small allocations grow with the run's seconds: not bounded), the lower end of the first lift ride, a
 person to play the fork's return along the roads, and round 41's leftovers.
 
+Forty-fourth-round fixes (the forty-second sessions; `spec/play.md`, the forty-second-session step): every hold the
+line says carries a side. The 42nd L's `held 78 units ahead` with no side at the lift yard's torn fence opening was a
+place the check's straight walk slid off at the opening's post, said again after the feet had passed it; a leg refused
+for a slide is now walked again by a copy steered toward its end (`walker::steer_leg`, `CHECK_STEER_RADII`), a hold
+behind the feet is not said (`route::hold_ahead`), the walk round a hold also begins further back, steps wider and
+slides past (`room_plans_back`, `ROOM_ASIDE`, `room_by_slide`), and where nothing passes the side whose walks got
+farther is said to try (`Room::TryLeft`, `Room::TryRight`). A hold says where it lies from the facing
+(`play::hold_where`; the 42nd F pressed W into a corner reading `held 121 units ahead` with the place behind it). At the
+house's shut front door the line said `talk to someone`: under `play_objective_waits_scene_lines_v1`
+(`--play-objective-waits-scene-lines`) a stage only a scene's line sets waits on no act of the person's and the stages
+read go on to the door (`use NAME 214 units ahead, bear right` at the same second). The stand-in has hands and feet.
+A later start's seek loads no cell for the window (`PlayRun::seek_skips_loads`): at the fork's later start the footprint
+stayed at or under 4129 MB through the seek (round 43: up to 5110 MB) and stood at 4173 MB after it (4815 MB), but the
+peak, 5296 MB, now comes at the hand-over's one load (round 43: 5154 MB). Cutting the way's jogs was tried and taken back
+(the lift's walks were held more); the headless walks' left and right flips within 300 units walked are 10, 11, 14 from
+the fork and 8, 4, 4 from the lift (round 43: 13, 11, 11 and 11, 4, 4). Next: the jogs and `turn back` past the yard
+(the line still names short turns a person stopping beside them reads to the other side), the peak at the later start's
+hand-over load, the lower end of the first lift ride, a person to play the new holds and the door.
+
 Forty-second-round fixes (the fortieth sessions; `spec/play.md`, the fortieth-session step): after both later
 starts of the 40th sessions the objective line, the E prompt and the cast never came back. The window's own reading of
 the run waited while the run's second stood short of the start's, and that second moves only at the run's events: with
