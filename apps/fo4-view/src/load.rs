@@ -2172,7 +2172,12 @@ mod tests {
     /// hand-over 4954 to 5010 MB with 832 MiB of them, 4389 MB with 416).
     #[test]
     fn the_kept_files_and_models_stay_within_the_hand_over_budget() {
-        assert!(KEPT_FILES_MAX + KEPT_MODELS_MAX <= 416 << 20);
+        // Without the measurement's environment the caps are the constants.
+        if std::env::var_os("FO4_VIEW_KEPT_FILES_MIB").is_none()
+            && std::env::var_os("FO4_VIEW_MODEL_MEMO_MIB").is_none()
+        {
+            assert!(kept_files_max() + kept_models_max() <= 416 << 20);
+        }
     }
 
     #[test]
