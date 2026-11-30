@@ -498,13 +498,26 @@ window's memory (peak 5154 MB at the fork's later start, 5306 MB with round 42's
 while the small allocations grow with the run's seconds: not bounded), the lower end of the first lift ride, a
 person to play the fork's return along the roads, and round 41's leftovers.
 
+Forty-fifth-round fixes (the forty-third sessions; `spec/play.md`, the forty-third-session step): travel got worse
+on round 44, and the cause is its steered pass in the way's check (`a710bda`): a leg the straight walk slid
+off passed when a steered copy got through, the gap was not kept as refused, and by the wooden bridge the 43rd F's
+record reads `turn back` twice with round 44's build where round 43's and this one say `next turn 600 units left`
+(`route_walk` record reads, `FO4_ROUTE_WALK_RECORD=1`). Taken back; the headless walks from the fork and the lift are
+round 43's again to the tenth of a second. A side said at a hold is one the walker's own collision test passes from
+its feet (`Walker::go_round`; `Room::Back`: `back off 200 units` where none does), the held cue says it first and keeps
+it at the same obstacle until it was tried (`play::go_round_kept`), and water the way crosses before its next turn is
+said (`route::crossing_ahead`). Next: the side flips (one of the nine sampled was the same turn read to its other side,
+six were turns renamed by a newer way along a bend), the first cue after a later start (`turn back` while the target
+and every way lie behind the record's facing), the peak at the later start's hand-over load, the lower end of the
+first lift ride, a person to play the new words.
+
 Forty-fourth-round fixes (the forty-second sessions; `spec/play.md`, the forty-second-session step): every hold the
 line says carries a side. The 42nd L's `held 78 units ahead` with no side at the lift yard's torn fence opening was a
 place the check's straight walk slid off at the opening's post, said again after the feet had passed it; a leg refused
-for a slide is now walked again by a copy steered toward its end (`walker::steer_leg`, `CHECK_STEER_RADII`), a hold
+for a slide is now walked again by a copy steered toward its end (taken back in round 45), a hold
 behind the feet is not said (`route::hold_ahead`), the walk round a hold also begins further back, steps wider and
 slides past (`room_plans_back`, `ROOM_ASIDE`, `room_by_slide`), and where nothing passes the side whose walks got
-farther is said to try (`Room::TryLeft`, `Room::TryRight`). A hold says where it lies from the facing
+farther is said to try (replaced in round 45 by `Walker::go_round`). A hold says where it lies from the facing
 (`play::hold_where`; the 42nd F pressed W into a corner reading `held 121 units ahead` with the place behind it). At the
 house's shut front door the line said `talk to someone`: under `play_objective_waits_scene_lines_v1`
 (`--play-objective-waits-scene-lines`) a stage only a scene's line sets waits on no act of the person's and the stages

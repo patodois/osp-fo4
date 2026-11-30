@@ -3033,16 +3033,17 @@ Two things together: the way's check had refused the leg through the opening bec
 (`walk_toward_within`, fixed heading) slid off the post at the opening's edge by more than a radius
 (`CHECK_SLIDE_RADII`), and the line then counted that place along the way from feet that had already passed it,
 counting back (`route::along`). A leg refused for a slide is now walked again by a copy steered toward the leg's end at
-each tick, as a person steers (`walker::steer_leg`): it passes when the copy gets there within `CHECK_STEER_RADII` (3)
-radii of the line and no more than its height below the lower end. A hold the feet have passed along the way is not
-said (`route::hold_ahead`, `HOLD_PASSED_SLACK` 16 units). Viewer policy.
+each tick, as a person steers: it passed when the copy got there within 3
+radii of the line and no more than its height below the lower end (taken back in the forty-third-session step: the
+steered pass let ways through narrow gaps the straight walk slides off). A hold the feet have passed along the way is
+not said (`route::hold_ahead`, `HOLD_PASSED_SLACK` 16 units). Viewer policy.
 
 **A side at every hold.** The walk round a hold (`Walker::room_beside`) also begins `ROOM_BACK` (96) units before the
 place, no farther back than the feet (`room_plans_back`: the post beside the fence left no room for a step aside taken
 against it), steps aside up to 320 units (`ROOM_ASIDE`), and a copy steered past the place gives the side it slid by
-(`room_by_slide`). Where no walk passes, the side whose walks got farther past the place is said as one to try
-(`Room::TryLeft`, `Room::TryRight`: `held 20 units ahead, try passing it on the right`), else the side the contact's
-normal suggests (`play::room_first`). The 42nd L stood at a creek bank reading `held 264 units ahead` with no side and
+(`room_by_slide`). Where no walk passes, the side whose walks got farther past the place was said as one to try
+(`try passing it on the right`), else the side the contact's normal suggests (`play::room_first`); the forty-third-session
+step replaced the side to try by the walker's own test from its feet (`Walker::go_round`). The 42nd L stood at a creek bank reading `held 264 units ahead` with no side and
 passed it by a wider step to the side whose walks get farther. Viewer policy.
 
 **Where the hold lies.** A hold says where it lies from the person's facing, `ahead` within the straight-on and
@@ -3074,6 +3075,54 @@ over, as before. The window had loaded the drawing of every space the seek passe
 in the darkest shade (`FigurePart::End`, `FIGURE_END_SHADE`), the feet pointing forward past the shins and the hands
 below the arms' ends, the stride and the arms' swing wider: the 42nd session's oblique view merged the near arm with
 the trunk and read the legs and feet as one. Presentation only.
+
+### Travel back to round 43's, a side the walker passes, water to cross (the forty-third-session step)
+
+**What made travel worse.** The 43rd F's record read headless along the person's own path (`route_walk` with
+`FO4_ROUTE_WALK_RECORD=1`) gives the person's lines at the same seconds (`turn back, next turn 1100 units behind` at the
+hand-over, `next turn 500 units ahead, bear right` at the low piece, `turn back, next turn 500 units behind` in the
+branches) with both round 43's and round 44's builds, except by the wooden bridge: round 44's says `turn back, next
+turn 600 units behind` at 3732 s and `turn back, next turn 300 units behind` at 3779 s, as the person read them, where
+round 43's says `next turn 600 units left` and `next turn 900 units left`. Round 44's way check passed a leg its
+straight walk slid off when a copy steered toward the leg's end got through (commit `a710bda`), so the gap was
+neither refused nor kept as refused for the session, and the later searches there went through it, with the next turn
+behind. The steered pass is taken back: a leg the straight walk slides off by more than `CHECK_SLIDE_RADII` stays
+refused at the slide (`Walker::check_way_more`), and the record's lines there are round 43's again. Along the 43rd L's
+path the lines of both builds are the same up to the creek. Viewer policy.
+
+**A side the walker passes.** A hold no walk round passes is no longer said with a side to try: the walker's own
+collision test (`Walker::go_round`) from its feet facing the place (from a radius before the place along the way's leg
+when the feet stand farther than `GO_ROUND_ON` from it) steps a copy `GO_ROUND_ASIDE` (48, 96, 160, 240) units to one
+side, walks it `GO_ROUND_ON` (160) units on past the feet's line across the facing and back onto the way, from the feet
+and then from `GO_ROUND_BACK` (64, 128, 192) units back along the facing; the nearest step that passes gives the side
+(`pass it on the left`), one found only after backing off says the distance first (`back off 60 units, then pass it
+on the left`), and where none passes, or no straight step back is open, `back off 200 units` (`Room::Back`,
+`Room::words`). The 43rd L read `held 34 units to the right, try passing it on the right` at a creek and moved
+sideways only; the same record in the window now reads `held 34 units to the right, back off 200 units` there
+(the person backed out and found another bank). Viewer policy.
+
+**The way round a hold of the walker.** The held cue (`blocked ...`) took its `go round:` from the way's next
+instruction: the 43rd F, held at a low piece, read `go round: next turn 451 units ahead, bear right`, bore right with W
+down 1.88 s without moving, then read the same hold with `477 units to the left`; left cleared it. Once the walker has
+been held `HELD_SECONDS`, the play thread runs the same test from the feet facing the person's heading
+(`play::go_round_kept`) and the cue says it first: `blocked - low obstacle ahead (a fixed piece) - go round on the left,
+then next turn ...` (`hud::blocked_with_way`; the way's words alone when they are already that hold). The 43rd F's
+record in the window now reads `go round on the left` from 3392 to 3412 s at the low piece. The words stay while the feet stay within `GO_ROUND_KEEP` (96) units of
+where they were found; they are found again, the other side first, only after a new hold that comes once the person
+went `GO_ROUND_TRIED` (16) units or more toward the side said. Viewer policy.
+
+**Water to cross.** The way keeps where its corridor crosses triangles that read as water (`Way::crossings`: each run
+of such triangles from the crossed edge's middle where the way enters it to where it leaves it), and the line says the
+first one before the next turn and within `CROSSING_SAID_WITHIN` (1000) units along the way first: `cross the water 400
+units ahead, then next turn ...`, `cross the water here, then ...` (`route::crossing_ahead`, `play::crossing_words`).
+The 43rd L at the creek read `next turn 627 units ahead` and could not tell where to cross. No object is named. Viewer
+policy.
+
+**The side flips sampled in F.** The record read names the turn's place at each change (`turn:` rows). Of the nine
+flips the person sampled, one is the same turn read to its other side (3305.5 to 3326.2 s: the person bore left past it
+and stood 186 units from it, beyond `TURN_REACHED`); two are a turn reached and the next named (3248.8, 3326.2 s); the
+other six are turns renamed by a newer way before they were reached (the way asked again every 256 units or at a hold
+along a bending road). Not changed.
 
 ## What the play mode does not do yet
 
