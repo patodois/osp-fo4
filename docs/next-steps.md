@@ -498,6 +498,17 @@ window's memory (peak 5154 MB at the fork's later start, 5306 MB with round 42's
 while the small allocations grow with the run's seconds: not bounded), the lower end of the first lift ride, a
 person to play the fork's return along the roads, and round 41's leftovers.
 
+Forty-ninth-round fixes (the forty-seventh sessions; `spec/play.md`, the forty-seventh-session step): the lift's yard
+way grew by half between two reads because round 48's fall limit refused the way round the yard's edge, every way of a
+request was then refused, and a refused shown way gave way to the newer refused one, longer; a refused shown way now
+stays over a longer refused (or much longer passing) one, and a back-off is said only near its place. A direction key
+held a second without moving 30 units is a hold (the 47th L's fence). A third later start, `deck`, leads over the large
+wooden deck to its far end (`--play-guide`), with the way's corners moved off drops beside them and the drop past a far
+turn said. Narrow ground is no longer read in a gully, the footbridge is found under a way some 30 units above its
+planks, a narrow crossing is said within 600 units and the facing along it near its entry. Seeds 1 to 10 (720 s),
+round 48's line against this round's: from the lift 10 of 10 arrive both, median 121.7 and 119.5 s (117.5 in round 47; the same line without the deck's and the crossing's changes read 116.4 s, without the far drop past a turn 132.6 s: a seed's path swings the median by more than the changes), falls over 150 units 6 and 3, the way's length jumping by more than a fifth between reads in 4 walks and 2 (none in the yard; both by the creek, 107 and 338 units off the way); from the fork 10 of 10 both, median 213.2 and 226.1 s, falls 2 and 5 (on the deck's approach, as before). The deck walk (the 47th F's record
+to 3830 s on the house street, then 300 s; `sloppy49.sh deck`): 10 of 10 reach the far end, median 26.5 s, 7 of 10 without a fall over 150 units (two at the deck's broken end beside the corner where the way comes onto it, one off the approach's edge); the target was 8. The 47th's three records replay SAME (B to 538.6 s, L to 2682.8 s, F to 2740.4 s). The window on the 47th F's record (from 3206 s at the window's pace to 4030 s) peaks at 5060 MB, not below 4.8 GB: 5015 MB already at the later start's hand-over (the run's small allocations 1889 MB, large ones 1812, graphics 773), 5060 on the walk to lower town (small 1920, large 1813, graphics 734); round 48 measured 4505 MB at the same hand-over on the 45th F's record, the person's window 5025 on the 47th. Next: the deck's broken end beside the way's corner (a corner kept off it farther, or `keep left of the edge`), the fork's falls on the approach, a person to play the `deck` start and the new crossing words, the lift's underside.
+
 Forty-eighth-round fixes (the forty-sixth sessions; `spec/play.md`, the forty-sixth-session step): the 46th F fell
 off the large wooden deck's approach where the line said `next turn 955 units ahead, bear right` for a turn 25
 degrees right of its facing; the way itself stayed on the approach (the cue was measured in plan only). The sloppy

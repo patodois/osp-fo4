@@ -3311,6 +3311,56 @@ footbridge's entrance and first read `narrow crossing` at 361. Viewer policy.
 walker's cell is asked (`gpu::curtain_drops`), not kept until the walker stands in the new cell: the window never shows
 it again. Viewer policy.
 
+### The short way out of the yard, a key that does not move, a guided way over the deck and the crossing tied to its planks (the forty-seventh-session step)
+
+**Why the yard's way grew.** Read headless along the 47th L's record and in the sloppy person's walks from the lift
+(round 48's line), the short way out of the yard passes a fixed piece whose leg the way's check slides along: the
+check refuses it there (`Slid`), a person walks past. Round 47's check passed a way round the yard's edge; round
+48's fall limit (`walker::KEYS_FALL`) refuses that way at a fall, so every way of the request was refused. The
+shown way, itself refused, then gave way to the newer answer's refused way round, half as long again, each time the
+way was asked again (`the shown way gives way: ... shown refused`), and after a person turned to the way out it was
+told the short way lay behind it and the facing rule took the longer one. A refused shown way now stays over a newer
+answer whose ways were all refused while the walker is not held, the feet are within `route::KEEP_OFF_WAY_FAR` (400)
+of it and the newer one is not shorter (`route::keeps_refused_shown`; held at the refused place itself, the newer
+answer is taken as before), and turning back to it is said while the newer is more than
+`route::JUMP_MOST` (1.2) times its rest (`route::much_longer`); over a newer way the check passes it stays while its
+own hold lies more than `route::HOLD_KEPT_AHEAD` (600) on (`route::keeps_refused_far`); nearer the hold the check
+asked again decides. A back-off found at a held place is said only within its own distance of the place
+(`words::room_words_from`, `words::BACK_SAID_SLACK` 32): `held 265 units ahead, back off 200 units` had the sloppy
+person back off three times from 265 and 505 units away; farther it is the side alone (`pass it on the left`) or
+nothing. The sloppy reading takes the side after a back-off (`back off 190 units, then on the right`), which it read
+as a back-off alone before. Viewer policy.
+
+**A key that does not move.** The 47th L held the forward key 3.1 s against a fence and moved under 3 units: its
+ticks stepped up and settled back, none blocked, so no hold began and the line went on saying `next turn 942 units
+ahead, bear right`. A direction key held `walker::STALL_SECONDS` (1) with the feet within `walker::STALL_REACH` (30)
+units of where it went down is a hold too (`walker::Stall`, `walker::next_stall`; the walker's own hold stands when
+there is one): the held cue says it with the way round the walker's own keys find (`go round on the right`), a
+back-off or a way out. Along the 47th L's record the line at 2100.5 s now reads `blocked - ahead - go round on the
+right, then next turn 364 units to the right`. Viewer aid (`--play-held-cue`).
+
+**A guided way over the deck.** `--play-guide X,Y,Z` (repeatable; `fo4_play::options::Play::guide`,
+`words::Guide`) makes a later start's line lead to the points in turn instead of the objective's target, each passed
+within `words::GUIDE_REACHED` (150) units, said `guide: ...` and at the last `guide: here - the guided way ends here`
+(`words::GUIDE_END`). The points come from the person's local arguments (the bundle's `deck` start: the large wooden
+deck's middle and its far end); nothing about the game. `route_walk` reads the same option, and like the window takes
+the newer way when the point aimed at changes. Two more changes keep a person on the deck: a corner of the way with
+a drop beside it (`Walker::side_drops` within `walker::CORNER_DROP_CLEAR`, 96, in a direction not within 60 degrees
+of its legs) is moved off it, up to `walker::CORNER_MOVE_MOST` on the same ground (`Walker::settle_way`); and the
+walk past the next turn the drop words look along goes as far on as the turn lies (up to `words::EDGE_LOOK_ON`, 1200;
+300 before), so `drop past it` is said where a walk over the distance steps off. Viewer guidance and policy.
+
+**The crossing tied to its planks.** The 47th L read `narrow crossing 721 units ahead` for a gully on the slope some
+2,900 units before the footbridge, lined up with it, and was never told of the footbridge. Two causes in
+`Walker::narrows`: a side was looked at from 16 units above the ground under the way, and where the ground beside
+rises above that the look found nothing and counted a drop (a gully read as narrow ground); and the way's corners on
+the banks lie some 30 units above the planks between them, more than the 16 the way's height might differ from the
+ground. Nothing under a side's first look is now looked at again from `walker::NARROW_RISE` (400) higher, ground
+there being no drop (`Walker::side_drops`); the way may lie `walker::NARROW_WAY_OFF` (48) off the ground. Lined up
+across the stretch and within `words::LINE_UP_NEAR` (150) units of its entry, the line says to turn along it while
+the facing is more than `words::LINE_UP_FACING` (10) degrees off its direction (`, line up: bear left`, `, line up:
+turn right`; `route::line_up_at`); farther, the crossing's own side aims at the entry. Viewer policy.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;
