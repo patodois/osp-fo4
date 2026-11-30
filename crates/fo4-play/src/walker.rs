@@ -548,6 +548,11 @@ impl GoRound {
                 (self.back / 10.0).round() * 10.0,
                 side(l)
             ),
+            // A short step back said as it walked (since the forty-sixth
+            // round), the longest rounded up.
+            None if self.back < 150.0 => {
+                format!("back off {:.0} units", (self.back / 10.0).floor() * 10.0)
+            }
             None => format!("back off {:.0} units", (self.back / 100.0).ceil() * 100.0),
         }
     }
@@ -2448,6 +2453,12 @@ impl Walker {
                     Room::Right
                 }
             }
+            // A way out by turning is the person's at the feet, not a way
+            // round a place on the way: backing off, as before it.
+            Some(g) if g.turn != 0.0 => Room::Back {
+                units: GO_ROUND_BACK[GO_ROUND_BACK.len() - 1] as u16,
+                left: None,
+            },
             Some(g) => Room::Back {
                 units: g.back.round().clamp(0.0, f64::from(u16::MAX)) as u16,
                 left: g.left,
@@ -2492,15 +2503,17 @@ impl Walker {
             Some(false) => [false, true],
             _ => [true, false],
         };
-        let mut no_step_back = false;
+        // The farthest step back that walked (since the forty-sixth round
+        // the back-off said is that, not the last tried).
+        let mut walked_back = 0.0;
         for back in GO_ROUND_BACK {
             let start = [feet[0] - f[0] * back, feet[1] - f[1] * back, feet[2]];
             if back > 0.0 && self.walks_path_from(feet, &[start]) != Some(true) {
                 // No straight step back that far: no farther distance
                 // either; the person backs off the way it came.
-                no_step_back = back <= GO_ROUND_BACK[1];
                 break;
             }
+            walked_back = back;
             for o in GO_ROUND_ASIDE {
                 for left in order {
                     // Left of the facing is a quarter turn counter-clockwise.
@@ -2531,7 +2544,7 @@ impl Walker {
         // there with the same words for the rest of the walk): the
         // smallest turn from the facing after which a straight walk of
         // [`GO_ROUND_ON`] gets out.
-        if no_step_back {
+        if walked_back <= 0.0 {
             for deg in GO_ROUND_OUT {
                 for sign in if order[0] { [1.0, -1.0] } else { [-1.0, 1.0] } {
                     let (sn, cs) = (deg * sign).to_radians().sin_cos();
@@ -2549,7 +2562,11 @@ impl Walker {
             }
         }
         Some(GoRound {
-            back: GO_ROUND_BACK[GO_ROUND_BACK.len() - 1],
+            back: if walked_back > 0.0 {
+                walked_back
+            } else {
+                GO_ROUND_BACK[GO_ROUND_BACK.len() - 1]
+            },
             left: None,
             turn: 0.0,
         })
@@ -5574,10 +5591,14 @@ mod tests {
             (r.turn, r.walk),
             (-crate::words::READ_SIDE, crate::words::READ_OUT)
         );
-        // Room behind: back off as before.
-        let w = walled_hulls(&[[980.0, 1020.0, -2000.0, 2000.0]]);
+        // A short step back only: said as far as it walks.
+        let w = walled_hulls(&[
+            [980.0, 1020.0, -2000.0, 2000.0],
+            [850.0, 870.0, -2000.0, 2000.0],
+        ]);
         let g = w.go_round(feet, [1.0, 0.0], None, None).unwrap();
-        assert_eq!((g.left, g.turn), (None, 0.0));
+        assert_eq!((g.left, g.turn, g.back), (None, 0.0, 64.0), "{g:?}");
+        assert_eq!(g.words(), "back off 60 units");
     }
 
     /// The 43rd L read `held 34 units to the right, try passing it on the

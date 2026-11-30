@@ -110,6 +110,9 @@ pub struct GoRoundKept {
 /// got, held again, for that side to count as tried and failed.
 pub const GO_ROUND_KEEP: f64 = 96.0;
 pub const GO_ROUND_TRIED: f64 = 16.0;
+/// How nearly (cosine) the contact of a new hold must lie toward the side
+/// said for that side to count as tried ([`go_round_kept`]).
+pub const GO_ROUND_MET: f64 = 0.7;
 
 /// The words of the way round what holds the walker (viewer policy since
 /// the forty-fifth round: the 43rd F, held at a low piece, read `go
@@ -136,12 +139,20 @@ pub fn go_round_kept(
         *kept = None;
     }
     if let Some(h) = held.filter(|h| now - h.since >= held_seconds) {
+        // Tried and failed: held again after going toward the side said,
+        // or held by something on that side (since the forty-sixth round:
+        // the headless sloppy person read `blocked - at your left - go
+        // round on the left` and stood against the left for the rest of
+        // its walk); a way out or a back-off, held again after going that
+        // way or by something there.
         let tried = kept.and_then(|k| {
             let s = k.side?;
             let v = [feet[0] - k.feet[0], feet[1] - k.feet[1]];
-            (h.since > k.since && v[0] * s[0] + v[1] * s[1] >= GO_ROUND_TRIED)
-                .then_some(k.go.left)
-                .flatten()
+            let went = v[0] * s[0] + v[1] * s[1] >= GO_ROUND_TRIED;
+            let met = h
+                .toward
+                .is_some_and(|d| d[0] * s[0] + d[1] * s[1] >= GO_ROUND_MET);
+            (h.since > k.since && (went || met)).then_some(k.go.left.unwrap_or(k.go.turn > 0.0))
         });
         if kept.is_none() || tried.is_some() {
             let forward = heading
@@ -150,9 +161,16 @@ pub fn go_round_kept(
             if let Some(f) = forward {
                 let prefer = tried.map(|l| !l);
                 if let Some(go) = probe(feet, f, prefer) {
-                    let side = go
-                        .left
-                        .map(|l| if l { [-f[1], f[0]] } else { [f[1], -f[0]] });
+                    // The way the person goes: the side, the way out, or
+                    // back for a back-off.
+                    let side = match go.left {
+                        Some(l) => Some(if l { [-f[1], f[0]] } else { [f[1], -f[0]] }),
+                        None if go.turn != 0.0 => {
+                            let (sn, cs) = go.turn.to_radians().sin_cos();
+                            Some([f[0] * cs - f[1] * sn, f[0] * sn + f[1] * cs])
+                        }
+                        None => Some([-f[0], -f[1]]),
+                    };
                     *kept = Some(GoRoundKept {
                         feet,
                         since: h.since,
@@ -474,16 +492,21 @@ pub fn reading(line: &str) -> Reading {
         let head = rest.split(", then ").next().unwrap_or(&rest);
         // `way out: to the left`: turned that way, a few steps on.
         if let Some(x) = head.strip_prefix("way out: ") {
-            let lr = if x.ends_with("left") { 1.0 } else { -1.0 };
-            r.turn = lr
-                * if x.starts_with("bear") {
-                    45.0
-                } else if x.starts_with("sharp") {
-                    135.0
-                } else {
-                    READ_SIDE
-                };
-            r.side = Some(lr > 0.0);
+            if x.starts_with("turn back") {
+                r.turn = READ_BACK;
+                r.turn_back = true;
+            } else {
+                let lr = if x.ends_with("left") { 1.0 } else { -1.0 };
+                r.turn = lr
+                    * if x.starts_with("bear") {
+                        45.0
+                    } else if x.starts_with("sharp") {
+                        135.0
+                    } else {
+                        READ_SIDE
+                    };
+                r.side = Some(lr > 0.0);
+            }
             r.walk = READ_OUT;
             return r;
         }
@@ -719,5 +742,69 @@ mod tests {
             Some(&Ok(w)),
         );
         assert!(!past.contains("narrow"), "{past}");
+    }
+
+    /// The headless sloppy person read `blocked - at your left - go round
+    /// on the left`, stepped left into what held it and stood there: a new
+    /// hold whose contact lies on the side said is that side tried, and
+    /// the other is looked for.
+    #[test]
+    fn a_hold_met_on_the_side_said_is_that_side_tried() {
+        use crate::walker::{GoRound, Held};
+        let hold = |since: f64, toward: [f64; 2]| Held {
+            since,
+            at: [0.0; 3],
+            top: None,
+            edge: false,
+            toward: Some(toward),
+            source: None,
+        };
+        let asked = std::cell::RefCell::new(Vec::new());
+        let probe = |f: [f64; 3], _d: [f64; 2], prefer: Option<bool>| {
+            asked.borrow_mut().push((f, prefer));
+            Some(GoRound {
+                back: 0.0,
+                left: Some(prefer != Some(false)),
+                turn: 0.0,
+            })
+        };
+        let mut kept = None;
+        let feet = [0.0; 3];
+        // Facing +X, held ahead: left first.
+        let w = go_round_kept(
+            &mut kept,
+            Some(hold(1.0, [1.0, 0.0])),
+            feet,
+            Some(0.0),
+            1.6,
+            0.5,
+            probe,
+        );
+        assert_eq!(w.as_deref(), Some("on the left"));
+        // Held again, the contact on the left (+Y), the feet hardly moved.
+        let w = go_round_kept(
+            &mut kept,
+            Some(hold(3.0, [0.0, 1.0])),
+            [1.0, 1.0, 0.0],
+            Some(0.0),
+            3.6,
+            0.5,
+            probe,
+        );
+        assert_eq!(w.as_deref(), Some("on the right"));
+        assert_eq!(asked.borrow().last().map(|a| a.1), Some(Some(false)));
+        // Held again ahead, not on the side said: kept as it is.
+        let n = asked.borrow().len();
+        let w = go_round_kept(
+            &mut kept,
+            Some(hold(5.0, [1.0, 0.0])),
+            [1.0, 1.0, 0.0],
+            Some(0.0),
+            5.6,
+            0.5,
+            probe,
+        );
+        assert_eq!(w.as_deref(), Some("on the right"));
+        assert_eq!(asked.borrow().len(), n);
     }
 }
