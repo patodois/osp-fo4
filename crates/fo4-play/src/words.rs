@@ -200,8 +200,9 @@ pub fn kept_words(k: &GoRoundKept, heading: Option<f64>) -> String {
 /// the feet stay within [`GO_ROUND_KEEP`] of where it was found, found
 /// again only when a new hold comes after the person went
 /// [`GO_ROUND_TRIED`] units or more toward the side said (that side
-/// tried and failed: the other preferred) or anywhere else (since the
-/// forty-seventh round), and said from the facing
+/// tried and failed: the other preferred) or while held that far from
+/// where it was found (since the forty-seventh round), and said from the
+/// facing
 /// ([`kept_words`]). A hold met near where a back-off was said, soon
 /// after, is not answered with another ([`GoRoundState`]). `None` with no
 /// hold found.
@@ -240,14 +241,15 @@ pub fn go_round_kept(
                 .is_some_and(|d| d[0] * s[0] + d[1] * s[1] >= GO_ROUND_MET);
             (h.since > k.since && (went || met)).then_some((s, k))
         });
-        // A new hold after the feet moved [`GO_ROUND_TRIED`] units or more
-        // from where the way round was found (since the forty-seventh
-        // round): found again from there, the move and its keys checked
-        // where the person now stands (the 45th B slid 43 units along the
-        // wall after `back off 200 units` was found and backed off 21).
+        // Held with the feet [`GO_ROUND_TRIED`] units or more from where
+        // the way round was found (since the forty-seventh round; a slide
+        // along a wall is one hold): found again from there, the move and
+        // its keys checked where the person now stands (the 45th B slid 43
+        // units along the wall after `back off 200 units` was found and
+        // backed off 21).
         let moved = state
             .kept
-            .is_some_and(|k| h.since > k.since && ground(k.feet, feet) >= GO_ROUND_TRIED);
+            .is_some_and(|k| ground(k.feet, feet) >= GO_ROUND_TRIED);
         if state.kept.is_none() || tried.is_some() || moved {
             let forward = heading
                 .map(|d| [d.to_radians().cos(), d.to_radians().sin()])
@@ -1023,8 +1025,8 @@ mod tests {
         );
         assert_eq!(w.as_deref(), Some("way out: to the left"));
         assert_eq!(*asked.borrow(), vec![false, true]);
-        // A back-off found, then a new hold 40 units on along the wall:
-        // found again from there.
+        // A back-off found, then the same hold slid 40 units on along the
+        // wall: found again from there.
         let mut slid = GoRoundState::default();
         let _ = go_round_kept(
             &mut slid,
@@ -1038,7 +1040,7 @@ mod tests {
         let n = asked.borrow().len();
         let _ = go_round_kept(
             &mut slid,
-            Some(hold(101.0)),
+            Some(hold(100.0)),
             [0.0, 40.0, 0.0],
             Some(0.0),
             101.6,
