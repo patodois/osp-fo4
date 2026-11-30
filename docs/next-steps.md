@@ -498,6 +498,27 @@ window's memory (peak 5154 MB at the fork's later start, 5306 MB with round 42's
 while the small allocations grow with the run's seconds: not bounded), the lower end of the first lift ride, a
 person to play the fork's return along the roads, and round 41's leftovers.
 
+Forty-sixth-round fixes (the forty-fourth sessions; `spec/play.md`, the forty-fourth-session step): the line's words
+moved to `fo4_play::words` and `route_walk` has a sloppy person who sees only them (`FO4_ROUTE_WALK_SLOPPY=1`: reads
+every 2 to 4 s, turns in 15-degree look steps, presses of 0.5 to 6 s, a turn's distance walked over by up to its
+whole, the words obeyed literally by `words::reading`). Seeds 1 to 10, 720 s: round 45's line 9 of 10 arrive (median
+265.2 s; `turn back` read 54 times, 38 side flips) from the fork and 8 of 10 (126.5 s; 27, 18) from the lift; this
+round's 10 of 10 (225.6 s; 31, 18) and 7 of 10 (135.4 s; 242, 217 of them one walk standing wedged; 23). It does not
+reproduce the 44th F's 13 minutes: that record holds 48.6 s of the forward key in 798 s, an action every 10 s or more.
+Along the 44th F's path the shown way gave way 21 times (the feet 96 to 1725 units off it, the newer way as long or
+longer in 14); it now also stays up to 400 units off while not clearly beaten and its rest walks
+(`route::keeps_shown_far`): 7 times on the same path. A turn of more than 45 degrees is said after its distance (`then
+turn left`). A slide along a wall over presses is a hold (`walker::Slide`): the 44th B's record read headless says
+`blocked - ahead - back off 130 units, then on the right, ...` at two of its three wall contacts. Narrow ground with a
+drop on both sides is said like water (`narrow crossing N units ahead`; `Walker::narrows`); the footbridge past the
+44th L's creek is found, the person had left the way there. Where no side passes and no step back walks, the way out
+by turning is said; a side met at once counts as tried. The 44th sessions' three records replay SAME (6 of 7 files,
+`play.txt` without timings). Next: the lift's pockets (the sloppy person's stalls from the lift: the way's hold 50 to
+200 units ahead with no side, walked into again after each back-off, and `go round on the left` where the walker's own
+probe passes and the walker, wedged, does not move; 7 of 10 arrive from the lift), the first cue after a later start
+(`turn back` with the way behind the facing), the hand-over memory peak (not measured this round), a person to play
+the new words.
+
 Forty-fifth-round fixes (the forty-third sessions; `spec/play.md`, the forty-third-session step): travel got worse
 on round 44, and the cause is its steered pass in the way's check (`a710bda`): a leg the straight walk slid
 off passed when a steered copy got through, the gap was not kept as refused, and by the wooden bridge the 43rd F's
