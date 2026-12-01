@@ -1139,6 +1139,7 @@ mod tests {
                     turn: 0.0,
                     aside: 70.0,
                     not_through: true,
+                    gate: None,
                 })
         };
         let mut state = fo4_play::words::GoRoundState::default();
@@ -1184,6 +1185,94 @@ mod tests {
             drawn.flatten().as_deref(),
             Some("blocked - ahead (a door) - the gate's gap is 70 units on the right, but the way does not go through this gate: next turn 780 units to the right")
         );
+    }
+
+    /// The 55th G's gate holds, the drawn line itself (since the
+    /// fifty-eighth round): a slide along a gate's leaf, the walker's own
+    /// hold beginning again every few ticks (a quarter second old at each
+    /// slice) while the slide's hold, half a second keyed, is what the cue
+    /// says; the way round answers the slide's hold. At a shut gate the
+    /// person's E opens the line says to open it and nothing after
+    /// (`play_door_shut_open_said_v1`); at an open gate's leaf the gap's
+    /// bearing words (`play_door_gap_bearing_v1`) then the way's piece.
+    /// Before, the line said the way's piece alone (`go round: next turn
+    /// 631 units behind you`).
+    #[test]
+    fn the_drawn_line_answers_a_slide_at_a_gate_with_the_gate_s_words() {
+        use fo4_play::walker::{GateStep, GoRound, Held};
+        let feet = [0.0, 0.0, 0.0];
+        let hold = |since: f64| Held {
+            since,
+            at: feet,
+            top: None,
+            edge: false,
+            toward: Some([1.0, 0.0]),
+            source: Some(7),
+        };
+        let aim = "objective: 4407 units - turn back, next turn 631 units behind you, then turn left (way 5136, checked)";
+        let gate = |open: bool| GoRound {
+            back: 0.0,
+            left: None,
+            turn: if open { 0.0 } else { -135.0 },
+            aside: 80.0,
+            not_through: false,
+            gate: Some(GateStep {
+                back: 0.0,
+                pre: None,
+                bearing: -135.0,
+                walk: 40.0,
+                through: 90.0,
+                middle: 180.0,
+                open,
+                from: 0.0,
+            }),
+        };
+        for (open, want) in [
+            (true, "blocked - ahead (a door) - press E to open it"),
+            (false, "blocked - ahead (a door) - the gap: turn sharp right, walk 40 units, then turn sharp right through the gate, then next turn 631 units behind you"),
+        ] {
+            let mut state = fo4_play::words::GoRoundState::default();
+            let (mut kept, mut last, mut round, mut drawn) = (None, None, None, None);
+            let slide = hold(10.0);
+            for i in 0..=120 {
+                let t = 10.0 + f64::from(i) / 60.0;
+                // The slide's hold from 10.55 s; the walker's own, younger,
+                // at the slices.
+                let shown = (t < 11.4).then(|| if t >= 10.55 { slide } else { hold(t) });
+                if let Some(h) = shown.filter(|h| t - h.since >= HELD_SECONDS) {
+                    last = Some((h, t, feet));
+                }
+                if (t - 10.8).abs() < 1e-9 || (t - 11.3).abs() < 0.01 {
+                    let young = Some(hold(t - 0.25));
+                    round = fo4_play::words::go_round_answered(
+                        &mut state,
+                        young,
+                        last,
+                        feet,
+                        Some(0.0),
+                        t,
+                        HELD_REACH,
+                        |h, _, _, _, _| h.filter(|h| h.since == 10.0).map(|_| gate(open)),
+                    );
+                }
+                let (line, keep) = held_line(
+                    shown.map(|h| (h.since, h.top, h.edge)),
+                    shown.and_then(|h| h.toward),
+                    Some(0.0),
+                    feet,
+                    t,
+                    kept.take(),
+                    Some("a door"),
+                    Some(aim),
+                    round.as_deref(),
+                );
+                kept = keep;
+                if i == 120 {
+                    drawn = line;
+                }
+            }
+            assert_eq!(drawn.as_deref(), Some(want));
+        }
     }
 
     #[test]

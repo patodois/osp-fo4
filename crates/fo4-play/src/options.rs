@@ -124,6 +124,16 @@ pub struct Play {
     pub door_gap: bool,
     /// `--play-door-gap-leaf` (`play_door_gap_open_leaf_v1`).
     pub door_gap_leaf: bool,
+    /// `--play-door-gap-bearing` (`play_door_gap_bearing_v1`).
+    pub door_gap_bearing: bool,
+    /// `--play-door-shut-open` (`play_door_shut_open_said_v1`).
+    pub door_shut_open: bool,
+    /// `--play-way-changed` (`play_way_changed_said_v1`).
+    pub way_changed: bool,
+    /// `--play-long-leg-bearing` (`play_long_leg_bearing_v1`).
+    pub long_leg_bearing: bool,
+    /// `--play-narrow-next-leg` (`play_narrow_after_turn_leg_v1`).
+    pub narrow_next_leg: bool,
     /// `--play-turn-passed` (`play_turn_passed_cut_v1`).
     pub turn_passed: bool,
     /// `--play-door-toggle` (`play_door_activation_toggles_v1`).
@@ -310,6 +320,11 @@ impl Play {
             "--play-door-shut-leaf" => &mut self.door_shut_leaf,
             "--play-door-gap-aside" => &mut self.door_gap,
             "--play-door-gap-leaf" => &mut self.door_gap_leaf,
+            "--play-door-gap-bearing" => &mut self.door_gap_bearing,
+            "--play-door-shut-open" => &mut self.door_shut_open,
+            "--play-way-changed" => &mut self.way_changed,
+            "--play-long-leg-bearing" => &mut self.long_leg_bearing,
+            "--play-narrow-next-leg" => &mut self.narrow_next_leg,
             "--play-turn-passed" => &mut self.turn_passed,
             "--play-door-toggle" => &mut self.door_toggle,
             "--play-door-toggle-blocked" => &mut self.door_toggle_blocked,
@@ -523,6 +538,12 @@ impl Play {
         if self.door_gap_leaf && !self.door_gap {
             return Err("--play-door-gap-leaf needs --play-door-gap-aside".into());
         }
+        if self.door_gap_bearing && !self.door_gap {
+            return Err("--play-door-gap-bearing needs --play-door-gap-aside".into());
+        }
+        if self.door_shut_open && !self.door_gap {
+            return Err("--play-door-shut-open needs --play-door-gap-aside".into());
+        }
         if self.door_gap && !self.door_shut_leaf {
             return Err("--play-door-gap-aside needs --play-door-shut-leaf".into());
         }
@@ -716,6 +737,11 @@ impl Play {
             door_shut_leaf: self.door_shut_leaf,
             door_gap: self.door_gap,
             door_gap_leaf: self.door_gap_leaf,
+            door_gap_bearing: self.door_gap_bearing,
+            door_shut_open: self.door_shut_open,
+            way_changed: self.way_changed,
+            long_leg_bearing: self.long_leg_bearing,
+            narrow_next_leg: self.narrow_next_leg,
             turn_passed: self.turn_passed,
             door_toggle: self.door_toggle,
             door_toggle_blocked: self.door_toggle_blocked,
@@ -898,6 +924,21 @@ impl Play {
         }
         if self.door_gap_leaf {
             let _ = writeln!(report, "switch: a hold by any part of such a door standing open (the face of its open leaf, its end, a post), from either side and whatever the facing, is told the gap's side and units when a copy walks there and across, and that the objective aid's way does not go through the gate when it does not cross the gap (--play-door-gap-leaf, {}); the run is unchanged", crate::rules::DOOR_GAP_OPEN_LEAF);
+        }
+        if self.door_gap_bearing {
+            let _ = writeln!(report, "switch: the step into such a door's open gap is said as a turn in eighths of a full turn from the facing and the units to the point in front of the gap's middle, then the turn through it, when the walker's own keys walk exactly that through the gap (--play-door-gap-bearing, {}); the run is unchanged", crate::rules::DOOR_GAP_BEARING);
+        }
+        if self.door_shut_open {
+            let _ = writeln!(report, "switch: a hold by a part of such a door held shut that the person's activation opens is told to open it with the prompt's key, and that the way does not go through when it does not cross the door's line (--play-door-shut-open, {}); the run is unchanged", crate::rules::DOOR_SHUT_OPEN);
+        }
+        if self.way_changed {
+            let _ = writeln!(report, "switch: when the objective aid's way gives way to one whose next turn lies behind the person, the line says the way changed and why in a word (off the way, ahead is closed) before the turn, for {:.0} s while the feet stay within {:.0} units (--play-way-changed, {}); the run is unchanged", crate::words::WAY_CHANGED_SECONDS, crate::words::WAY_CHANGED_NEAR, crate::rules::WAY_CHANGED);
+        }
+        if self.long_leg_bearing {
+            let _ = writeln!(report, "switch: a next turn {:.0} units or more away is said as ahead, bear left or bear right up to {:.1} degrees off the facing, not to the left or right (--play-long-leg-bearing, {}); the run is unchanged", crate::words::LONG_LEG, crate::words::LONG_LEG_BEAR, crate::rules::LONG_LEG_BEARING);
+        }
+        if self.narrow_next_leg {
+            let _ = writeln!(report, "switch: a narrow stretch the way enters on the leg after its next turn, within {:.0} units of the turn, is said with that turn however far the feet stand from it (--play-narrow-next-leg, {}); the run is unchanged", crate::route::NARROW_SAID_WITHIN, crate::rules::NARROW_NEXT_LEG);
         }
         if self.turn_passed {
             let _ = writeln!(report, "switch: the way's next turn lying behind the facing within {:.0} units of the feet gives way to the turn after it when a copy of the walker walks straight there from the feet (--play-turn-passed, {}); the run is unchanged", crate::route::PASSED_NEAR, crate::rules::TURN_PASSED_CUT);

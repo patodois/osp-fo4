@@ -1685,8 +1685,10 @@ mod enabled {
         /// With `--play-held-cue`: the walker's hold against a blocking
         /// shape (`fo4_play::walker::Held`; the status line's held cue).
         pub held: Option<fo4_play::walker::Held>,
-        /// The last hold [`Seen::held`] showed, the second it was last
-        /// seen standing and the feet then (since the fifty-seventh round:
+        /// The last hold [`Seen::held`] showed that had stood half a second
+        /// (the held cue's; since the fifty-eighth round), the second it
+        /// was last seen standing and the feet then (since the
+        /// fifty-seventh round:
         /// the way round answers a hold whose cue lingers after the key is
         /// let go, `fo4_play::words::answered_hold`).
         pub held_last: Option<(fo4_play::walker::Held, f64, [f64; 3])>,
@@ -1750,7 +1752,14 @@ mod enabled {
         /// Keeps the hold shown now as the last one, with the second and
         /// the feet ([`Seen::held_last`]).
         pub fn note_held(&mut self) {
-            if let Some(h) = self.held {
+            // Only a hold the cue says (half a second old or more; since
+            // the fifty-eighth round): a slide's own holds beginning again
+            // every few ticks no longer replace it
+            // (`fo4_play::words::answered_hold`).
+            if let Some(h) = self
+                .held
+                .filter(|h| self.t - h.since >= crate::hud::HELD_SECONDS)
+            {
                 self.held_last = Some((h, self.t, self.feet.unwrap_or(h.at)));
             }
         }
@@ -1976,6 +1985,10 @@ mod enabled {
         /// a cut there was last tried and not walked (not tried again
         /// until either changes).
         passed: Option<([f64; 3], [f64; 3])>,
+        /// `--play-way-changed` (`play_way_changed_said_v1`, since the
+        /// fifty-eighth round): when the shown way last gave way to a newer
+        /// one for the same goal, where the feet stood and why in a word.
+        way_changed: Option<(f64, [f64; 3], &'static str)>,
         /// A later start's opening (`fo4_play::words::Opening`, since the
         /// forty-eighth round): armed once the run is at `--play-from`'s
         /// second.
@@ -3961,6 +3974,7 @@ mod enabled {
                         again_asked,
                         edges,
                         passed,
+                        way_changed,
                         opening,
                         guide,
                     } = &mut *a;
@@ -4628,6 +4642,30 @@ mod enabled {
                                                         .narrow_halves(&w.points, &w.narrows);
                                                     w
                                                 });
+                                                // Why the shown way gave way,
+                                                // in a word (since the
+                                                // fifty-eighth round).
+                                                *way_changed = match (way.as_ref(), &got) {
+                                                    (Some((q, Ok(old))), Ok(_))
+                                                        if q.space == ask.space
+                                                            && ground(q.to, ask.to)
+                                                                <= ROUTE_SAME_GOAL =>
+                                                    {
+                                                        if !shown_fine || held_now {
+                                                            Some(fo4_play::words::WAY_CLOSED)
+                                                        } else if fo4_play::route::off_way(
+                                                            &old.points,
+                                                            feet,
+                                                        ) > fo4_play::route::KEEP_OFF_WAY
+                                                        {
+                                                            Some(fo4_play::words::WAY_OFF)
+                                                        } else {
+                                                            None
+                                                        }
+                                                    }
+                                                    _ => None,
+                                                }
+                                                .map(|why| (run.now(), feet, why));
                                                 *way = Some((ask, got));
                                                 *way_check = check;
                                                 *way_walk = walk;
@@ -4868,8 +4906,10 @@ mod enabled {
                             let opening = from_at.is_some_and(|at| seen_t >= at)
                                 && opening.stands(feet, heading);
                             let walker = &self.walker;
+                            let now = run.now();
+                            let changed = *way_changed;
                             aim.map(|x| {
-                                fo4_play::words::route_line_opening(
+                                let l = fo4_play::words::route_line_opening(
                                     feet,
                                     heading,
                                     &x,
@@ -4882,6 +4922,15 @@ mod enabled {
                                             walker.keys_fall(f, hh, u) == Some(true)
                                         }))
                                     },
+                                );
+                                fo4_play::words::aid_words(
+                                    l,
+                                    walker.options(),
+                                    feet,
+                                    heading,
+                                    answer.and_then(|w| w.1.as_ref().ok()),
+                                    changed,
+                                    now,
                                 )
                             })
                         }
@@ -4968,6 +5017,7 @@ mod enabled {
                     // own second stands at its last event); a hold let go
                     // whose cue the window still says is answered too
                     // (since the fifty-seventh round).
+                    let mut asked = None;
                     let go = fo4_play::words::go_round_answered(
                         &mut a.go_round,
                         seen_held,
@@ -4977,9 +5027,46 @@ mod enabled {
                         seen_t,
                         crate::hud::HELD_REACH,
                         |hold, f, d, prefer, no_back| {
-                            walker.go_round_held(hold, f, d, prefer, points.as_deref(), no_back)
+                            let g = walker.go_round_held(
+                                hold,
+                                f,
+                                d,
+                                prefer,
+                                points.as_deref(),
+                                no_back,
+                            );
+                            asked = Some((hold, f, g));
+                            g
                         },
                     );
+                    // Each way round found is logged (measurement only,
+                    // since the fifty-eighth round: what the window
+                    // answered a hold with, read beside its pictures).
+                    if asked.is_none()
+                        && (seen_held.is_some() || held_last.is_some_and(|l| seen_t - l.1 < 1.0))
+                    {
+                        // A hold at this slice not answered (measurement
+                        // only, since the fifty-eighth round).
+                        println!(
+                            "play: way round at {:.3} s of the run: not asked; standing {}, last {}",
+                            seen_t,
+                            seen_held.map_or("-".to_string(), |h| format!("since {:.3} source {:?}", h.since, h.source)),
+                            held_last.map_or("-".to_string(), |(h, at, _)| format!("since {:.3} seen {:.3} source {:?}", h.since, at, h.source)),
+                        );
+                    }
+                    if let Some((hold, f, g)) = asked {
+                        println!(
+                            "play: way round at {:.3} s of the run: hold since {} by source {}, standing {}, feet {:.0},{:.0}: {}",
+                            seen_t,
+                            hold.map_or("-".to_string(), |h| format!("{:.3}", h.since)),
+                            hold.and_then(|h| h.source)
+                                .map_or("-".to_string(), |x| x.to_string()),
+                            seen_held.is_some(),
+                            f[0],
+                            f[1],
+                            g.map_or("none".to_string(), |g| g.words())
+                        );
+                    }
                     // A block met again: once its new way is answered, that
                     // way's first instruction, or that there is none (since
                     // the fifty-second round).
@@ -7106,6 +7193,7 @@ mod enabled {
                         turn: 0.0,
                         aside: 0.0,
                         not_through: false,
+                        gate: None,
                     })
                 }
             };

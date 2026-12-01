@@ -313,6 +313,28 @@ pub mod rules {
     /// that the objective aid's way does not go through the gate when it
     /// does not cross the gap (viewer words; `--play-door-gap-leaf`).
     pub const DOOR_GAP_OPEN_LEAF: &str = "play_door_gap_open_leaf_v1";
+    /// Under `DOOR_GAP_ASIDE`: the step into an open gap is said as a turn
+    /// in eighths of a full turn and the units to the point in front of
+    /// the gap's middle, then the turn through it, as the walker's keys
+    /// walk it (viewer words; `--play-door-gap-bearing`).
+    pub const DOOR_GAP_BEARING: &str = "play_door_gap_bearing_v1";
+    /// Under `DOOR_GAP_ASIDE`: a hold by a part of such a door held shut
+    /// that the person's activation opens is told to open it, and whether
+    /// the way goes through it (viewer words; `--play-door-shut-open`).
+    pub const DOOR_SHUT_OPEN: &str = "play_door_shut_open_said_v1";
+    /// The objective aid's way giving way to one whose next turn lies
+    /// behind the person is said as a change, with why in a word, before
+    /// the turn (viewer words; `--play-way-changed`).
+    pub const WAY_CHANGED: &str = "play_way_changed_said_v1";
+    /// A next turn a long leg away said as `ahead, bear left` or `ahead,
+    /// bear right` up to an eighth and a half of a turn off the facing
+    /// (viewer words; `--play-long-leg-bearing`, not in the play preset:
+    /// measured in round 58 and not taken).
+    pub const LONG_LEG_BEARING: &str = "play_long_leg_bearing_v1";
+    /// A narrow stretch entered on the leg after the next turn, within
+    /// a reach of the turn, said with that turn however far the feet are
+    /// (viewer words; `--play-narrow-next-leg`).
+    pub const NARROW_NEXT_LEG: &str = "play_narrow_after_turn_leg_v1";
     /// The worldspace's persistent references (those of its cells'
     /// persistent groups) whose stored position lies in a grid square the
     /// walking world loads join that build's scene before its collision
@@ -332,7 +354,7 @@ pub mod rules {
     /// terrain) is not taken: the walker stands, held (`--play-land-edge`).
     pub const LAND_EDGE: &str = "play_walk_held_at_land_edge_v1";
     /// Every rule above.
-    pub const ALL: [&str; 52] = [
+    pub const ALL: [&str; 57] = [
         PLAYER_FEET,
         RUN_CLOCK,
         ACTIVATE_RAY,
@@ -371,6 +393,11 @@ pub mod rules {
         DOOR_SHUT_LEAF,
         DOOR_GAP_ASIDE,
         DOOR_GAP_OPEN_LEAF,
+        DOOR_GAP_BEARING,
+        DOOR_SHUT_OPEN,
+        WAY_CHANGED,
+        LONG_LEG_BEARING,
+        NARROW_NEXT_LEG,
         TURN_PASSED_CUT,
         WORLD_PERSISTENT_COLLISION,
         LIGHT_MOVABLE_PASSED,

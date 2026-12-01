@@ -585,10 +585,30 @@ impl Live {
             .collect()
     }
 
+    /// The door that source `source` of [`Live::space`] belongs to when it
+    /// stands shut by its leaf as stored (a door of
+    /// [`Live::with_open_leaves`] held now): the door and the ends of its
+    /// leaf's line on the ground as [`Live::open_gap`] gives them
+    /// (`play_door_shut_open_said_v1`, since the fifty-eighth round).
+    pub fn shut_gap(&self, source: u32) -> Option<(FormKey, [f64; 3], [f64; 3])> {
+        let k = norm(&self.reference_of_source(source)?);
+        if !self.open_leaves.contains_key(&k) || !self.holding.contains(&k) {
+            return None;
+        }
+        let (a, b) = self.leaf_line(&k)?;
+        Some((k, a, b))
+    }
+
     fn gap_of(&self, k: &FormKey) -> Option<([f64; 3], [f64; 3])> {
         if !self.open_leaves.contains_key(k) || self.holding.contains(k) {
             return None;
         }
+        self.leaf_line(k)
+    }
+
+    /// The farthest two points of door `k`'s leaf as stored seen from
+    /// above, at the leaf's lowest point.
+    fn leaf_line(&self, k: &FormKey) -> Option<([f64; 3], [f64; 3])> {
         let srcs = self.held.get(k)?;
         let d = self.set.get(&DORMANT)?;
         let mut pts = Vec::new();

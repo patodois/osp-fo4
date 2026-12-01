@@ -278,6 +278,12 @@ pub fn kept_words(k: &GoRoundKept, heading: Option<f64>) -> String {
     };
     let rel = ((d[1].atan2(d[0]).to_degrees() - h + 180.0).rem_euclid(360.0)) - 180.0;
     let back_alone = k.go.left.is_none() && k.go.turn == 0.0;
+    // A gate's words (since the fifty-eighth round,
+    // `play_door_gap_bearing_v1`, `play_door_shut_open_said_v1`): said
+    // again from the new facing.
+    if let Some(g) = &k.go.gate {
+        return g.words(h, k.go.not_through, k.go.aside);
+    }
     // An open gate's gap (`play_door_gap_aside_v1`) keeps its words, its
     // side said again from the new facing (since the fifty-seventh round:
     // the 54th G's person turned after the hold, and the side alone would
@@ -315,6 +321,16 @@ pub fn kept_words(k: &GoRoundKept, heading: Option<f64>) -> String {
 /// one with the hold standing came before its half second and the next
 /// after the key was let go, so no way round was found and the line said
 /// the way's piece alone (`go round: next turn 780 units to the right`).
+///
+/// A hold standing that is younger than `held_seconds` gives way to such a
+/// last hold (since the fifty-eighth round): sliding along a gate's leaf
+/// the walker's own hold begins again every few ticks while the slide's
+/// hold (`crate::walker::Slide`, half a second keyed) is what the cue
+/// says; the 55th G's person read `go round: next turn 687 units to the
+/// right` at the blue gate's free end and `go round: next turn 631 units
+/// behind you` at the shut blue gate, the way round never asked for the
+/// hold the cue said. The window keeps as its last hold only one that had
+/// stood `held_seconds` (`Seen::note_held`).
 #[allow(clippy::too_many_arguments)]
 pub fn answered_hold(
     held: Option<crate::walker::Held>,
@@ -325,14 +341,19 @@ pub fn answered_hold(
     linger: f64,
     across: f64,
 ) -> Option<crate::walker::Held> {
-    held.or_else(|| {
+    let lingering = || {
         let (h, seen, at) = last?;
         (seen - h.since >= held_seconds
             && now >= seen
             && now - seen < linger
             && (feet[0] - at[0]).hypot(feet[1] - at[1]) <= across)
             .then_some(h)
-    })
+    };
+    match held {
+        Some(h) if now - h.since >= held_seconds => Some(h),
+        Some(h) => lingering().or(Some(h)),
+        None => lingering(),
+    }
 }
 
 /// [`go_round_kept`] for the hold [`answered_hold`] gives (the window's
@@ -621,6 +642,196 @@ fn route_line_pick(
             None => aim_line(feet, heading, aim),
         },
         None => aim_line(feet, heading, aim),
+    }
+}
+
+/// How far (units on the ground) the way's next turn lies for its leg to
+/// be long, and how far off the facing (degrees) such a turn is still said
+/// `ahead, bear left` or `ahead, bear right` ([`long_leg_side`]; viewer
+/// words since the fifty-eighth round, `play_long_leg_bearing_v1`).
+pub const LONG_LEG: f64 = 1000.0;
+pub const LONG_LEG_BEAR: f64 = 67.5;
+
+/// `play_long_leg_bearing_v1` (`--play-long-leg-bearing`): the line with a
+/// next turn [`LONG_LEG`] units or more from the feet (not the way's end)
+/// that [`cue_side`] says `to the left` or `to the right` while it lies
+/// within [`LONG_LEG_BEAR`] degrees of the facing said `ahead, bear left`
+/// or `ahead, bear right` instead; the line as it is otherwise. `bear` is
+/// said for a place 15 to 45 degrees off the facing ([`cue_side`]); the
+/// 55th F's person read `next turn 1334 units to the right` for a turn 51
+/// degrees to the right, turned a quarter turn, walked the 1,318-unit leg
+/// 39 degrees off it and climbed the ridge's shoulder beside it.
+pub fn long_leg_side(
+    line: &str,
+    feet: [f64; 3],
+    heading: Option<f64>,
+    points: &[[f64; 3]],
+) -> String {
+    let (Some(h), Some(t)) = (heading, pick_turn(points, feet, false)) else {
+        return line.to_string();
+    };
+    let d = (t.at[0] - feet[0]).hypot(t.at[1] - feet[1]);
+    if t.last || d < LONG_LEG {
+        return line.to_string();
+    }
+    let rel = ((t.at[1] - feet[1]).atan2(t.at[0] - feet[0]).to_degrees() - h + 180.0)
+        .rem_euclid(360.0)
+        - 180.0;
+    if rel.abs() > LONG_LEG_BEAR {
+        return line.to_string();
+    }
+    let key = format!("next turn {d:.0} units ");
+    let Some(i) = line.find(&key) else {
+        return line.to_string();
+    };
+    let at = i + key.len();
+    for (old, new) in [
+        ("to the left", "ahead, bear left"),
+        ("to the right", "ahead, bear right"),
+    ] {
+        if line[at..].starts_with(old) {
+            let mut out = line.to_string();
+            out.replace_range(at..at + old.len(), new);
+            return out;
+        }
+    }
+    line.to_string()
+}
+
+/// How long (seconds) and how near where it changed (units on the ground)
+/// a change of the objective aid's way is said ([`way_changed_said`];
+/// viewer words since the fifty-eighth round, `play_way_changed_said_v1`).
+pub const WAY_CHANGED_SECONDS: f64 = 8.0;
+pub const WAY_CHANGED_NEAR: f64 = 400.0;
+/// Why the way changed, in a word: the feet left it, or it was refused or
+/// held ahead ([`way_changed_said`]).
+pub const WAY_OFF: &str = "off the way";
+pub const WAY_CLOSED: &str = "ahead is closed";
+/// The lead of a changed way's words.
+pub const WAY_CHANGED_LEAD: &str = "way changed (";
+
+/// `play_way_changed_said_v1` (`--play-way-changed`): a line whose next
+/// turn lies behind the person (`turn back, next turn ...`) said with the
+/// change of way before it, `way changed (off the way): turn back, next
+/// turn 354 units behind you`; any other line as it is. The 54th F's
+/// person read `turn back` three times where the way had changed under
+/// them (a corner counted as reached while they walked straight on, a
+/// walk 4 s off a turn said to the left, a rock that held them), and the
+/// 55th F's once after a leg it walked off; none said that the way was a
+/// new one.
+pub fn way_changed_said(line: &str, why: &str) -> String {
+    match line.find(" - turn back, next turn ") {
+        Some(i) => {
+            let at = i + " - ".len();
+            let mut out = line.to_string();
+            out.insert_str(at, &format!("{WAY_CHANGED_LEAD}{why}): "));
+            out
+        }
+        None => line.to_string(),
+    }
+}
+
+/// The objective aid's line with the words of the switches that follow
+/// it (since the fifty-eighth round; the window and `route_walk` say the
+/// same): `play_long_leg_bearing_v1` ([`long_leg_side`], over the shown
+/// way's `points`) and `play_way_changed_said_v1` ([`way_changed_said`],
+/// `changed`: when the shown way last gave way, where the feet stood and
+/// why; said within [`WAY_CHANGED_SECONDS`] of `now` and
+/// [`WAY_CHANGED_NEAR`] of where it changed).
+pub fn aid_words(
+    line: String,
+    opts: &crate::walker::Options,
+    feet: [f64; 3],
+    heading: Option<f64>,
+    way: Option<&crate::route::Way>,
+    changed: Option<(f64, [f64; 3], &str)>,
+    now: f64,
+) -> String {
+    let line = match way {
+        Some(w) if opts.long_leg_bearing => long_leg_side(&line, feet, heading, &w.points),
+        _ => line,
+    };
+    let line = match way {
+        Some(w) if opts.narrow_next_leg => narrow_next_leg(&line, w, feet, heading),
+        _ => line,
+    };
+    match changed {
+        Some((t0, at, why))
+            if opts.way_changed
+                && now >= t0
+                && now - t0 <= WAY_CHANGED_SECONDS
+                && (feet[0] - at[0]).hypot(feet[1] - at[1]) <= WAY_CHANGED_NEAR =>
+        {
+            way_changed_said(&line, why)
+        }
+        _ => line,
+    }
+}
+
+/// `play_narrow_after_turn_leg_v1` (`--play-narrow-next-leg`): the line
+/// with a next turn (not the way's end) whose leg after it enters a
+/// narrow stretch of the way ([`crate::route::Way::narrows`]) within
+/// [`crate::route::NARROW_SAID_WITHIN`] units of the turn, along the way,
+/// said with that turn as [`narrow_after_turn`] says it (`next turn 276
+/// units to the left, then narrow crossing 352 units on, line up ...`) in
+/// place of how the way turns after it, however far the feet stand from
+/// the turn or off the way; the line as it is when it says a narrow
+/// crossing already or there is none. [`narrow_after_turn`] counts its
+/// 600 units from the feet, their distance off the way added
+/// ([`crate::route::hold_ahead`]): the 54th G's person, walking straight
+/// on 146 units off the way while it bent, read `next turn 237 units to
+/// the left, then turn right` with the footbridge 352 units past that
+/// turn (683 units counted from the feet), went down beside the boards
+/// and fell to the creek.
+pub fn narrow_next_leg(
+    line: &str,
+    w: &crate::route::Way,
+    feet: [f64; 3],
+    heading: Option<f64>,
+) -> String {
+    if line.contains("narrow crossing") {
+        return line.to_string();
+    }
+    let Some(t) = pick_turn(&w.points, feet, false).filter(|t| !t.last) else {
+        return line.to_string();
+    };
+    let to_turn = crate::route::along(&w.points, feet, t.at);
+    let Some((_, l)) =
+        crate::route::narrow_ahead(w, feet, to_turn + crate::route::NARROW_SAID_WITHIN)
+    else {
+        return line.to_string();
+    };
+    if l <= to_turn + 1.0 {
+        return line.to_string();
+    }
+    let d = (t.at[0] - feet[0]).hypot(t.at[1] - feet[1]);
+    let key = format!("next turn {d:.0} units ");
+    let Some(i) = line.find(&key) else {
+        return line.to_string();
+    };
+    let j = line[i..].find(" (way ").map_or(line.len(), |k| i + k);
+    let mut piece = line[i..j].to_string();
+    if let Some(k) = piece.find(", then ") {
+        piece.truncate(k);
+    }
+    format!(
+        "{}{piece}, then narrow crossing {:.0} units on{}{}",
+        &line[..i],
+        l - to_turn,
+        line_up_words(w, feet, heading),
+        &line[j..]
+    )
+}
+
+/// The words after a changed way's lead ([`way_changed_said`]), or the
+/// words as they are.
+fn after_way_changed(w: &str) -> &str {
+    match w
+        .strip_prefix(WAY_CHANGED_LEAD)
+        .and_then(|x| x.split_once("): "))
+    {
+        Some((_, rest)) => rest,
+        None => w,
     }
 }
 
@@ -1063,6 +1274,44 @@ pub fn reading(line: &str) -> Reading {
                 reading(&format!("objective: 0 units - {w}"))
             };
         }
+        // `the gap: turn sharp right, walk 50 units, then turn left through
+        // the gate` (since the fifty-eighth round,
+        // `play_door_gap_bearing_v1`): the turn, the walk, the turn after.
+        if let Some(x) = rest.strip_prefix(crate::walker::GATE_GAP) {
+            let turn_of = |w: &str| -> f64 {
+                let w = w.split(',').next().unwrap_or(w).trim();
+                let lr = if w.ends_with("left") { 1.0 } else { -1.0 };
+                if w.starts_with("turn back") {
+                    READ_BACK
+                } else if w.starts_with("turn sharp") {
+                    lr * 135.0
+                } else if w.starts_with("turn ") {
+                    lr * READ_SIDE
+                } else if w.starts_with("bear ") {
+                    lr * 45.0
+                } else {
+                    0.0
+                }
+            };
+            let x = match x.strip_prefix("back off ").and_then(units) {
+                Some((n, rest)) => {
+                    r.back = n;
+                    rest.trim_start_matches(", ")
+                }
+                None => x,
+            };
+            let (first, then) = x.split_once(", then ").unwrap_or((x, ""));
+            if let Some(i) = first.find("walk ") {
+                r.walk = units(&first[i + "walk ".len()..]).map_or(0.0, |u| u.0);
+                r.turn = turn_of(first[..i].trim_end_matches(", "));
+                r.then = turn_of(then.split(" through").next().unwrap_or(""));
+            } else {
+                r.turn = turn_of(first.split(" through").next().unwrap_or(""));
+            }
+            r.side = (r.turn != 0.0 && r.turn.abs() < 180.0).then_some(r.turn > 0.0);
+            r.turn_back = r.turn == READ_BACK;
+            return r;
+        }
         if let Some(i) = rest.find("back off ") {
             if let Some((n, _)) = units(&rest[i + "back off ".len()..]) {
                 r.back = n;
@@ -1137,7 +1386,9 @@ pub fn reading(line: &str) -> Reading {
         r.walk = d;
         return r;
     };
-    let mut w = words.trim();
+    // A changed way's lead (since the fifty-eighth round): the words after
+    // it.
+    let mut w = after_way_changed(words.trim());
     // The facing falls (since the forty-eighth round).
     if let Some(x) = w.strip_prefix("drop ahead, ") {
         r.drops.ahead = true;
@@ -1519,6 +1770,9 @@ pub fn blocked_with_way(cue: String, aim: Option<&str>, round: Option<&str>) -> 
             Some(w) => format!("{cue} - {r}: {w}"),
             None => format!("{cue} - {r}"),
         },
+        // A shut gate the way goes through (since the fifty-eighth round,
+        // `play_door_shut_open_said_v1`): to open it, nothing after.
+        (Some(r), _) if r == crate::walker::GATE_OPEN => format!("{cue} - {r}"),
         (Some(r), w) => {
             let first = if r.starts_with("on the") {
                 format!("go round {r}")
@@ -1650,7 +1904,7 @@ pub fn no_way_words(back: f64) -> String {
 /// 35 units to the right, back off 200 units` (since the forty-eighth
 /// round).
 pub fn first_piece(words: &str) -> String {
-    let mut w = words.trim();
+    let mut w = after_way_changed(words.trim());
     for lead in ["face about, then ", "drop ahead, ", "turn back, "] {
         if let Some(x) = w.strip_prefix(lead) {
             w = x;
@@ -1862,6 +2116,7 @@ mod tests {
                     turn: 0.0,
                     aside: 70.0,
                     not_through: true,
+                    gate: None,
                 })
             },
         );
@@ -1875,6 +2130,86 @@ mod tests {
     /// An open gate's gap said after the person turned more than
     /// [`GO_ROUND_FACING`] keeps its words, the side said from the new
     /// facing (since the fifty-seventh round; before, `on the left`).
+    /// A slide along a gate's leaf (the 55th G's blue gate, free end and
+    /// shut): the walker's own hold begins again every few ticks while the
+    /// slide's hold, half a second keyed, is what the window's cue says;
+    /// at a slice the hold standing is a quarter second old. The way round
+    /// answers the last hold the cue said, not the young one (none would
+    /// be answered).
+    #[test]
+    fn a_young_hold_gives_way_to_the_slide_s_hold_the_cue_says() {
+        let feet = [0.0, 0.0, 0.0];
+        let hold = |since: f64| crate::walker::Held {
+            since,
+            at: feet,
+            top: None,
+            edge: false,
+            toward: Some([1.0, 0.0]),
+            source: Some(7),
+        };
+        let reach = (0.5, 8.0, 60.0);
+        let young = hold(2648.5);
+        let slid = (hold(2648.1), 2648.68, feet);
+        let got = answered_hold(
+            Some(young),
+            Some(slid),
+            feet,
+            2648.8,
+            reach.0,
+            reach.1,
+            reach.2,
+        );
+        assert_eq!(got.map(|h| h.since), Some(2648.1));
+        // The way round is asked for it.
+        let mut state = GoRoundState::default();
+        let mut asked = None;
+        let words = go_round_answered(
+            &mut state,
+            Some(young),
+            Some(slid),
+            feet,
+            Some(0.0),
+            2648.8,
+            reach,
+            |h, _, _, _, _| {
+                asked = h.map(|h| h.since);
+                Some(crate::walker::GoRound {
+                    back: 0.0,
+                    left: Some(true),
+                    turn: 0.0,
+                    aside: 0.0,
+                    not_through: false,
+                    gate: None,
+                })
+            },
+        );
+        assert_eq!(
+            (asked, words.as_deref()),
+            (Some(2648.1), Some("on the left"))
+        );
+        // A hold half a second old stands for itself; no last one: the
+        // young hold, not answered yet.
+        let old = hold(2648.2);
+        assert_eq!(
+            answered_hold(
+                Some(old),
+                Some(slid),
+                feet,
+                2648.8,
+                reach.0,
+                reach.1,
+                reach.2
+            )
+            .map(|h| h.since),
+            Some(2648.2)
+        );
+        assert_eq!(
+            answered_hold(Some(young), None, feet, 2648.8, reach.0, reach.1, reach.2)
+                .map(|h| h.since),
+            Some(2648.5)
+        );
+    }
+
     #[test]
     fn a_gap_kept_keeps_its_words_when_the_person_turns() {
         let k = GoRoundKept {
@@ -1887,6 +2222,7 @@ mod tests {
                 turn: 0.0,
                 aside: 70.0,
                 not_through: false,
+                gate: None,
             },
             forward: [1.0, 0.0],
         };
@@ -2217,6 +2553,7 @@ mod tests {
             turn: 0.0,
             aside: 0.0,
             not_through: false,
+            gate: None,
         };
         let k = side(left, 315.0);
         assert_eq!(kept_words(&k, Some(320.0)), "on the left");
@@ -2238,6 +2575,7 @@ mod tests {
             turn: 0.0,
             aside: 0.0,
             not_through: false,
+            gate: None,
         };
         let k = side(back, 0.0);
         assert_eq!(kept_words(&k, Some(10.0)), "back off 100 units");
@@ -2271,6 +2609,7 @@ mod tests {
                     turn: 90.0,
                     aside: 0.0,
                     not_through: false,
+                    gate: None,
                 }
             } else {
                 GoRound {
@@ -2279,6 +2618,7 @@ mod tests {
                     turn: 0.0,
                     aside: 0.0,
                     not_through: false,
+                    gate: None,
                 }
             })
         };
@@ -2379,6 +2719,187 @@ mod tests {
         assert_eq!(asked.borrow().last(), Some(&false));
     }
 
+    /// A made-up way: from the origin a leg along +Y to a turn at
+    /// `turn`, then a leg to the right with a narrow stretch `narrow`
+    /// units past the turn, on to the goal.
+    fn bent_way(turn: f64, narrow: f64) -> crate::route::Way {
+        crate::route::Way {
+            points: vec![[0.0; 3], [0.0, turn, 0.0], [2000.0, turn, 0.0]],
+            length: turn + 2000.0,
+            cells: 0,
+            meshes: 0,
+            triangles: 0,
+            expanded: 0,
+            snapped: [0.0; 2],
+            crossings: Vec::new(),
+            narrows: vec![[[narrow, turn, 0.0], [narrow + 120.0, turn, 0.0]]],
+            narrow_half: vec![40.0],
+        }
+    }
+
+    /// `play_narrow_after_turn_leg_v1`: the 54th G's footbridge 352 units
+    /// past the next turn, the person walking straight on 146 units off the
+    /// way: the line without the switch says how the way turns after the
+    /// turn (the crossing, counted from the feet with their distance off
+    /// the way added, lies past 600); with it, the crossing is said with
+    /// the turn, counted from the turn, and the person reads it.
+    #[test]
+    fn a_narrow_crossing_on_the_leg_after_the_turn_is_said_with_it() {
+        use crate::objective::Aim;
+        let w = bent_way(400.0, 352.0);
+        let to = [2000.0, 400.0, 0.0];
+        let feet = [-146.0, 170.0, 0.0];
+        let line = route_line(feet, Some(90.0), &Aim::Target(to), Some(&Ok(w.clone())));
+        assert!(!line.contains("narrow crossing"), "{line}");
+        let opts = crate::walker::Options {
+            narrow_next_leg: true,
+            ..crate::walker::Options::default()
+        };
+        let said = aid_words(line.clone(), &opts, feet, Some(90.0), Some(&w), None, 0.0);
+        assert!(
+            said.contains(", then narrow crossing 352 units on"),
+            "{said}"
+        );
+        assert!(said.ends_with(")"), "{said}");
+        assert_eq!(reading(&said).walk, reading(&line).walk);
+        // Farther than 600 past the turn: nothing more.
+        let w = bent_way(400.0, 700.0);
+        let line = route_line(feet, Some(90.0), &Aim::Target(to), Some(&Ok(w.clone())));
+        assert_eq!(
+            aid_words(line.clone(), &opts, feet, Some(90.0), Some(&w), None, 0.0),
+            line
+        );
+    }
+
+    /// `play_long_leg_bearing_v1`: the 55th F's 1,334-unit leg 51 degrees
+    /// right of the facing, said `to the right` (a quarter turn) without
+    /// the switch, `ahead, bear right` with it; a nearer turn, or one
+    /// farther off the facing, as before.
+    #[test]
+    fn a_long_leg_s_turn_near_the_facing_is_said_as_bear() {
+        use crate::objective::Aim;
+        let opts = crate::walker::Options {
+            long_leg_bearing: true,
+            ..crate::walker::Options::default()
+        };
+        let at = |deg: f64, d: f64| {
+            let (sn, cs) = deg.to_radians().sin_cos();
+            [d * cs, d * sn, 0.0]
+        };
+        let say = |turn: [f64; 3]| {
+            let to = [turn[0] + 3000.0, turn[1], 0.0];
+            let w = crate::route::Way {
+                points: vec![[0.0; 3], turn, to],
+                length: 5000.0,
+                cells: 0,
+                meshes: 0,
+                triangles: 0,
+                expanded: 0,
+                snapped: [0.0; 2],
+                crossings: Vec::new(),
+                narrows: Vec::new(),
+                narrow_half: Vec::new(),
+            };
+            let line = route_line([0.0; 3], Some(0.0), &Aim::Target(to), Some(&Ok(w.clone())));
+            (
+                line.clone(),
+                aid_words(line, &opts, [0.0; 3], Some(0.0), Some(&w), None, 0.0),
+            )
+        };
+        let (off, on) = say(at(-51.0, 1334.0));
+        assert!(off.contains("next turn 1334 units to the right"), "{off}");
+        assert!(
+            on.contains("next turn 1334 units ahead, bear right"),
+            "{on}"
+        );
+        assert_eq!(reading(&on).turn, -READ_BEAR);
+        let (off, on) = say(at(-51.0, 900.0));
+        assert_eq!(off, on);
+        let (off, on) = say(at(-80.0, 1334.0));
+        assert_eq!(off, on);
+    }
+
+    /// `play_way_changed_said_v1`: a newer way whose next turn lies behind
+    /// the person is said as a change, with why, for a while near where it
+    /// changed; the person reads the turn as before.
+    #[test]
+    fn a_way_changed_under_the_person_says_so_before_turn_back() {
+        let line = "objective: 26403 units - turn back, next turn 294 units behind you, then sharp right (way 34576, checked 6410 units ahead)";
+        let opts = crate::walker::Options {
+            way_changed: true,
+            ..crate::walker::Options::default()
+        };
+        let feet = [0.0, 0.0, 0.0];
+        let changed = Some((3305.5, [100.0, 0.0, 0.0], WAY_OFF));
+        let said = aid_words(
+            line.to_string(),
+            &opts,
+            feet,
+            Some(0.0),
+            None,
+            changed,
+            3306.0,
+        );
+        assert_eq!(said, "objective: 26403 units - way changed (off the way): turn back, next turn 294 units behind you, then sharp right (way 34576, checked 6410 units ahead)");
+        assert_eq!(reading(&said), reading(line));
+        assert_eq!(
+            first_piece(&said[said.find(" - ").unwrap() + 3..]),
+            "next turn 294 units behind you"
+        );
+        // Later, farther, or off: as it was.
+        assert_eq!(
+            aid_words(
+                line.to_string(),
+                &opts,
+                feet,
+                Some(0.0),
+                None,
+                changed,
+                3314.0
+            ),
+            line
+        );
+        assert_eq!(
+            aid_words(
+                line.to_string(),
+                &opts,
+                [600.0, 0.0, 0.0],
+                Some(0.0),
+                None,
+                changed,
+                3306.0
+            ),
+            line
+        );
+        let off = crate::walker::Options::default();
+        assert_eq!(
+            aid_words(
+                line.to_string(),
+                &off,
+                feet,
+                Some(0.0),
+                None,
+                changed,
+                3306.0
+            ),
+            line
+        );
+        // A line that does not turn back: as it was.
+        let ahead = "objective: 26403 units - next turn 294 units ahead (way 34576)";
+        assert_eq!(
+            aid_words(
+                ahead.to_string(),
+                &opts,
+                feet,
+                Some(0.0),
+                None,
+                changed,
+                3306.0
+            ),
+            ahead
+        );
+    }
+
     /// The 45th L read `next turn 1648 units ahead` with the deck left of
     /// the crosshair and was told to line up only at the lip: while a
     /// narrow stretch is the next piece of the way within 400 units and
@@ -2464,6 +2985,7 @@ mod tests {
                 turn: 0.0,
                 aside: 0.0,
                 not_through: false,
+                gate: None,
             })
         };
         let mut kept = GoRoundState::default();

@@ -122,6 +122,9 @@ struct Follow {
     /// The hold being met (its start) and every hold met: second, feet,
     /// seconds held.
     hold: Option<(f64, [f64; 3])>,
+    /// When the shown way last gave way, where and why in a word (as the
+    /// window since the fifty-eighth round, `play_way_changed_said_v1`).
+    way_changed: Option<(f64, [f64; 3], &'static str)>,
     /// The second a hold was last probed for a door's gap (since the
     /// fifty-sixth round, for the notes: every tenth of a second held).
     gap_probed: Option<f64>,
@@ -634,6 +637,57 @@ impl Follow {
                     )
                 });
                 let aside = self.walker.gap_aside(feet, fw, self.way.as_deref());
+                // Since the fifty-eighth round: what the bearing step tried,
+                // and where the old words walked as a person reads them end
+                // (a quarter turn to the side of the gap's middle along its
+                // line, the units to the middle rounded up to tens, as
+                // rounds 55 to 57 said them), in the gap's frame.
+                if std::env::var("FO4_ROUTE_WALK_GAP_TRACE").is_ok_and(|v| v == "1") {
+                    for l in self.walker.gap_bearing_trace(Some(h), feet, fw) {
+                        let _ = writeln!(self.lines.borrow_mut(), "{t:.3}\tgap bearing tried: {l}");
+                    }
+                    if let Some((_, a, b)) = gap.as_ref() {
+                        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                        let l = dx.hypot(dy).max(1e-9);
+                        let u = [dx / l, dy / l];
+                        let n = [-u[1], u[0]];
+                        let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+                        let frame = |p: [f64; 3]| {
+                            let d = [p[0] - m[0], p[1] - m[1]];
+                            (d[0] * u[0] + d[1] * u[1], d[0] * n[0] + d[1] * n[1])
+                        };
+                        let (al, ac) = frame(feet);
+                        // As the old words chose the side: toward the
+                        // middle along the line, or, with that step along
+                        // the facing, toward the far point across it.
+                        let mut v = [-al * u[0], -al * u[1]];
+                        let vl = v[0].hypot(v[1]).max(1e-9);
+                        if (fw[0] * v[0] + fw[1] * v[1]).abs() > 0.9 * vl {
+                            let to = if ac.abs() > 1e-6 { -ac.signum() } else { 1.0 };
+                            let beyond = to * 72.0;
+                            v = [
+                                m[0] + n[0] * beyond - feet[0],
+                                m[1] + n[1] * beyond - feet[1],
+                            ];
+                        }
+                        let left = fw[0] * v[1] - fw[1] * v[0] > 0.0;
+                        let units = ((feet[0] - m[0]).hypot(feet[1] - m[1]) / 10.0).ceil() * 10.0;
+                        let side = if left { 90.0 } else { -90.0 };
+                        if let Some((g, end)) = self
+                            .walker
+                            .keys_walk_from(feet, &[(head + side, 1.0, units)])
+                        {
+                            let (ea, ec) = frame(end);
+                            let _ = writeln!(
+                                self.lines.borrow_mut(),
+                                "{t:.3}\tgap old words walked: a quarter turn {} and {units:.0} units gained {:.0}, end along {ea:.0} across {ec:.0} (gap half {:.0})",
+                                if left { "left" } else { "right" },
+                                g[0],
+                                l / 2.0
+                            );
+                        }
+                    }
+                }
                 let way = self.way.clone();
                 let round = self
                     .walker
@@ -1133,7 +1187,7 @@ impl Follow {
                 let no_edges = self.no_edges;
                 let walker = &self.walker;
                 let cache = &mut self.edge_cache;
-                fo4_play::words::route_line_opening(
+                let l = fo4_play::words::route_line_opening(
                     feet,
                     heading,
                     &aim,
@@ -1148,6 +1202,16 @@ impl Follow {
                             })
                         })
                     },
+                );
+                // As the window since the fifty-eighth round.
+                fo4_play::words::aid_words(
+                    l,
+                    walker.options(),
+                    feet,
+                    heading,
+                    Some(&w),
+                    self.way_changed,
+                    t,
                 )
             }
             None => fo4_play::words::aim_line(feet, heading, &aim),
@@ -1941,6 +2005,18 @@ impl Follow {
                         // walking world is loaded as the walker goes on).
                         if let Some(w) = self.way.as_ref() {
                             self.narrows = self.walker.narrows_from(w, feet, 6000.0);
+                            // `FO4_ROUTE_WALK_DUMP=1` (since the fifty-eighth
+                            // round): the narrow stretches of the way that
+                            // stays, as looked for again.
+                            if self.dump {
+                                for n in &self.narrows {
+                                    let _ = writeln!(
+                                        out,
+                                        "{t:.3}\tnarrow kept: {:.0},{:.0} to {:.0},{:.0}",
+                                        n[0][0], n[0][1], n[1][0], n[1][1]
+                                    );
+                                }
+                            }
                             self.narrow_half = self.walker.narrow_halves(w, &self.narrows);
                             // `FO4_ROUTE_WALK_ACROSS=2` (measurement only,
                             // since the fifty-first round): the profile of
@@ -1973,6 +2049,16 @@ impl Follow {
                                 if self.shown_refused { ", shown refused" } else { "" },
                                 if held_now { ", held" } else { "" }
                             );
+                            // As the window since the fifty-eighth round
+                            // (`play_way_changed_said_v1`): why, in a word.
+                            self.way_changed = if self.shown_refused || held_now {
+                                Some(fo4_play::words::WAY_CLOSED)
+                            } else if route::off_way(old, feet) > route::KEEP_OFF_WAY {
+                                Some(fo4_play::words::WAY_OFF)
+                            } else {
+                                None
+                            }
+                            .map(|why| (t, feet, why));
                         }
                         self.narrows = self.walker.narrows_from(&shown, feet, 6000.0);
                         self.narrow_half = self.walker.narrow_halves(&shown, &self.narrows);
@@ -2345,6 +2431,7 @@ fn run() -> Result<(), E> {
             }),
         hold: None,
         gap_probed: None,
+        way_changed: None,
         last_refused: std::env::var("FO4_ROUTE_WALK_ROUND38").is_ok_and(|v| v == "1"),
         no_keep: std::env::var("FO4_ROUTE_WALK_ROUND38").is_ok_and(|v| v == "1"),
         objective: std::env::var("FO4_ROUTE_WALK_OBJECTIVE")
