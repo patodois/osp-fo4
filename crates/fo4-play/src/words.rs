@@ -737,16 +737,23 @@ pub fn near_entry_words(
 pub const TURN_SAID: f64 = 45.0;
 pub const TURN_SHARP: f64 = 100.0;
 pub const TURN_BACK: f64 = 150.0;
+/// How far off the way (units) the feet stand before the way's own turn
+/// at a corner names it when the walk from the feet turns less
+/// ([`turn_after`]); on the way the two agree but for the walker's own
+/// sway.
+pub const TURN_OWN_OFF: f64 = 96.0;
 
 /// How the way turns at its corner `at` (reached from `feet`): `turn
 /// left` or `turn right` past [`TURN_SAID`], `sharp left` or `sharp right`
 /// past [`TURN_SHARP`], `turn back` past [`TURN_BACK`]; `None` for a
 /// gentler turn or the way's end. A turn the walk from the feet makes
 /// gentler than [`TURN_SAID`] is still `turn left` or `turn right` when the
-/// way's own legs turn past it to the same side there (viewer policy since
-/// the fifty-first round: after a step aside at a wall the 49th B stood 12
-/// units off where the 48th had, the walk from the feet turned 44 degrees
-/// where the way turns 59, and `then turn right` went).
+/// feet stand more than [`TURN_OWN_OFF`] units off the way and the way's
+/// own legs turn past it to the same side there (viewer policy since the
+/// fifty-first round: after a step aside at a wall the 49th B stood 12
+/// units off where the 48th had and 179 off the way, the walk from the
+/// feet turned 44 degrees where the way turns 59, and `then turn right`
+/// went).
 pub fn turn_after(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> Option<&'static str> {
     let i = points.iter().position(|p| *p == at)?;
     let next = points.get(i + 1)?;
@@ -757,7 +764,8 @@ pub fn turn_after(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> Option<&
     let own = i
         .checked_sub(1)
         .map(|k| degrees(bearing(points[k], at), b))
-        .filter(|o| o.abs() > TURN_SAID && o.signum() == turn.signum());
+        .filter(|o| o.abs() > TURN_SAID && o.signum() == turn.signum())
+        .filter(|_| crate::route::off_way(points, feet) > TURN_OWN_OFF);
     if turn.abs() <= TURN_SAID {
         if let Some(o) = own {
             return Some(if o > 0.0 { "turn left" } else { "turn right" });
@@ -2489,6 +2497,15 @@ mod tests {
         );
         assert_eq!(
             turn_after(&way, [146.0, 102.0, 0.0], at),
+            Some("turn right")
+        );
+        // Beside the way just before a corner the walk from the feet turns
+        // 8 degrees where the way turns 50: the feet's walk names it, as
+        // before.
+        let corner = [[0.0, 0.0, 0.0], [0.0, -600.0, 0.0], [-600.0, -1100.0, 0.0]];
+        assert_eq!(turn_after(&corner, [90.0, -500.0, 0.0], corner[1]), None);
+        assert_eq!(
+            turn_after(&corner, [0.0, -300.0, 0.0], corner[1]),
             Some("turn right")
         );
         // A way that turns gently (30 degrees) stays unsaid.
