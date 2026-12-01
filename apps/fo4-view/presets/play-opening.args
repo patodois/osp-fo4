@@ -78,6 +78,11 @@
 # at the sequence's last key once it left; its prompt is offered and the way
 # may pass it like any other door (play_door_skin_posed_v1).
 --play-door-skin-posed
+# Such a door, while held shut, stops the walker by its collision parts as
+# stored (where its leaf is drawn shut), not by its object bounds' box, and
+# its open pose leaves the walking world until it opens
+# (play_door_shut_leaf_collision_v1).
+--play-door-shut-leaf
 # The collision markers' boxes stand where the data places them, taken out
 # when the run disables them (play_collision_marker_boxes_v1), but a box
 # whose collision layer word is one a walking character passes stays out

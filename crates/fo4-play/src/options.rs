@@ -118,6 +118,8 @@ pub struct Play {
     pub door_open: bool,
     /// `--play-door-skin-posed` (`play_door_skin_posed_v1`).
     pub door_skin_posed: bool,
+    /// `--play-door-shut-leaf` (`play_door_shut_leaf_collision_v1`).
+    pub door_shut_leaf: bool,
     /// `--play-door-toggle` (`play_door_activation_toggles_v1`).
     pub door_toggle: bool,
     /// `--play-door-toggle-blocked` (`play_door_toggle_blocked_unchanged_v1`),
@@ -299,6 +301,7 @@ impl Play {
             "--play-held-doors-at-load" => &mut self.held_at_load,
             "--play-door-open-collision" => &mut self.door_open,
             "--play-door-skin-posed" => &mut self.door_skin_posed,
+            "--play-door-shut-leaf" => &mut self.door_shut_leaf,
             "--play-door-toggle" => &mut self.door_toggle,
             "--play-door-toggle-blocked" => &mut self.door_toggle_blocked,
             "--play-door-stored-open" => &mut self.door_stored_open,
@@ -508,6 +511,9 @@ impl Play {
                 "--play-door-toggle needs --play-held-doors and --play-door-open-collision".into(),
             );
         }
+        if self.door_shut_leaf && !self.door_skin_posed {
+            return Err("--play-door-shut-leaf needs --play-door-skin-posed".into());
+        }
         if self.door_skin_posed && !(self.held_doors && self.door_open) {
             return Err(
                 "--play-door-skin-posed needs --play-held-doors and --play-door-open-collision"
@@ -653,6 +659,7 @@ impl Play {
             held_at_load: self.held_at_load,
             door_open: self.door_open,
             door_skin_posed: self.door_skin_posed,
+            door_shut_leaf: self.door_shut_leaf,
             stored_open: self.door_stored_open,
             persistent: self.persistent,
             light_movables: self.light_movables,
@@ -691,6 +698,7 @@ impl Play {
             held_at_load: self.held_at_load,
             door_open: self.door_open,
             door_skin_posed: self.door_skin_posed,
+            door_shut_leaf: self.door_shut_leaf,
             door_toggle: self.door_toggle,
             door_toggle_blocked: self.door_toggle_blocked,
             door_stored_open: self.door_stored_open,
@@ -773,6 +781,7 @@ impl Play {
             closed_at_load,
             open_pose,
             drawn_still,
+            open_leaves,
             stored_open,
             light_passed,
             land,
@@ -863,6 +872,9 @@ impl Play {
         if self.door_skin_posed {
             let _ = writeln!(report, "switch: a door whose model's sequence named Open moves only skinned shapes is drawn with those shapes skinned by the bones that sequence moves (as stored while its box stands, at the sequence's last key once it left), so it is offered and walked like any other door (--play-door-skin-posed, {})", crate::rules::DOOR_SKIN_POSED);
         }
+        if self.door_shut_leaf {
+            let _ = writeln!(report, "switch: a door whose model's sequence named Open moves only skinned shapes is held while shut by its moving collision parts as stored, where its leaf is drawn shut, not by the box of its object bounds, and its parts in their open pose are out of the walking world meanwhile (--play-door-shut-leaf, {})", crate::rules::DOOR_SHUT_LEAF);
+        }
         if self.door_toggle_blocked {
             let _ = writeln!(report, "switch: the person's activation leaves a door the held doors' reading shows open as it stands while the run's scripts last blocked its activation: no close, no open given to the run (--play-door-toggle-blocked, {})", crate::rules::DOOR_TOGGLE_BLOCKED);
         }
@@ -914,6 +926,7 @@ impl Play {
                     .with_closed_at_load(closed_at_load)
                     .with_open_pose(open_pose)
                     .with_drawn_still(drawn_still)
+                    .with_open_leaves(open_leaves)
                     .with_stored_open(stored_open)
                     .with_leaves(leaves);
                 walker::Walker::new(fo4_walk::World::new(), Vec::new(), script, opts)?
@@ -1076,6 +1089,14 @@ mod tests {
         assert!(k.door_skin_posed && k.world_options().door_skin_posed);
         assert!(k.walker_options().door_skin_posed && !t.world_options().door_skin_posed);
         assert!(read("--play-live-world --play-held-doors --play-door-skin-posed").is_err());
+        // `play_door_shut_leaf_collision_v1`: needs the skinned doors posed.
+        let l = read("--play-live-world --play-held-doors --play-door-open-collision --play-door-skin-posed --play-door-shut-leaf").unwrap();
+        assert!(l.world_options().door_shut_leaf && l.walker_options().door_shut_leaf);
+        assert!(!k.world_options().door_shut_leaf);
+        assert!(read(
+            "--play-live-world --play-held-doors --play-door-open-collision --play-door-shut-leaf"
+        )
+        .is_err());
         assert!(read("--play-live-world --play-held-doors --play-door-open-collision --play-door-toggle-blocked").is_err());
         assert!(read("--play-live-world --play-held-doors --play-door-open-collision --play-door-stored-open").is_err());
         assert!(read("--play-live-world --play-held-doors --play-door-toggle").is_err());

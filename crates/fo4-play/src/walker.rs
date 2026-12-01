@@ -178,6 +178,11 @@ pub struct Options {
     /// still ([`crate::world::Options::door_skin_posed`];
     /// `play_door_skin_posed_v1`, `--play-door-skin-posed`).
     pub door_skin_posed: bool,
+    /// With `door_skin_posed`: such a door is held while shut by its
+    /// collision parts as stored, its open pose out meanwhile
+    /// ([`crate::world::Options::door_shut_leaf`];
+    /// `play_door_shut_leaf_collision_v1`, `--play-door-shut-leaf`).
+    pub door_shut_leaf: bool,
     /// With `held_doors` and `door_open`: a door standing in its open pose
     /// is open for the held doors' reading, and the person's activation
     /// closes a door that reading shows open and opens again one the
@@ -258,6 +263,7 @@ impl Default for Options {
             held_at_load: false,
             door_open: false,
             door_skin_posed: false,
+            door_shut_leaf: false,
             door_toggle: false,
             door_toggle_blocked: false,
             door_stored_open: false,
@@ -4787,6 +4793,7 @@ impl Walker {
             held_at_load: self.opts.held_at_load,
             door_open: self.opts.door_open,
             door_skin_posed: self.opts.door_skin_posed,
+            door_shut_leaf: self.opts.door_shut_leaf,
             stored_open: self.opts.door_stored_open,
             persistent: self.opts.persistent,
             light_movables: self.opts.light_movables,
@@ -4858,6 +4865,7 @@ impl Walker {
                     ))
                     .with_open_pose(std::mem::take(&mut built.open_pose))
                     .with_drawn_still(std::mem::take(&mut built.drawn_still))
+                    .with_open_leaves(std::mem::take(&mut built.open_leaves))
                     .with_stored_open(std::mem::take(&mut built.stored_open))
                     .with_leaves(std::mem::take(&mut built.leaves))
             }),

@@ -209,6 +209,16 @@ pub struct Options {
     /// (`play_door_skin_posed_v1`, `--play-door-skin-posed`). Off: such a
     /// door is kept there, as in the fifty-third round.
     pub door_skin_posed: bool,
+    /// With [`Options::door_skin_posed`] and [`Options::held_doors`], a
+    /// door whose model's sequence named Open moves only skinned shapes is
+    /// held, while the held doors' reading holds it, by its moving
+    /// collision parts as stored (where the drawn leaf stands shut) in
+    /// place of the box of its object bounds, and its parts in their open
+    /// pose are out of the walking world meanwhile ([`Built::open_leaves`];
+    /// `play_door_shut_leaf_collision_v1`, `--play-door-shut-leaf`). Off:
+    /// the box, with the open pose standing too, as in the fifty-fourth
+    /// round.
+    pub door_shut_leaf: bool,
     /// With [`Options::around`] above 0, the worldspace's persistent
     /// references standing in the loaded grid squares join the cell build
     /// before its collision is read, as the drawing joins them
@@ -354,6 +364,11 @@ pub struct Built {
     /// no drawn shape without a skin, with where their moving parts stand
     /// as stored ([`crate::elevator::OpenDoor::drawn_still`]).
     pub drawn_still: BTreeMap<FormKey, [f64; 3]>,
+    /// With [`Options::door_shut_leaf`]: by door, the sources of `world`
+    /// that are its parts in their open pose, out of the walking world
+    /// while the held doors' reading holds the door; that door's `held`
+    /// sources are its parts as stored (`play_door_shut_leaf_collision_v1`).
+    pub open_leaves: BTreeMap<FormKey, Vec<u32>>,
     /// With [`Options::stored_open`]: of `held`, the doors whose reference
     /// stores `ONAM` (normalised keys), open for the held doors' reading
     /// from load (`play_door_stored_open_v1`).
@@ -969,6 +984,10 @@ fn build_with<'s>(
     // its object bounds for the activation and the held doors.
     let mut open_pose = std::collections::BTreeSet::new();
     let mut drawn_still = BTreeMap::new();
+    // `play_door_shut_leaf_collision_v1`: per door, its parts in the open
+    // pose (sources of `world`) and its parts as stored.
+    let mut open_leaves: BTreeMap<FormKey, Vec<u32>> = BTreeMap::new();
+    let mut shut_leaves: BTreeMap<FormKey, Vec<World>> = BTreeMap::new();
     if o.door_open {
         let placed: std::collections::BTreeSet<FormKey> = refs.iter().flatten().map(norm).collect();
         for i in &scene.instances {
@@ -988,8 +1007,21 @@ fn build_with<'s>(
                     );
                     let added = world.append(&open.world, &label, budget)?;
                     refs.resize(world.sources.len(), None);
-                    for s in added {
-                        refs[s as usize] = Some(k.clone());
+                    for s in &added {
+                        refs[*s as usize] = Some(k.clone());
+                    }
+                    let skinned = open.drawn_still.is_some();
+                    if o.door_shut_leaf && o.door_skin_posed && o.held_doors && skinned {
+                        // The parts' sources come after the still ones.
+                        let moving: usize = open.parts.iter().map(|(w, _)| w.sources.len()).sum();
+                        let leaf = added[added.len().saturating_sub(moving)..].to_vec();
+                        if !leaf.is_empty() {
+                            open_leaves.insert(k.clone(), leaf);
+                            shut_leaves.insert(
+                                k.clone(),
+                                open.parts.iter().map(|(w, _)| w.clone()).collect(),
+                            );
+                        }
                     }
                     open_pose.insert(k.clone());
                     // Not counted in the report: the run's outputs stay
@@ -1130,13 +1162,43 @@ fn build_with<'s>(
                     "held door box {}:{:08x} (play_door_closed_blocked_holds_v1)",
                     k.plugin, k.object_id
                 );
+                // `play_door_shut_leaf_collision_v1`: the door's moving
+                // parts as stored stand for its box.
+                let leaf = shut_leaves.get(&norm(k));
+                if let Some(parts) = leaf {
+                    let label = format!(
+                        "held door leaf {}:{:08x} ({})",
+                        k.plugin,
+                        k.object_id,
+                        crate::rules::DOOR_SHUT_LEAF
+                    );
+                    let mut srcs = Vec::new();
+                    for w in parts {
+                        srcs.extend(piece.world.append(w, &label, budget)?);
+                    }
+                    piece.refs.resize(piece.world.sources.len(), None);
+                    for s in &srcs {
+                        piece.refs[*s as usize] = Some(norm(k));
+                    }
+                    held.entry(norm(k)).or_default().extend(srcs);
+                    bump(
+                        &mut counts,
+                        "held doors whose shut leaf is their collision parts as stored (play_door_shut_leaf_collision_v1)",
+                    );
+                }
                 let corners = held_door_corners(*frame, *lo, *hi);
-                match piece.world.add_hull(&corners, 0., &label, budget) {
+                let as_box = match leaf {
+                    Some(_) => Ok(None),
+                    None => piece.world.add_hull(&corners, 0., &label, budget).map(Some),
+                };
+                match as_box {
                     Ok(src) => {
-                        piece.refs.resize(piece.world.sources.len(), None);
-                        piece.refs[src as usize] = Some(norm(k));
-                        held.entry(norm(k)).or_default().push(src);
-                        bump(&mut counts, "held door boxes in the dormant piece");
+                        if let Some(src) = src {
+                            piece.refs.resize(piece.world.sources.len(), None);
+                            piece.refs[src as usize] = Some(norm(k));
+                            held.entry(norm(k)).or_default().push(src);
+                            bump(&mut counts, "held door boxes in the dormant piece");
+                        }
                         if o.stored_open && stores_onam(store, k, &budget.child()) == Some(true) {
                             stored_open.insert(norm(k));
                             bump(
@@ -1199,6 +1261,7 @@ fn build_with<'s>(
         closed_at_load,
         open_pose,
         drawn_still,
+        open_leaves,
         stored_open,
         light_passed,
         land,

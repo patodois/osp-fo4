@@ -418,6 +418,10 @@ pub struct Live {
     /// stored ([`crate::elevator::OpenDoor::drawn_still`],
     /// [`Live::with_drawn_still`]).
     drawn_still: BTreeMap<FormKey, [f64; 3]>,
+    /// By held door, its parts in their open pose among the sources of
+    /// the world as loaded: out while the door is held
+    /// ([`crate::rules::DOOR_SHUT_LEAF`], [`Live::with_open_leaves`]).
+    open_leaves: BTreeMap<FormKey, Vec<u32>>,
     /// The held doors whose reference stores `ONAM`, open for the held
     /// doors' reading from load ([`crate::rules::DOOR_STORED_OPEN`],
     /// [`Live::with_stored_open`]).
@@ -455,6 +459,7 @@ impl Live {
             closed_at_load: Default::default(),
             open_pose: Default::default(),
             drawn_still: BTreeMap::new(),
+            open_leaves: BTreeMap::new(),
             stored_open: Default::default(),
             leaves: BTreeMap::new(),
             leaves_let: Default::default(),
@@ -547,6 +552,15 @@ impl Live {
     /// round): by door, where its moving parts stand as stored.
     pub fn with_drawn_still(mut self, doors: BTreeMap<FormKey, [f64; 3]>) -> Live {
         self.drawn_still = doors;
+        self
+    }
+
+    /// The held doors whose parts in their open pose leave the walking
+    /// world while the door is held, by door, as sources of the world as
+    /// loaded ([`crate::world::Built::open_leaves`],
+    /// [`crate::rules::DOOR_SHUT_LEAF`], `--play-door-shut-leaf`).
+    pub fn with_open_leaves(mut self, doors: BTreeMap<FormKey, Vec<u32>>) -> Live {
+        self.open_leaves = doors;
         self
     }
 
@@ -843,6 +857,18 @@ impl Live {
                 .holds_from_load(at_load)
                 && s.shown(k, nowait) != Some(false)
                 && self.decided.get(k) != Some(&Decision::Absent);
+            // `play_door_shut_leaf_collision_v1`: the open pose stands
+            // only while the door is not held (and its reference stands
+            // where it was loaded).
+            if let Some(leaf) = self.open_leaves.get(k) {
+                let at_home = self
+                    .decided
+                    .get(k)
+                    .is_none_or(|d| *d == Decision::Present([0.0; 3]));
+                for src in leaf {
+                    self.set.set_hidden(&BASE, *src, want || !at_home);
+                }
+            }
             if want == self.holding.contains(k) {
                 continue;
             }
@@ -1592,5 +1618,117 @@ mod tests {
                 .unwrap();
             assert_eq!(ray(&l), Some((100.0, Some(key(1)))), "{on}");
         }
+    }
+
+    /// `play_door_shut_leaf_collision_v1`: a made-up gate across x = 0
+    /// (posts at y = 61 to 73 and -73 to -61, door 3), its leaf as stored
+    /// between them in the dormant piece and its leaf in the open pose,
+    /// swung into x > 0, in the world as loaded. Shut, the leaf stops a
+    /// walker crossing anywhere between the posts and nothing stands where
+    /// the leaf stands open; open, the gap passes and the open leaf stops.
+    #[test]
+    fn a_shut_skinned_leaf_spans_its_gap_and_its_open_pose_is_out() {
+        let b = Budget::new(1 << 24);
+        let hull = |lo: [f64; 3], hi: [f64; 3]| -> Vec<[f64; 3]> {
+            (0..8)
+                .map(|k| std::array::from_fn(|i| if k & (1 << i) != 0 { hi[i] } else { lo[i] }))
+                .collect()
+        };
+        let mut w = World::new();
+        w.add_triangles(
+            &[
+                [
+                    [-500.0, -500.0, 0.0],
+                    [500.0, -500.0, 0.0],
+                    [500.0, 500.0, 0.0],
+                ],
+                [
+                    [-500.0, -500.0, 0.0],
+                    [500.0, 500.0, 0.0],
+                    [-500.0, 500.0, 0.0],
+                ],
+            ],
+            "floor",
+            &b,
+        )
+        .unwrap();
+        for (lo, hi) in [
+            ([-6.0, 61.0, 0.0], [6.0, 73.0, 110.0]),
+            ([-6.0, -73.0, 0.0], [6.0, -61.0, 110.0]),
+            // The leaf in its open pose: turned about the post at y = 61.
+            ([0.0, 48.0, 1.0], [121.0, 62.0, 95.0]),
+        ] {
+            w.add_hull(&hull(lo, hi), 0.0, "door", &b).unwrap();
+        }
+        let mut d = World::new();
+        d.add_hull(
+            &hull([-1.6, -61.0, 1.0], [1.6, 62.0, 95.0]),
+            0.0,
+            "leaf",
+            &b,
+        )
+        .unwrap();
+        let mut infos = BTreeMap::new();
+        infos.insert(key(3), info(0, false, vec![1, 2, 3]));
+        let mut l = Live::new(
+            w,
+            vec![None, Some(key(3)), Some(key(3)), Some(key(3))],
+            Piece {
+                world: d,
+                refs: vec![Some(key(3))],
+            },
+            infos,
+            key(100),
+            false,
+        )
+        .unwrap()
+        .with_held_doors(BTreeMap::from([(key(3), vec![0])]))
+        .with_open_leaves(BTreeMap::from([(key(3), vec![3])]));
+        // A walker from `from` heading along `dir` for two seconds: where
+        // its feet end, along `dir` from `from`.
+        let walk = |l: &Live, from: [f64; 2], dir: [f64; 2]| {
+            let mut c = fo4_walk::Character::new(
+                fo4_walk::Params::PROVISIONAL,
+                fo4_walk::Settings::default(),
+                [from[0], from[1], 0.0],
+            )
+            .unwrap();
+            c.settle(l.space(), 60);
+            let input = fo4_walk::Input {
+                forward: 1.0,
+                right: 0.0,
+                heading: dir[1].atan2(dir[0]),
+                run: false,
+            };
+            for _ in 0..120 {
+                c.tick(l.space(), input);
+            }
+            (c.feet[0] - from[0]) * dir[0] + (c.feet[1] - from[1]) * dir[1]
+        };
+        let mut s = RunState::reading_doors(true);
+        s.close_by_player(key(3));
+        l.apply(&s, &b).unwrap();
+        assert!(l.holding().contains(&key(3)));
+        for y in [0.0, -48.0, 48.0] {
+            for (x, dx) in [(-60.0, 1.0), (60.0, -1.0)] {
+                let got = walk(&l, [x, y], [dx, 0.0]);
+                assert!(
+                    got < 60.0 - 16.0,
+                    "shut leaf crossed at y {y} from x {x}: {got}"
+                );
+            }
+        }
+        // Where the leaf stands open: free while it is shut.
+        let got = walk(&l, [60.0, 0.0], [0.0, 1.0]);
+        assert!(got > 100.0, "shut, the open leaf's place held: {got}");
+        s.open_by_player(key(3));
+        l.apply(&s, &b).unwrap();
+        assert!(!l.holding().contains(&key(3)));
+        for (x, dx) in [(-60.0, 1.0), (60.0, -1.0)] {
+            let got = walk(&l, [x, 0.0], [dx, 0.0]);
+            assert!(got > 100.0, "open gap held from x {x}: {got}");
+        }
+        let got = walk(&l, [60.0, 0.0], [0.0, 1.0]);
+        assert!(got < 48.0 - 16.0 + 1.0, "open leaf passed: {got}");
     }
 }

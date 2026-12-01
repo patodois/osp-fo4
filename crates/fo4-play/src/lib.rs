@@ -291,6 +291,12 @@ pub mod rules {
     /// window offers its prompt and the objective aid's way uses it like
     /// any other door (`--play-door-skin-posed`).
     pub const DOOR_SKIN_POSED: &str = "play_door_skin_posed_v1";
+    /// Under `DOOR_SKIN_POSED`, a door whose sequence named Open moves
+    /// only skinned shapes holds the walker while shut by its moving
+    /// collision parts as stored (where its leaf is drawn shut), not by
+    /// the box of its object bounds, and its parts in their open pose
+    /// stand only while it is open (`--play-door-shut-leaf`).
+    pub const DOOR_SHUT_LEAF: &str = "play_door_shut_leaf_collision_v1";
     /// The worldspace's persistent references (those of its cells'
     /// persistent groups) whose stored position lies in a grid square the
     /// walking world loads join that build's scene before its collision
@@ -310,7 +316,7 @@ pub mod rules {
     /// terrain) is not taken: the walker stands, held (`--play-land-edge`).
     pub const LAND_EDGE: &str = "play_walk_held_at_land_edge_v1";
     /// Every rule above.
-    pub const ALL: [&str; 48] = [
+    pub const ALL: [&str; 49] = [
         PLAYER_FEET,
         RUN_CLOCK,
         ACTIVATE_RAY,
@@ -346,6 +352,7 @@ pub mod rules {
         DOOR_TOGGLE_BLOCKED,
         DOOR_STORED_OPEN,
         DOOR_SKIN_POSED,
+        DOOR_SHUT_LEAF,
         WORLD_PERSISTENT_COLLISION,
         LIGHT_MOVABLE_PASSED,
         LAND_EDGE,
