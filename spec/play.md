@@ -3807,6 +3807,134 @@ are row for row round 56's (`narrow crossing 591 units ahead` at 2042.2 s, `here
 fork's later start (the 54th F's record): footprint 3584 MB at ready (3299 to 4542 MB during the hand-over), peak
 4653 MB.
 
+**Every hold at a gate (the fifty-eighth round).** The 55th G's person met five holds at the town's two garden
+gates (run seconds; the session's report reads about 6 s later on its own clock). Replayed in the window through the
+person's path (`look57.sh`, the record's commands up to a second, then the same record's commands as a synthetic
+person), round 57's build draws what the session read: at the yellow gate open, held by its hinge post (2193.3 s),
+`blocked - ahead (a door) - go round on the left, then next turn 533 units to the left`; at the blue gate open, on its
+leaf's face (2571.2 s), `step 110 units aside on the right, through the gate, then ...`; at the blue gate's free end
+(2648.6 s) `go round: next turn 689 units to the right`; at the blue gate shut (2793.7 s) `go round: next turn 622
+units behind you`; at the yellow gate shut (2875.2 s) `go round on the left, then ...`. Three things stood behind
+them.
+
+- *A step said as a quarter turn that was not one.* Read headless along the record, the blue face hold stood 36 units
+  along the gap's line from its middle and 97 across it, facing nearly along the line and turned 25 degrees off it:
+  `step 110 units aside on the right` was the straight distance to the gap's middle said as a step to one side. A
+  person turns a quarter turn for `on the right` (the session's person turned right for 990 ms at the arrow keys' 90
+  degrees a second and walked about 110 units); walked so by the walker's own keys from the hold, the step crosses
+  the line 48 units along it from the middle, beside the hinge post and outside the gap's clear width (62 units each
+  side less a radius and 6 units, 40), not in front of the gap (`gap old words walked` in the record walk's notes,
+  `FO4_ROUTE_WALK_GAP_TRACE=1`). Under `--play-door-gap-bearing` (`play_door_gap_bearing_v1`, viewer
+  words, in the play preset; needs `--play-door-gap-aside`) the step is said as a turn in eighths of a full turn from
+  the facing (`bear` 45 degrees, `turn` 90, `turn sharp` 135, `turn back` 180; `walker::gate_turn_class`) and the
+  units walked along that bearing, measured on the ground from the feet, to a point in front of the gap's middle (on
+  the feet's side of its line, 40, 70 or 20 units and the walker's radius off it, within the gap's width less a radius
+  and 6 units: `walker::GAP_FRONTS`, `GAP_INSIDE`), then the turn in eighths nearest square across the line, through
+  the gate: `the gap: turn sharp right, walk 40 units, then on through the gate`. It is said only when the walker's own
+  keys, from the feet, walk exactly what is said (the said turn, the said units, the said second turn, then on 40
+  units and a radius past the line) and end past the gap's line within its width without a fall
+  (`Walker::gap_bearing`). Where no bearing walks from the feet, a back-off with the back key of 30 or 60 units
+  (`GAP_BACKS`) comes first, else a first leg away from the gap's line of 80, 140 or 200 units (`GAP_PRE_WALKS`): the
+  yellow gate's hold stood in the pocket between the open leaf and the fence beside the hinge, the leaf across every
+  straight way to the gap, and was answered `go round on the left`. The words are said again from a new facing
+  (`words::kept_words`); a back-off or a first leg said from a facing turned more than 45 degrees gives the gap's units
+  and side alone. `words::reading` reads the turns and the walk.
+- *The way round never asked for a slide's hold.* At the blue gate's free end and shut, the person slid along the
+  leaf: the walker's own hold began again every few ticks while the slide's hold (`walker::Slide`, half a second keyed)
+  was what the held cue said. At the run's slices the hold standing was a quarter second old, the window kept as its
+  last hold that same young one (`Seen::note_held`), and no way round was asked (the window's log, `play: way round at
+  ... not asked`, measurement only since this round). Since this round the window keeps as its last hold only one
+  that stood half a second, and a hold standing younger than that gives way to it (`words::answered_hold`; a viewer
+  defect fix: the window failing to say what `play_door_gap_open_leaf_v1` and the rules below already say, no switch of
+  its own).
+- *A shut gate the person can open.* Both shut gates were shut by the person's own E and stopped W with `E open Gate`
+  on the screen. Under `--play-door-shut-open` (`play_door_shut_open_said_v1`, viewer words, in the play preset; needs
+  `--play-door-gap-aside`) a hold by any part of a door held shut by its leaf as stored whose activation by the person
+  opens it (`Walker::door_opens`: closed by the person under the toggle and not left as it stands under
+  `play_door_toggle_blocked_unchanged_v1`, or named by `--play-activate-opens` and not blocked by the run), from either
+  side, with the feet within the gate's frame (`play_door_gap_open_leaf_v1`'s reach about the leaf's line,
+  `Live::shut_gap`), is told `press E to open it` and nothing after; when the objective aid's way from the feet does not
+  cross the leaf's line, `press E to open it, but the way does not go through this gate:` and the way's piece
+  (`words::blocked_with_way`).
+
+Tests `walker::tests::a_gate_s_step_is_a_bearing_and_units_a_person_walks_through` (a made-up gate, the walker on its
+open leaf's face facing 25 degrees off the line: the words walked as read put the walker in front of the gap and
+through; the old step walked as read does not), `walker::tests::a_hold_by_the_post_past_the_gap_s_end_is_told_a_step_that_walks`,
+`walker::tests::a_hold_in_the_open_leaf_s_pocket_is_told_a_way_round_the_leaf`,
+`walker::tests::a_shut_gate_the_person_opens_is_told_to_open_it`,
+`words::tests::a_young_hold_gives_way_to_the_slide_s_hold_the_cue_says`, and through the line the window draws
+(`hud::held_line` with `words::go_round_answered`)
+`hud::tests::the_drawn_line_answers_a_slide_at_a_gate_with_the_gate_s_words`.
+
+**The way that changes under the person (the fifty-eighth round).** Round 57 read the 54th F's three `turn back` lines
+as ways changed under the person. Two pieces of the line now say more.
+
+- Under `--play-way-changed` (`play_way_changed_said_v1`, viewer words, in the play preset), when the shown way gives
+  way to a newer answer for the same aimed point and the line then says its next turn lies behind, for 8 s and within
+  400 units of where it changed (`words::WAY_CHANGED_SECONDS`, `WAY_CHANGED_NEAR`) the line says so before the turn
+  with why in a word: `way changed (ahead is closed): turn back, ...` when the shown way's check was refused or the
+  walker held, `way changed (off the way): turn back, ...` when the feet stood more than 96 units off it
+  (`route::KEEP_OFF_WAY`), nothing more otherwise (`words::way_changed_said`, `words::aid_words`; the window and
+  `route_walk` keep the reason where the shown way gives way). `words::reading` and `words::first_piece` read past the
+  lead, so the sloppy person's walks are not changed by it.
+- `bear left` and `bear right` are said for a place 15 to 45 degrees off the facing (`words::cue_side`); from 45 on the
+  line says `to the left` or `to the right`, which a person takes as a quarter turn. The 55th F's person read `next
+  turn 1334 units to the right` (3759.5 s of the run) for a turn 51 degrees to the right, turned a quarter turn (the
+  facing from 251 to 160 degrees), then read `ahead, bear left` and `to the left` for 4 s while walking, and walked the
+  1,318-unit leg about 40 degrees off it up the ridge's shoulder; over that leg 39 degrees off is about 830 units off
+  the turn. Under `--play-long-leg-bearing` (`play_long_leg_bearing_v1`, viewer words; off by default and not in the
+  play preset) a next turn 1000 units or more away (not the way's end) lying 45 to 67.5 degrees off the facing is said
+  `ahead, bear left` or `ahead, bear right` (`words::long_leg_side`, `LONG_LEG`, `LONG_LEG_BEAR`); read along the 55th
+  F's record the line at 3759.5 s becomes `next turn 1334 units ahead, bear right`. Measured and not taken: with it in
+  the preset the fork's ten sloppy walks gave a median of 224.4 s, 7 `turn back` reads and 4 falls over 150 units
+  (round 57: 213.3 s, 8, 2); the sloppy person reads `bear` as a turn of 30 degrees and walked such legs off them
+  (seeds 1, 8, 9 and 10 part from round 57 at the first long leg said `bear`).
+
+Replayed in the window through the person's path, the 55th F's line at 3778.5 s is now `way changed (off the way):
+turn back, next turn 349 units behind you, then turn right` (round 57's build: `turn back, next turn 351 units behind
+you, ...`; the session read 354 at 3778.4 s) and the 54th F's at 3823.5 s `way changed (off the way): turn back, next
+turn 692 units behind you, then turn right` (the session's 3823.37 s line, word for word after the lead); read along
+the 54th F's record headless, its 3305.97 s line is `way changed (off the way): turn back, next turn 294 units behind
+you, then sharp right`. The 3895.28 s line was not met again (the replay's way was held at the rock and said `held 104
+units behind you, pass it on the right`).
+
+Ten sloppy walks each with the round's preset: fork 10 of 10, median 213.3 s, `turn back` 8 times, 2 falls over 150
+units; lift 10 of 10, median 113.4 s, 2 falls (round 57's numbers; the changed way's lead is read past, and the fork's
+arrival seconds are round 57's seed for seed).
+
+Tests `words::tests::a_way_changed_under_the_person_says_so_before_turn_back`,
+`words::tests::a_long_leg_s_turn_near_the_facing_is_said_as_bear`.
+
+**A narrow crossing after the next turn (the fifty-eighth round).** The 54th G's way shown from 2042 s did hold the
+footbridge as a narrow stretch, 352 units past the turn the line named (`narrow kept` in the record walk's notes,
+`FO4_ROUTE_WALK_DUMP=1`); `words::narrow_after_turn` counts its 600 units (`route::NARROW_SAID_WITHIN`) from the feet
+with their distance off the way added (`route::hold_ahead`), and the person, walking straight on 146 units off the
+way as it bent, had it 628 to 683 units on: the line said `next turn 237 units to the left, then turn right`. Under
+`--play-narrow-next-leg` (`play_narrow_after_turn_leg_v1`, viewer words, in the play preset) a narrow stretch whose
+entry lies past the next turn and within 600 units of that turn along the way is said with the turn, however far the
+feet are (`words::narrow_next_leg`): `next turn 729 units ahead, bear right, then narrow crossing 352 units on` from
+the second that turn is first named. How the way turns after the turn, when the line says it, is kept before the
+crossing (`..., then turn right, then narrow crossing ...`): said in its place in a first try, the lift's ten sloppy
+walks went from 113.4 to 114.2 s (seeds 2 and 10 lost the `then turn right` they read; the fork's were unchanged). Test `words::tests::a_narrow_crossing_on_the_leg_after_the_turn_is_said_with_it`.
+
+Replayed in the window through the person's path with this round's build and preset, the 55th G's five gate holds
+now read: at the yellow gate's hinge post (2193.5 s) `blocked - ahead (a door) - the gate's gap is 80 units ahead, but
+the way does not go through this gate: next turn 533 units to the left`; on the blue leaf's face (2571.2 s) `... - the
+gap: turn sharp right, walk 40 units, then on through the gate, then next turn 729 units to the right`; at the blue
+free end (2648.8 s) `... - the gap: turn right through the gate, then next turn 670 units to the right`; at the blue
+gate shut (2793.8 s) `... - press E to open it, but the way does not go through this gate: next turn 629 units behind
+you`; at the yellow gate shut (2875.2 s) `... - press E to open it`. Along the 54th G's approach to the footbridge the
+window says from 2041.4 s `next turn 729 units ahead, bear right, then narrow crossing 352 units on`, and still with
+the turn at 2058.6 s (`next turn 217 units to the left, then turn right, then narrow crossing 352 units on`).
+
+**The 55th's records (the fifty-eighth round).** Replayed headless with their sessions' presets the 55th G and F and
+the 54th L records give the sessions' outputs (6 of 7 files byte for byte, `play.txt` the same without timings; last
+stages 2006.1, 2740.4 and 2423.3 s); with this round's preset the tracks and timelines are the same and `play.txt`
+differs by the four new switch lines (the switches change words, not the run). Read along its record the 49th L still
+reads `narrow crossing 591 units ahead` at 2042.2 s and `here` from 2118.2 s. The window at the fork's later start
+(the 54th F's record): footprint about 3940 MB at ready (3320 to 3980 MB during the hand-over), peak 4423 MB. The
+opening's room: the shots at 0, 30 and 60 s byte for byte round 57's.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;

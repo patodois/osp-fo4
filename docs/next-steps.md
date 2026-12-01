@@ -498,6 +498,24 @@ window's memory (peak 5154 MB at the fork's later start, 5306 MB with round 42's
 while the small allocations grow with the run's seconds: not bounded), the lower end of the first lift ride, a
 person to play the fork's return along the roads, and round 41's leftovers.
 
+Fifty-eighth-round fixes (the fifty-fifth sessions; `spec/play.md`, Every hold at a gate, The way that changes under
+the person, A narrow crossing after the next turn): at the 55th G's gates the window said a generic way round at the
+yellow gate's hinge post, at the blue gate's free end and at both shut gates, and the blue face's `step 110 units aside
+on the right` sent the person by the hinge (the step was 36 units along the gap's line and 97 across it, said as a
+quarter turn). Under `--play-door-gap-bearing` (`play_door_gap_bearing_v1`) the step is said as a turn in eighths and
+the units to the point in front of the gap's middle, then the turn through, only when the walker's own keys walk
+exactly that through the gap (a back-off or a first leg round an open leaf before it where needed); under
+`--play-door-shut-open` (`play_door_shut_open_said_v1`) a shut gate the person's E opens is told `press E to open it`;
+a slide's hold along a leaf is now the one the way round answers (viewer defect fix). Under `--play-way-changed`
+(`play_way_changed_said_v1`) a newer way whose turn lies behind says `way changed (off the way)` or `(ahead is
+closed)` first (the window now says so at the 54th F's 3823.5 s and the 55th F's 3778.5 s returns);
+`--play-long-leg-bearing` (`play_long_leg_bearing_v1`: a turn 1,000 units or more away 45 to 67.5 degrees off the
+facing said `ahead, bear left/right`; the 55th F walked a 1,318-unit leg 40 degrees off it after a quarter turn) was
+measured and not taken (the fork's sloppy walks went to 224.4 s and 4 falls); under `--play-narrow-next-leg` (`play_narrow_after_turn_leg_v1`) a narrow
+crossing on the leg after the next turn is said with that turn (the 54th G's footbridge, 352 units past the turn).
+Ten sloppy walks each on this build: fork 10 of 10, median 213.3 s, `turn back` 8 times, 2 falls; lift 10 of 10, 113.4 s, 2 falls (round 57's, met). The window's footprint at the fork's ready was about 3940 MB, its peak 4423 MB (round 57: 3584 and 4653 MB). Next: the large wooden deck's falls and deck seed 2 (not worked again), a person to walk
+the gate words and the changed-way words, and round 54's leftovers.
+
 Fifty-seventh-round fixes (the fifty-fourth sessions; `spec/play.md`, the round-57 step): the 54th G's person, held
 0.7 s on an open gate's leaf, read the old `go round: next turn 780 units to the right` although round 56's rule gave
 the gap. The window asked the way round only at the run's slices and only for the hold standing then; none of them saw
