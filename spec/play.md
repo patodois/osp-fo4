@@ -3533,6 +3533,53 @@ start not those of the recorded seek before the hand-over. The sloppy person in 
 2529.7 and 2562.0 s, where the 50th read `blocked - ahead (a fixed piece) - back off 200 units`, `way out: sharp
 right` and the sides. Viewer policy.
 
+### The first leg walked again only after a slide, a door drawn as stored left out of the way, a turn near a drop (the round-53 step)
+
+**The fork and the lift.** Round 52's sloppy fork walks (`route_walk`, seeds 1 to 10, from the 46th F's record at 3206
+s) were reproduced walk for walk on its head: 9 of 10 arrived (median 234.9 s against round 51's 214.0 s), `turn back`
+read 32 times against 16, 4 falls over 150 units against 1, and the ten walks met 222 holds against 42 (71 against 36
+in seeds 1 to 9; seed 10 met 151 in a fence's nook it never left). They part at the first request. Round 51's check
+refused the first leg where a solid stopped its straight walk 1,468 units on; round 52 walked that leg again along the
+way's own corners, bent round the solid, and refused the next leg 225 units further on, so the session kept that later
+place refused and showed another way, whose straight first leg the person then walked into. Walking only the first leg
+again (every later leg straight, as before round 52) gave round 52's first answer and, of three walks measured, seed 8
+byte for byte: the first leg decides it, not the later legs' bends. The way shown keeps its straight legs: a person
+told one slides along what it brushes and goes on, but one stopped head on stays held where the check walked round. So
+the first leg is now walked again (along the way's corners folded into the first turn, each bent off what it brushes,
+`Walker::bend_point`) only when its straight walk slid off; a first leg a solid stopped, and every later leg, is
+refused as before round 52 (`Walker::check_way_more`). The lift yard's way out of the 50th L slid, and stays: in the
+window the way of 13,130 units stays shown at the billboard at 1895.7 s, `turn back` only at 1912.7 s when the
+person's own keys face west, and the line followed from there reaches the street 41.9 s later. Ten sloppy walks each
+(`docs/next-steps.md`, the fifty-third-round paragraph): fork 10 of 10, median 224.7 s, `turn back` 26 times, 2 falls;
+lift 10 of 10, median 127.8 s, 2 falls. Neither start's target is met. The same first leg decides both: walked again
+also when a solid stopped it, the lift's median is 118.4 s and the fork walks begin as round 52's; never walked again
+(round 51's check) the lift's median is round 51's 133.4 s and the 50th L's way out of the yard is refused again (with
+this round's words and gate that check's fork median was 223.8 s, 3 falls); walked again when stopped too but standing
+only when the way then passes 600 units past it, the lift arrived 9 of 10 times. Of these the one kept has the fewest
+falls of the two starts together (4) and keeps the way out of the yard. Viewer policy.
+
+**The gate that answers E without moving.** A door whose model's sequence named Open moves no drawn shape without a
+skin (`fo4_scene::sequence::moves_rigid_shape`: the shapes under the nodes it sets are all skinned, or none hangs
+there) is drawn by the window as stored whatever its state: the held doors' drawing (`play_door_drawn_as_held_v1`)
+poses rigid shapes only. Of the doors standing in their open pose (`play_door_collision_open_pose_v1`) each such door
+is kept with where its moving parts stand as stored (`elevator::OpenDoor::drawn_still`, `live::Live::drawn_still`);
+the window offers no prompt for it (`play::prompt_offered`; what E does is unchanged) and leaves that place out of
+every search for the objective aid's way as it leaves a refused place out (`play::with_session`; `route_walk` the
+same, a `still:` line for each such door). Along the 50th L the garden gate the person pressed E at is one of 13 such
+doors in the town's squares; replayed in the window its prompt is gone where the 50th read `close Gate`, and the gate
+stands drawn shut with the line naming a way that leaves its place out. Posing the skinned shape by its bones at the
+sequence's last key is not done. Viewer policy.
+
+**A turn near a drop.** The sloppy person led over the large wooden deck read `drop ahead, next turn 525 units to the
+right` for a turn 49 degrees to the right of its facing, turned a quarter turn as the words say and walked off the
+deck; on the fork's way over the same deck it read `next turn 780 units to the right`, no drop said, and did the same.
+Where drop words come with a turn (`words::Edges`), or the quarter turn the side words say would fall within the
+turn's distance (`words::Edges::quarter`), a turn within `words::DROP_BEAR_WITHIN` (60) degrees of the facing is said
+`ahead, bear left` or `right` instead of `to the left` or `to the right` (`words::with_edges_at`); otherwise the side
+words are `words::cue_side`'s as before. The sloppy deck walks (seeds 1 to 10) went from 7 to 9 without a fall, median
+28.0 to 24.4 s: the two the words reached no longer fall; seed 2 still falls, still walking on at its earlier press's
+length past a turn said `drop past it`. Viewer policy.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;
@@ -3555,7 +3602,8 @@ right` and the sides. Viewer policy.
   (the door-shut step). A door's opening by a person's activation is read only for the doors the caller names.
 - Doors are drawn only with `--draw-held-doors`, and only those the held doors' reading has held; the swing is not
   played (shut, then at the sequence's last key). A door whose drawn shapes are skinned to the bones its sequence
-  moves is drawn as stored whatever its state (the fiftieth-session step's garden gate).
+  moves is drawn as stored whatever its state (the fiftieth-session step's garden gate); since the round-53 step it
+  offers no prompt and the objective aid's way leaves it out.
 - Moving collision with a node (an animated door, a platform) is modelled only for the references the caller
   names (above); the live world moves only what the run moves.
 - A person's keys drive `play_run`'s walker in the window (`--play-keys`), checked by the synthetic person, the

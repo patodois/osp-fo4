@@ -498,6 +498,26 @@ window's memory (peak 5154 MB at the fork's later start, 5306 MB with round 42's
 while the small allocations grow with the run's seconds: not bounded), the lower end of the first lift ride, a
 person to play the fork's return along the roads, and round 41's leftovers.
 
+Fifty-third-round fixes (the fiftieth sessions again; `spec/play.md`, the round-53 step): round 52's sloppy fork walks
+were reproduced walk for walk on its head (9 of 10, median 234.9 s, `turn back` 32 times, 4 falls, 222 holds met
+against round 51's 42). They part at the first request, where round 52 walked again a first leg a solid had stopped
+1,468 units on, passed it bent and kept a later place refused; the person, told the straight leg, was held where the
+check had walked round. Later legs are again walked straight, and the first leg is walked again only when its straight
+walk slid off (the lift yard's way out slid and stays: in the window the 50th L keeps the 13,130-unit way at the
+billboard). Seeds 1 to 10 on the head: fork 10 of 10, median 224.7 s, `turn back` 26 times, 2 falls (round 51: 214.0
+s, 16, 1); lift 10 of 10, median 127.8 s, 2 falls (round 52: 118.7 s, 2). Neither target is met: the same first leg
+decides both starts (walked again also when stopped, the lift's median is 118.4 s and the fork's walks begin as round
+52's; never walked again, the lift's is round 51's 133.4 s, the fork's 223.8 s, and the 50th L loses the way out of
+the yard). Deck 9 of 10 without a fall (7), median 24.4 s (28.0). A door whose sequence named Open moves only skinned
+shapes (the garden gate, 13 such doors in the town's squares) is drawn as stored whatever its state: the window offers
+no prompt for it and the objective aid's way leaves it out (`elevator::OpenDoor::drawn_still`). Near a drop, or where
+the quarter turn the side words say falls, a turn within 60 degrees of the facing is said `bear`
+(`words::with_edges_at`). The 50th's four records replay as before. Open: posing the gate's skinned shape by its
+bones; the fork's 10.7 s over round 51's median and its falls on the large wooden deck (a walk passing a turn by more
+than 128 units is told `turn back` to it, and back again: `double returns` 11 against round 51's 2); the lift's 8.3 s
+over its target (119.5 s); the deck's seed 2 (the sloppy person walks on at its earlier press's length past a turn
+said `drop past it`); the lift disk's underside and the M3 list.
+
 Fifty-second-round fixes (the fiftieth sessions; `spec/play.md`, the fiftieth-session step): at the lift yard's
 north-end billboard the 50th L's line turned to `turn back` and a way about 10,000 units longer round the yard's west
 side because the check of a newer answer walked its copy straight from the feet to the first turn told of, slid 20
