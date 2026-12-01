@@ -1889,6 +1889,10 @@ mod enabled {
         /// The way round what holds the walker said with the held cue
         /// ([`go_round_kept`], since the forty-fifth round).
         go_round: GoRoundState,
+        /// A block met again (`fo4_play::words::BlockedAgain`, since the
+        /// fifty-second round) and where its new way was asked from.
+        blocked_again: fo4_play::words::BlockedAgain,
+        again_asked: Option<[f64; 3]>,
         /// The drop words about the shown way's next turn
         /// (`fo4_play::words::EdgeCache`, since the forty-eighth round).
         edges: fo4_play::words::EdgeCache,
@@ -3810,6 +3814,8 @@ mod enabled {
                         distance: _,
                         distance_said: _,
                         go_round: _,
+                        blocked_again,
+                        again_asked,
                         edges,
                         opening,
                         guide,
@@ -4545,6 +4551,33 @@ mod enabled {
                                 }) {
                                     avoid.clear();
                                 }
+                                // A block met again (since the fifty-second
+                                // round): a new way from the feet with the
+                                // held place refused for the session.
+                                blocked_again.forget(feet, seen_t);
+                                if blocked_again.again.is_none() {
+                                    *again_asked = None;
+                                }
+                                let again = blocked_again.met(
+                                    seen_held.map(|h| (h.since, h.at)),
+                                    seen_t,
+                                    crate::hud::HELD_SECONDS,
+                                    asked.as_ref().map(|q| q.from),
+                                );
+                                if let Some(at) = again {
+                                    println!(
+                                        "play: objective route at {:.3} s of the run: blocked again at {:.0},{:.0},{:.0} (walker {seen_t:.3} s): a new way asked with it refused",
+                                        run.now(),
+                                        at[0],
+                                        at[1],
+                                        at[2]
+                                    );
+                                    refused.remember(&space, at);
+                                    *way = None;
+                                    *way_check = None;
+                                    *way_walk = None;
+                                    *hold_said = None;
+                                }
                                 let none = matches!(way.as_ref(), Some((_, Err(_))));
                                 // Held long: one hold, or holds at one place
                                 // over steps back (a person pushing again).
@@ -4555,14 +4588,18 @@ mod enabled {
                                     }
                                     None => false,
                                 };
-                                let renew = route_renew(
-                                    asked.as_ref().map(|q| (&q.space, q.from, q.to)),
-                                    none,
-                                    held_long,
-                                    &space,
-                                    to,
-                                    feet,
-                                );
+                                let renew = again.is_some()
+                                    || route_renew(
+                                        asked.as_ref().map(|q| (&q.space, q.from, q.to)),
+                                        none,
+                                        held_long,
+                                        &space,
+                                        to,
+                                        feet,
+                                    );
+                                if again.is_some() {
+                                    *again_asked = Some(feet);
+                                }
                                 if renew {
                                     tally.clear();
                                     *retries = 0;
@@ -4750,7 +4787,7 @@ mod enabled {
                     let walker = &self.walker;
                     // The hold and the second the window shows (the run's
                     // own second stands at its last event).
-                    go_round_kept(
+                    let go = go_round_kept(
                         &mut a.go_round,
                         seen_held,
                         feet,
@@ -4760,7 +4797,24 @@ mod enabled {
                         |f, d, prefer, no_back| {
                             walker.go_round_with(f, d, prefer, points.as_deref(), no_back)
                         },
-                    )
+                    );
+                    // A block met again: once its new way is answered, that
+                    // way's first instruction, or that there is none (since
+                    // the fifty-second round).
+                    let answered = a.again_asked.is_some_and(|f| {
+                        a.way
+                            .as_ref()
+                            .is_some_and(|(q, _)| q.from == f && &q.space == space)
+                    });
+                    match a.blocked_again.again {
+                        Some((_, _, back)) if answered => {
+                            Some(fo4_play::words::blocked_again_words(
+                                line.as_deref(),
+                                (feet[0] - back[0]).hypot(feet[1] - back[1]),
+                            ))
+                        }
+                        _ => go,
+                    }
                 }
                 _ => None,
             };

@@ -941,6 +941,23 @@ pub fn reading(line: &str) -> Reading {
     let line = line.trim();
     // The way's words without the brackets after them.
     let cut = |s: &str| -> String { s.split(" (way ").next().unwrap_or(s).to_string() };
+    // `no way from here - go back N units` (since the fifty-second round):
+    // turned about, that far.
+    if let Some(x) = line.strip_prefix(NO_WAY) {
+        if let Some(i) = x.find("go back ") {
+            r.walk = units(&x[i + "go back ".len()..]).map_or(0.0, |u| u.0);
+        }
+        r.turn = READ_BACK;
+        r.turn_back = true;
+        return r;
+    }
+    // `blocked - ... - new way: next turn ...`: the new way's words.
+    if let (true, Some(i)) = (line.starts_with("blocked"), line.find(NEW_WAY)) {
+        return reading(&format!(
+            "objective: 0 units - {}",
+            &line[i + NEW_WAY.len()..]
+        ));
+    }
     if line.starts_with("blocked") {
         // `blocked - at your right (a fixed piece) - go round on the left,
         // then next turn ...`; `- back off 200 units`; `- go round: ...`.
@@ -1341,6 +1358,10 @@ pub fn blocked_with_way(cue: String, aim: Option<&str>, round: Option<&str>) -> 
         first_piece(what.split(" (way ").next().unwrap_or(what))
     });
     match (round, what) {
+        // A block met again (since the fifty-second round,
+        // [`BlockedAgain`]): the new way asked from the feet, or none.
+        (Some(r), _) if r.starts_with(NO_WAY) => r.to_string(),
+        (Some(r), _) if r.starts_with(NEW_WAY) => format!("{cue} - {r}"),
         (Some(r), w) => {
             let first = if r.starts_with("on the") {
                 format!("go round {r}")
@@ -1357,6 +1378,104 @@ pub fn blocked_with_way(cue: String, aim: Option<&str>, round: Option<&str>) -> 
         (None, Some(w)) => format!("{cue} - go round: {w}"),
         (None, None) => cue,
     }
+}
+
+/// How near (units on the ground) and how soon (seconds) after another a
+/// hold counts as the same block met again ([`BlockedAgain`]; a viewer's
+/// policy since the fifty-second round: the 50th L read five `blocked`
+/// lines in two minutes at one fence, each with a way round that did not
+/// get the person past it).
+pub const BLOCKED_AGAIN_NEAR: f64 = 300.0;
+pub const BLOCKED_AGAIN_SECONDS: f64 = 60.0;
+
+/// The words that lead the way asked again after a block met again
+/// ([`blocked_again_words`]).
+pub const NEW_WAY: &str = "new way: ";
+/// The words when no way passes from the feet ([`no_way_words`]).
+pub const NO_WAY: &str = "no way from here";
+
+/// The holds the walker met, for a block met again (a viewer's policy
+/// since the fifty-second round): from the second hold within
+/// [`BLOCKED_AGAIN_NEAR`] and [`BLOCKED_AGAIN_SECONDS`] of an earlier one,
+/// the window asks for a new way from the feet with the held place
+/// refused and says it ([`blocked_again_words`]), or says there is none
+/// ([`no_way_words`]). A hold counts once it has lasted as long as the
+/// held cue waits (`held_seconds`).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BlockedAgain {
+    /// Each hold counted: where it began, its second.
+    holds: Vec<([f64; 3], f64)>,
+    /// The hold met again whose new way is asked or said: where it began,
+    /// its second, and where the way shown before it was asked from.
+    pub again: Option<([f64; 3], f64, [f64; 3])>,
+}
+
+impl BlockedAgain {
+    /// The walker's hold now (`held`: its second and where it began), seen
+    /// at `now`; `Some(place)` once for a hold that is the second within
+    /// [`BLOCKED_AGAIN_NEAR`] and [`BLOCKED_AGAIN_SECONDS`] of one counted
+    /// before. `asked_from`: where the way shown was asked from (the way
+    /// back said when no new way passes).
+    pub fn met(
+        &mut self,
+        held: Option<(f64, [f64; 3])>,
+        now: f64,
+        held_seconds: f64,
+        asked_from: Option<[f64; 3]>,
+    ) -> Option<[f64; 3]> {
+        let ground = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        self.holds
+            .retain(|(_, t)| now - *t <= BLOCKED_AGAIN_SECONDS && now >= *t);
+        let (since, at) = held.filter(|(since, _)| now - since >= held_seconds)?;
+        if self.holds.iter().any(|(_, t)| *t == since) {
+            return None;
+        }
+        let again = self
+            .holds
+            .iter()
+            .any(|(p, _)| ground(*p, at) <= BLOCKED_AGAIN_NEAR);
+        self.holds.push((at, since));
+        if !again {
+            return None;
+        }
+        self.again = Some((at, since, asked_from.unwrap_or(at)));
+        Some(at)
+    }
+
+    /// Forgets the hold met again once the walker is BLOCKED_AGAIN_NEAR
+    /// from it or BLOCKED_AGAIN_SECONDS after it.
+    pub fn forget(&mut self, feet: [f64; 3], now: f64) {
+        let ground = |a: [f64; 3], b: [f64; 3]| (a[0] - b[0]).hypot(a[1] - b[1]);
+        if self.again.is_some_and(|(at, t, _)| {
+            ground(at, feet) > BLOCKED_AGAIN_NEAR || now - t > BLOCKED_AGAIN_SECONDS
+        }) {
+            self.again = None;
+        }
+    }
+}
+
+/// The way round said for a block met again ([`BlockedAgain`]): with a
+/// new way from the feet the check passes (`line`, the objective aid's
+/// words of it) `new way: ` and its first instruction ([`first_piece`]);
+/// with none, [`no_way_words`] back to where the way shown before was
+/// asked from (`back`, units on the ground).
+pub fn blocked_again_words(line: Option<&str>, back: f64) -> String {
+    let what = line.filter(|a| a.contains("(way ")).map(|aim| {
+        let what = match aim.split_once(" - ") {
+            Some((_, rest)) => rest,
+            None => aim.strip_prefix("objective: ").unwrap_or(aim),
+        };
+        first_piece(what.split(" (way ").next().unwrap_or(what))
+    });
+    match what {
+        Some(w) if !w.starts_with("held ") => format!("{NEW_WAY}{w}"),
+        _ => no_way_words(back),
+    }
+}
+
+/// `no way from here - go back N units` (N at least the back key's step).
+pub fn no_way_words(back: f64) -> String {
+    format!("{NO_WAY} - go back {:.0} units", back.max(60.0))
 }
 
 /// The first instruction of the objective aid's words (after the
@@ -1536,6 +1655,68 @@ pub fn route_line_opening(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The 50th L read five `blocked` lines in two minutes at one fence:
+    /// from the second hold within 300 units and 60 s the line gives a new
+    /// way from the feet, or says there is none and how far back to go
+    /// (since the fifty-second round).
+    #[test]
+    fn a_block_met_again_gives_a_new_way_or_says_there_is_none() {
+        let mut b = BlockedAgain::default();
+        let from = Some([-400.0, 0.0, 0.0]);
+        // Not counted before the held cue's half second.
+        assert_eq!(b.met(Some((10.0, [0.0; 3])), 10.2, 0.5, from), None);
+        assert_eq!(b.met(Some((10.0, [0.0; 3])), 10.6, 0.5, from), None);
+        assert_eq!(b.met(Some((10.0, [0.0; 3])), 12.0, 0.5, from), None);
+        // Another hold far off: not the same block.
+        assert_eq!(
+            b.met(Some((20.0, [900.0, 0.0, 0.0])), 21.0, 0.5, from),
+            None
+        );
+        // A second hold within 300 units and 60 s: met again, once.
+        let at = [120.0, 40.0, 0.0];
+        assert_eq!(b.met(Some((40.0, at)), 41.0, 0.5, from), Some(at));
+        assert_eq!(b.met(Some((40.0, at)), 42.0, 0.5, from), None);
+        assert_eq!(b.again, Some((at, 40.0, [-400.0, 0.0, 0.0])));
+        // More than 60 s after the holds before it: a first hold again.
+        let mut c = BlockedAgain::default();
+        assert_eq!(c.met(Some((0.0, [0.0; 3])), 1.0, 0.5, None), None);
+        assert_eq!(c.met(Some((70.0, [10.0, 0.0, 0.0])), 71.0, 0.5, None), None);
+        // Forgotten once the walker is past 300 units or 60 s.
+        b.forget([100.0, 0.0, 0.0], 50.0);
+        assert!(b.again.is_some());
+        b.forget([500.0, 0.0, 0.0], 50.0);
+        assert!(b.again.is_none());
+        // The words: the new way's first instruction, or none.
+        let line = "objective: 900 units - next turn 515 units to the right, then sharp left (way 1200, checked)";
+        let go = blocked_again_words(Some(line), 520.0);
+        assert_eq!(go, "new way: next turn 515 units to the right");
+        assert_eq!(
+            blocked_with_way(
+                "blocked - ahead (a fixed piece)".into(),
+                Some(line),
+                Some(&go)
+            ),
+            "blocked - ahead (a fixed piece) - new way: next turn 515 units to the right"
+        );
+        let held = "objective: 900 units - held 30 units ahead, back off 200 units (way 1200)";
+        let none = blocked_again_words(Some(held), 520.0);
+        assert_eq!(none, "no way from here - go back 520 units");
+        assert_eq!(
+            blocked_again_words(None, 12.0),
+            "no way from here - go back 60 units"
+        );
+        assert_eq!(
+            blocked_with_way("blocked - ahead".into(), Some(held), Some(&none)),
+            "no way from here - go back 520 units"
+        );
+        // Read as a person reads them.
+        let r =
+            reading("blocked - ahead (a fixed piece) - new way: next turn 515 units to the right");
+        assert_eq!((r.turn, r.walk, r.side), (-READ_SIDE, 515.0, Some(false)));
+        let r = reading("no way from here - go back 520 units");
+        assert_eq!((r.turn, r.walk, r.turn_back), (READ_BACK, 520.0, true));
+    }
 
     #[test]
     fn a_literal_reading_of_the_lines_words() {

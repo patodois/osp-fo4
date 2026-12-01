@@ -98,6 +98,11 @@ struct Follow {
     to: [f64; 3],
     avoid: Vec<[f64; 3]>,
     asked_from: Option<[f64; 3]>,
+    /// A block met again (the window's, since the fifty-second round,
+    /// `fo4_play::words::BlockedAgain`), and whether the way shown was
+    /// asked after it.
+    blocked_again: fo4_play::words::BlockedAgain,
+    again_asked: bool,
     turn: Option<[f64; 3]>,
     lines: Rc<RefCell<String>>,
     arrived: bool,
@@ -638,12 +643,49 @@ impl Follow {
             });
             return;
         }
+        // As the window since the fifty-second round: a block met again
+        // asks for a new way from the feet with the held place refused.
+        self.blocked_again.forget(feet, t);
+        if self.blocked_again.again.is_none() {
+            self.again_asked = false;
+        }
+        let again = if self.round40 || self.no_keep {
+            None
+        } else {
+            self.blocked_again.met(
+                self.walker.held().map(|h| (h.since, h.at)),
+                t,
+                HELD_SECONDS,
+                self.asked_from,
+            )
+        };
+        if let Some(at) = again {
+            let _ = writeln!(
+                self.lines.borrow_mut(),
+                "{t:.3}	blocked again at {:.0},{:.0},{:.0}: a new way asked with it refused",
+                at[0],
+                at[1],
+                at[2]
+            );
+            self.refused.remember(&space, at);
+            self.way = None;
+            self.shown_check = None;
+            self.shown_refused = false;
+            self.hold_said = None;
+            self.tally.clear();
+            if self.heading.is_none() {
+                self.heading = self.walker.log.borrow().looks.last().map(|l| l.1);
+            }
+            self.search(run, feet, &space, t);
+            self.again_asked = true;
+        }
         if self.record {
             self.heading = self.walker.log.borrow().looks.last().map(|l| l.1);
             let held_long = self.walker.held().is_some_and(|h| t - h.since > 1.5);
-            if self
-                .asked_from
-                .is_none_or(|f| ground(f, feet) > 256.0 || (held_long && ground(f, feet) >= 16.0))
+            if again.is_none()
+                && self.asked_from.is_none_or(|f| {
+                    ground(f, feet) > 256.0 || (held_long && ground(f, feet) >= 16.0)
+                })
             {
                 self.search(run, feet, &space, t);
             }
@@ -692,7 +734,7 @@ impl Follow {
                 || near_turn
                 || (held && self.asked_from.is_none_or(|f| ground(f, feet) > 1.0))
         };
-        if renew {
+        if renew && again.is_none() {
             self.tally.clear();
             // The facing the walker has at the hand-over (the window's
             // view), for the shown way's facing test (since the
@@ -1075,6 +1117,15 @@ impl Follow {
             HELD_SECONDS,
             |f, d, prefer, no_back| walker.go_round_with(f, d, prefer, points.as_deref(), no_back),
         );
+        // A block met again: the new way asked after it, or none (as the
+        // window since the fifty-second round).
+        let go = match (self.blocked_again.again, self.again_asked) {
+            (Some((_, _, back)), true) => Some(fo4_play::words::blocked_again_words(
+                Some(&line),
+                ground(feet, back),
+            )),
+            _ => go,
+        };
         let Some((s, toward)) = status else {
             return line;
         };
@@ -1516,6 +1567,45 @@ impl Follow {
                                     tr.iter().enumerate().filter(|(k, _)| k % 6 == 0)
                                 {
                                     let _ = writeln!(out, "\t  tick {k} feet {:.1},{:.1},{:.1} grounded {g} blocked {bl}", f[0], f[1], f[2]);
+                                }
+                            }
+                        }
+                        // A leg refused at a slide (since the fifty-second
+                        // round, for the notes): the wall's side and the
+                        // copy traced along the leg nearest the place from
+                        // its first corner.
+                        if let Some((at, Some(fo4_walk::controller::ProbeStop::Slid), _)) =
+                            check.as_ref().and_then(|c| c.refused.clone())
+                        {
+                            if let Some(seg) = w
+                                .points
+                                .windows(2)
+                                .min_by(|a, b| seg_dist(at, a).total_cmp(&seg_dist(at, b)))
+                            {
+                                let (a, b) = (seg[0], seg[1]);
+                                let wall = check.as_ref().and_then(|c| c.wall);
+                                let _ = writeln!(
+                                    out,
+                                    "\tslid leg {:.0},{:.0},{:.0} to {:.0},{:.0},{:.0}, the copy stopped at {:.0},{:.0},{:.0}, wall normal {}",
+                                    a[0], a[1], a[2], b[0], b[1], b[2], at[0], at[1], at[2],
+                                    wall.map_or("-".to_string(), |n| format!("{:.2},{:.2},{:.2}", n[0], n[1], n[2]))
+                                );
+                                // The leg the copy walked last from where it got.
+                                let legs = self
+                                    .walker
+                                    .walk_path_trace(feet, &w.points[1..])
+                                    .unwrap_or_default();
+                                let (start, b) = match legs.len() {
+                                    n if n >= 2 => (legs[n - 2].0, w.points[n]),
+                                    _ => (feet, w.points[1]),
+                                };
+                                let _ = writeln!(out, "\t  traced leg from {:.0},{:.0},{:.0} to {:.0},{:.0},{:.0} ({} legs walked)", start[0], start[1], start[2], b[0], b[1], b[2], legs.len());
+                                if let Some(tr) = self.walker.trace_leg(start, b, 160) {
+                                    for (k, (f, g, bl)) in
+                                        tr.iter().enumerate().filter(|(k, _)| k % 2 == 0)
+                                    {
+                                        let _ = writeln!(out, "\t  copy tick {k} feet {:.1},{:.1},{:.1} grounded {g} blocked {bl}", f[0], f[1], f[2]);
+                                    }
                                 }
                             }
                         }
@@ -2118,6 +2208,8 @@ fn run() -> Result<(), E> {
         to,
         avoid: Vec::new(),
         asked_from: None,
+        blocked_again: fo4_play::words::BlockedAgain::default(),
+        again_asked: false,
         turn: None,
         lines: lines.clone(),
         arrived: false,

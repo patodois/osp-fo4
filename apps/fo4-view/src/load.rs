@@ -1415,6 +1415,20 @@ pub fn cell<'s>(
             d.len(),
             d.iter().filter(|x| x.2.is_some()).count()
         );
+        // FO4_VIEW_DOOR_DRAWS=1 (measurement only, since the fifty-second
+        // round): each loaded door's draws and open poses.
+        if std::env::var("FO4_VIEW_DOOR_DRAWS").is_ok_and(|v| v == "1") {
+            for k in &door_keys {
+                let n = fo4_scene::timeline::norm(k);
+                let mine: Vec<_> = d.iter().filter(|x| x.1 == n).collect();
+                println!(
+                    "doors: door {} draws {} open poses {}",
+                    fo4_scene::timeline::key_text(k),
+                    mine.len(),
+                    mine.iter().filter(|x| x.2.is_some()).count()
+                );
+            }
+        }
         d
     };
     let skins = if drawing.platform_skins && drawing.platforms && !platforms.is_empty() {
