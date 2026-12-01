@@ -196,6 +196,9 @@ usage:
       actors at a shut door). With FO4_VIEW_OMITTED=FILE (measurement
       only) each cell load and cast build appends every placement its draw list left out:
       the cell, the reference, its base, its stored place and the causes.
+      With FO4_VIEW_FRAME_SLEEP_MS=N (measurement only) every frame waits N
+      milliseconds more, for a run at a lower frame rate (One step for
+      everything that moves: the same record gives the same run).
       The E prompt ends with (not drawn) when what it names is a placement
       a load left out.
       --args FILE reads more arguments from FILE, one per line (# starts a

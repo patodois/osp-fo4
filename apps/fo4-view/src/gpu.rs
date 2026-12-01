@@ -69,7 +69,24 @@ impl Plugin for ViewerPlugin {
                     .before(main_transparent_pass_3d),
             );
         }
+        if let Some(ms) = frame_sleep_ms() {
+            app.add_systems(Last, move || {
+                std::thread::sleep(std::time::Duration::from_millis(ms))
+            });
+        }
     }
+}
+
+/// `FO4_VIEW_FRAME_SLEEP_MS=N` (measurement only, since the fifty-first
+/// round): every frame waits N milliseconds more, to run a record at a
+/// lower frame rate and compare its outputs (AGENTS.md, One step for
+/// everything that moves). `None` when unset, unread or 0.
+pub fn frame_sleep_ms() -> Option<u64> {
+    std::env::var("FO4_VIEW_FRAME_SLEEP_MS")
+        .ok()?
+        .parse::<u64>()
+        .ok()
+        .filter(|ms| *ms > 0)
 }
 
 /// Bytes before the copied depth in [`SoftDepthBuffer`]: its header (width,
