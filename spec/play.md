@@ -3935,6 +3935,80 @@ reads `narrow crossing 591 units ahead` at 2042.2 s and `here` from 2118.2 s. Th
 (the 54th F's record): footprint about 3940 MB at ready (3320 to 3980 MB during the hand-over), peak 4423 MB. The
 opening's room: the shots at 0, 30 and 60 s byte for byte round 57's.
 
+### The deck's side, a gate's words keyed as a person reads them (the round-59 step)
+
+**The large wooden deck's falls (the fifty-ninth round).** The fork's sloppy walks fell twice in ten seeds since
+round 55, at seeds 5 and 10, off the deck's north edge near the corner where the way turns off it toward the ramp
+down (432 and 467 units), and the deck walk's seed 2 fell twice (134 s). Walked again with the way's points written
+(`FO4_ROUTE_WALK_DUMP=1`), each fall follows the line the person read just before it. Seed 10 read `next turn 161
+units to the right` for a turn 48 degrees right of the facing, turned a quarter turn (the side words' turn,
+`words::READ_SIDE`) and walked 229 units (a turn's distance over by 42 %): that walk leaves the deck about 200 units
+on, past the 161 units that the round-53 look along the quarter turn (`Edges::quarter`) covers, and no other look
+falls. Seed 5 read `drop ahead, next turn 212 units ahead, bear left` for a turn 55 degrees left (said `bear` near a
+drop since round 53), bore 30 degrees and fell 80 units on, while the walks along the turn's own bearing and 20
+degrees either side of it stay on the deck. Deck seed 2's second fall followed `312 units behind you` (the guided
+way's end): turned about, the person walked 87 % past it and off the deck's far end; the way's end had no drop words.
+Its first fall follows `next turn 724 units ahead, drop past it`, read while already walking: the sloppy person keeps
+the press length it planned before the drop words (`route_walk`'s `walks on`), so no word of the line reaches it
+there; that fall stays. Neither the way's corners nor the walker's steering nor the edge's collision is at fault: the
+corner stands on the deck, and the walker goes where the keys send it.
+
+Under `--play-drop-literal` (`play_drop_literal_walk_v1`, viewer words, in the play preset) the drop words are read from
+the walk the line's own side words say (`words::edges_with`, `Literal`): for a turn 15 to 135 degrees off the facing,
+the facing turned 30 degrees toward it and turned a quarter turn, each walked by the walker's keys as far as twice
+the turn's distance (`LITERAL_OVER`); when the walk of the words said falls and the other's does not, the other side
+words are said (`to the left` from 30 degrees off, `ahead, bear left` up to 90), else, when it falls only past the
+turn's distance, `drop past it`; past the way's end, `N units <side>, drop past it` (`words::reading` reads it, and
+the sloppy person walks no more than a tenth over). Seed 5 now reads `drop ahead, next turn 212 units to the left`
+where it fell, turns a quarter turn and stays on the deck; seed 10 parts from round 58 earlier (3358.4 s: `next turn
+325 units to the left, drop past it` where round 58 said `ahead, bear left, drop past it`: the bear's walk falls) and
+near the corner reads `next turn 279 units ahead, bear right, drop past it`. Ten sloppy walks each with the switch
+(round 58's preset plus it; the round's whole preset gives the same reads at the seeds tried, fork 2 and 5, lift 6,
+deck 2): fork 10 of 10, median 213.3 s, no fall over 150 units (round 58: 213.3 s, 2 falls), `turn back` 10 times (8);
+lift 10 of 10, median 113.4 s, 1 fall (113.4 s, 2); deck 10 of 10, median 25.8 s, 2 falls in 2 walks (the deck preset
+of this round without the switch: 24.4 s, 2 falls in 1 walk). Deck seed 2 takes 58.1 s with 1 fall (134.3 s, 2);
+seed 9, which did not fall before, now falls: told `next turn 308 units ahead, bear left, drop past it` where round
+58 said `to the left` (the quarter turn's walk falls), it bore left and came to the edge, then turned a quarter turn
+and one look step more for the guided end said `282 units to the left` and stepped off at once. Saying the end's own
+side words from the literal walks did not change that read (both walks fall there) and was not kept. Test `words::tests::the_drop_words_read_the_walk_the_side_words_say`
+(fails without the fix: run so).
+
+**A gate's words a person can follow (the fifty-ninth round).** `Walker::gate_keyed` keys a gate's words as a person
+reads them (`words::gate_keys`: `bear` 40 degrees, `turn` and `turn sharp` a quarter turn, `turn back` 180, each
+`walk N units` the forward key held for the time N units take at the walking speed, then the forward key held for
+120 units' time through the gate), the walker's own ticks from the feet; it passes when the keys cross the gap's
+line between its ends during the hold through the gate (not before) and end a radius past it, or, for a gap the way
+does not go through, when they come to the gap; never with a fall. `route_walk` prints it at each hold of an open
+gate (`FO4_ROUTE_WALK_GATE_KEYED=1`). Along the 56th G's record with its session's preset all five holds of the report
+fail: at the blue gate's leaf (2244.7 s of the run) `the gap: turn sharp right, walk 70 units, then bear left through
+the gate` keyed moves the person 135 units on the first walk (the person moved 145): seven of the fourteen ticks
+climb an edge of the ground by the walker's step a radius ahead (16 units a tick where the key gives 5; the
+controller's step-up, `fo4_walk::controller`), which carries the person across the gap's line before the turn said,
+and `bear left` then leads away on the far side; at the yellow gate (2521.5, 2601.3 s) `the gate's gap is 80 (90)
+units ahead` keyed moves 0 to 3 units against the leaf (the person: 0 to 3); at its free end (2661.8 s) the words
+keyed end short of the gap. At the blue latch side (2441.5 s) round 58's words keyed pass in this replay; the person's
+own keys there were two presses, not the words'.
+
+Under `--play-door-gap-keyed` (`play_door_gap_keyed_v1`, viewer words, with `--play-door-gap-bearing`, in the play
+preset) the step is said only when its own words keyed so get through (`Walker::gap_bearing`): turns in quarters and
+bears only (`keyed_turn_class`, no `turn sharp`), and the units of a walk are the forward key's (the ground's own
+first, then fewer in tens, then up to 20 more), since a climb by the walker's step carries the person farther than
+the key's time at the walking speed; a gap the way does not go through is said only when its words keyed come to it,
+else the hold is answered as any other. Along the same record: the blue leaf (2244.7 s) `the gap: turn right, walk 20
+units, then on through the gate` (keyed: 64 units on the first walk, through on the second), from 2244.2 s `back off
+30 units, turn right, walk 40 units, then on through the gate`; the blue latch side (2441.2, 2441.5 s) `turn right,
+walk 50 (40) units, then on through the gate`; each passes. The yellow gate's holds (2521.2 to 2661.8 s) now read
+`go round on the left` with the way's piece (the bypass the 56th's person took to the street). The shut gates keep
+`press E to open it`. The step-up's longer move is the walker's, unchanged here. Tests
+`walker::tests::a_gate_s_words_get_a_person_keying_them_through` (fails without the switch: run so),
+`words::tests::a_gate_s_words_as_a_person_keys_them`.
+
+**The F replay's last stage (the fifty-ninth round).** The 55th and 56th F replays both report their last compared
+stage at 2740.384 s although the sessions ran to 4110 s: the later start hands over at 3206 s, every stage the run sets
+comes before (the last at 2740.384 s), and from 3206 s on the run's timeline holds only the player's rows (the walk
+to the deck sets no stage, starts no scene, changes no objective). The replay compares whole files, the track to its
+last row (4093.9 s): expected, not a defect.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;

@@ -498,6 +498,29 @@ window's memory (peak 5154 MB at the fork's later start, 5306 MB with round 42's
 while the small allocations grow with the run's seconds: not bounded), the lower end of the first lift ride, a
 person to play the fork's return along the roads, and round 41's leftovers.
 
+Fifty-ninth-round fixes (the fifty-sixth sessions; `spec/play.md`, The deck's side, a gate's words keyed as a person
+reads them): the fork's sloppy seeds 5 and 10 fell off the large wooden deck's north edge after the line said a
+48-degree turn `to the right` (a quarter turn walked 229 units falls at about 200, past the 161 the quarter look
+covered) and a 55-degree turn `ahead, bear left` (the 30-degree walk falls 80 units on while the turn's own bearing
+and 20 degrees either side of it do not). Under `--play-drop-literal` (`play_drop_literal_walk_v1`) the drop words
+are read from the walk the line's own side words say, as far as twice the turn's distance: the other side words
+when only theirs stays on the ground, else `drop past it`, also past the way's end. Ten sloppy walks each with that
+switch: fork 10 of 10, median 213.3 s, 0 falls (round 58: 213.3 s, 2), `turn back` 10 times (8); lift 10 of 10,
+113.4 s, 1 fall (113.4 s, 2); deck seed 2 58.1 s and 1 fall (134.3 s and 2; the fall left is the sloppy person
+walking on at its earlier press past `drop past it`, no word of the line reaches it); the deck walk as a whole 25.8 s and 2 falls (24.4 s and 2 without the switch: seed 9 now falls at the guided end). The 56th G's gate words
+failed a person who keys them literally: `Walker::gate_keyed` (`words::gate_keys`: `sharp` a quarter turn, `bear`
+40 degrees, each walk the forward key held for its units' time, then through) fails all five holds of the report
+along the session's record but the blue latch side (the blue leaf's `walk 70 units` moves 135 by the walker's step
+up the ground's edges and crosses the gap before the turn said; the yellow gate's `the gate's gap is 80 units ahead`
+moves 0 to 3). Under `--play-door-gap-keyed` (`play_door_gap_keyed_v1`) the step is said only when its words keyed so
+get through, turned in quarters and bears with the forward key's units (`the gap: turn right, walk 20 units, then on
+through the gate`), and a gap the way does not go through only when its words keyed come to it (the yellow holds now
+read the way round on the left). `shot.sh` (the bundle's) now says in one line why the system's capture gave nothing
+and keeps a picture taken another way (`--file`); the F replays' last stage at 2740.4 s is the run's last stage set
+before the later start, expected. Next: the step-up that carries a walker a radius a tick up a ground's edges (the
+gate's 70 units became 145), the deck's falls left at seeds 2 and 9, a person to key the new gate words, the lift disk's
+underside and the M3 list.
+
 Fifty-eighth-round fixes (the fifty-fifth sessions; `spec/play.md`, Every hold at a gate, The way that changes under
 the person, A narrow crossing after the next turn): at the 55th G's gates the window said a generic way round at the
 yellow gate's hinge post, at the blue gate's free end and at both shut gates, and the blue face's `step 110 units aside
