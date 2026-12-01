@@ -741,13 +741,28 @@ pub const TURN_BACK: f64 = 150.0;
 /// How the way turns at its corner `at` (reached from `feet`): `turn
 /// left` or `turn right` past [`TURN_SAID`], `sharp left` or `sharp right`
 /// past [`TURN_SHARP`], `turn back` past [`TURN_BACK`]; `None` for a
-/// gentler turn or the way's end.
+/// gentler turn or the way's end. A turn the walk from the feet makes
+/// gentler than [`TURN_SAID`] is still `turn left` or `turn right` when the
+/// way's own legs turn past it to the same side there (viewer policy since
+/// the fifty-first round: after a step aside at a wall the 49th B stood 12
+/// units off where the 48th had, the walk from the feet turned 44 degrees
+/// where the way turns 59, and `then turn right` went).
 pub fn turn_after(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> Option<&'static str> {
     let i = points.iter().position(|p| *p == at)?;
     let next = points.get(i + 1)?;
-    let a = (at[1] - feet[1]).atan2(at[0] - feet[0]);
-    let b = (next[1] - at[1]).atan2(next[0] - at[0]);
-    let turn = ((b - a).to_degrees() + 180.0).rem_euclid(360.0) - 180.0;
+    let bearing = |p: [f64; 3], q: [f64; 3]| (q[1] - p[1]).atan2(q[0] - p[0]);
+    let degrees = |a: f64, b: f64| ((b - a).to_degrees() + 180.0).rem_euclid(360.0) - 180.0;
+    let b = bearing(at, *next);
+    let turn = degrees(bearing(feet, at), b);
+    let own = i
+        .checked_sub(1)
+        .map(|k| degrees(bearing(points[k], at), b))
+        .filter(|o| o.abs() > TURN_SAID && o.signum() == turn.signum());
+    if turn.abs() <= TURN_SAID {
+        if let Some(o) = own {
+            return Some(if o > 0.0 { "turn left" } else { "turn right" });
+        }
+    }
     match turn {
         t if t.abs() > TURN_BACK => Some("turn back"),
         t if t > TURN_SHARP => Some("sharp left"),
@@ -1139,6 +1154,13 @@ pub const EDGE_LOOK_ON: f64 = 1200.0;
 /// 1000 to 1500 units on, and the sloppy person's fork walk went from 1 to
 /// 5 falls over 150 units).
 pub const EDGE_PAST_NEAR: f64 = 800.0;
+/// How far from the feet (units) one hold of the forward key takes the
+/// person: four seconds at the play preset's walk speed of 300 units a
+/// second. Past a turn farther than [`EDGE_PAST_NEAR`] the walk past it
+/// still looks as far as this reach from the feet ([`past_look`]; viewer
+/// policy since the fifty-first round: a fall the next hold can reach is
+/// said, one beyond it waits for a nearer read).
+pub const EDGE_REACH: f64 = 1200.0;
 pub const EDGE_AIM: f64 = 20.0;
 pub const EDGE_AGAIN: f64 = 32.0;
 pub const EDGE_AGAIN_TURN: f64 = 10.0;
@@ -1179,12 +1201,13 @@ pub fn edges(
 
 /// How far on past a turn `d` units from the feet [`edges`] looks: as far
 /// as the turn lies within [`EDGE_PAST_NEAR`] (at most [`EDGE_LOOK_ON`]),
-/// [`EDGE_LOOK`] past a farther turn.
+/// past a farther turn [`EDGE_LOOK`] or, when more, as far as the next
+/// hold's reach from the feet ([`EDGE_REACH`]).
 pub fn past_look(d: f64) -> f64 {
     if d <= EDGE_PAST_NEAR {
         d.min(EDGE_LOOK_ON)
     } else {
-        d.min(EDGE_LOOK)
+        d.min(EDGE_LOOK.max(EDGE_REACH - d))
     }
 }
 
@@ -2442,5 +2465,58 @@ mod tests {
         assert!(edges([0.0; 3], Some(0.0), turn, false, near_drop).past);
         assert_eq!(past_look(724.0), 724.0);
         assert_eq!(past_look(1340.0), EDGE_LOOK);
+    }
+
+    /// The 49th B stood 12 units off the 48th's place after a step aside
+    /// at a wall (fifty-first round): the walk from the feet turned 44
+    /// degrees at the corner, the way's own legs 59, and `then turn right`
+    /// went; the way's own turn says it. A gentle turn of the way stays
+    /// unsaid, and the way's turn never says the other side.
+    #[test]
+    fn a_turn_of_the_way_is_said_when_the_walk_from_the_feet_turns_less() {
+        // Legs: south-south-east 600 units, then south-west.
+        let way = [
+            [0.0, 0.0, 0.0],
+            [157.0, -582.0, 0.0],
+            [-1422.0, -2202.0, 0.0],
+        ];
+        let at = way[1];
+        // Behind the way's first corner, a little to the east: from there
+        // the walk to the turn runs due south and turns 44 degrees.
+        assert_eq!(
+            turn_after(&way, [158.0, 103.0, 0.0], at),
+            Some("turn right")
+        );
+        assert_eq!(
+            turn_after(&way, [146.0, 102.0, 0.0], at),
+            Some("turn right")
+        );
+        // A way that turns gently (30 degrees) stays unsaid.
+        let gentle = [[0.0, 0.0, 0.0], [0.0, -600.0, 0.0], [-346.0, -1200.0, 0.0]];
+        assert_eq!(turn_after(&gentle, [0.0, 100.0, 0.0], gentle[1]), None);
+        // From far to the side the walk turns the other way: as before.
+        let wide = turn_after(&way, [2000.0, -300.0, 0.0], at);
+        assert_ne!(wide, Some("turn right"), "{wide:?}");
+    }
+
+    /// The fifty-first round: past a turn just farther than EDGE_PAST_NEAR
+    /// a fall the next hold of the forward key reaches (within EDGE_REACH
+    /// of the feet) is said; one beyond that reach is not.
+    #[test]
+    fn a_drop_past_a_far_turn_within_one_hold_is_said() {
+        let turn = [850.0, 0.0, 0.0];
+        // From the turn on along +X the keys fall after 330 units: 1180
+        // from the feet.
+        let falls = |from: [f64; 3], h: f64, u: f64| {
+            from == turn && h.rem_euclid(360.0) < 1.0 && u >= 330.0
+        };
+        assert!(edges([0.0; 3], Some(0.0), turn, false, falls).past);
+        // The same fall past a turn 1000 units on lies 1330 from the feet.
+        let far = [1000.0, 0.0, 0.0];
+        let falls_far =
+            |from: [f64; 3], h: f64, u: f64| from == far && h.rem_euclid(360.0) < 1.0 && u >= 330.0;
+        assert!(!edges([0.0; 3], Some(0.0), far, false, falls_far).past);
+        assert_eq!(past_look(850.0), 350.0);
+        assert_eq!(past_look(1000.0), EDGE_LOOK);
     }
 }
