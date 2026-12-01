@@ -3739,6 +3739,40 @@ switch lines (the switches change words, not the run). Read along its record, th
 same with and without the round's switches (240 rows: the north opening and the footbridge), and the 49th L still
 reads `narrow crossing 591 units ahead` at 2042.2 s and `here` from 2118.2 to 2135.7 s.
 
+**The open leaf's line in the window (the fifty-seventh round).** The 54th G's person, held on the yellow gate's
+open leaf from the yard with `E close Gate` showing, read at 2716.6 s `blocked - ahead (a door) - go round: next turn
+780 units to the right`: no gap told, although the headless reading and the test of round 56 gave it. The window
+asks the way round (`Seen::go_round`) on the run's thread at the start of each slice (about every quarter second),
+from the hold the walker last showed (`Seen::held`), once that hold is half a second old (`hud::HELD_SECONDS`); its
+status line shows the held cue each frame and keeps it eight seconds after the key is let go
+(`hud::HELD_LINGER`). The person held W 0.7 s (2710.26 to 2710.96 s): the slice at 2710.758 s saw the hold under
+half a second old, the next (2711.074 s) saw none standing, so no way round was found while the cue the frames had
+shown lingered, and the line said the way's piece after the cue (`words::blocked_with_way` without a way round; the
+aim at 2711.074 s was `next turn 780 units to the right`). The 53rd G's two holds (0.65 s each) were missed the same
+way. A `--play-input` replay in the window shows the hold only at the slices, so round 56's window pictures showed no
+held cue at all; the person's path (`--play-keys`, the walker showing its hold at each tick) does. Since this round
+the way round answers the hold the held cue says (`words::answered_hold`, `words::go_round_answered`; viewer policy,
+no rule of its own): the hold standing, else the last one shown (`Seen::held_last`: the hold, the second it was last
+seen standing, the feet then) while it had stood half a second by then, less than eight seconds have passed and the
+feet stand within 60 units of where it was; the walker's answer is found for that hold (`Walker::go_round_held`,
+`Walker::gap_aside_of`: what held it and from where are the hold's, not the walker's state now). A way round kept
+for an open gate's gap keeps its words when the person turns, its side said again from the new facing
+(`words::kept_words`). The status line the window draws is one function (`hud::held_line`), and each held or
+platform line it draws is written to the window's log (`play: status held line at ... s of the run: ...`,
+measurement only). A later start's hand-over: a command the person makes in the first frame at the second was
+stamped at the second itself, which the walker already knew, and stopped it (`PlayArrival`); the gate now keeps it
+for the first frame the clock runs (`Gate::open_to`). Replayed through the person's path (the record's commands up to
+2705 s, then the same record's commands as a synthetic person), the window now draws at 2711.1 s and still at
+2716.5 s `blocked - ahead (a door) - step 60 units aside on the right, through the gate, then next turn 548 units to
+the right` (the way of this replay crossed the gate; the session's way did not, a way asked at another moment), and
+the 53rd G's yellow hold at 2624.3 s `... step 60 units aside on the right, through the gate, then next turn 541
+units to the right`; without the fix the same replays draw `... go round: next turn 541 units to the right`, the
+session's line. Tests `hud::tests::the_drawn_line_answers_a_hold_let_go_before_a_slice_asked` (the frames and the
+slices of the 54th G's hold, the drawn text through `hud::held_line` and `words::go_round_answered`),
+`words::tests::a_hold_let_go_whose_cue_lingers_is_the_one_answered`,
+`words::tests::a_gap_kept_keeps_its_words_when_the_person_turns`,
+`play::enabled::tests::a_command_at_the_hand_over_second_is_given_after_it`.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;

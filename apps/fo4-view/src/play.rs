@@ -1632,10 +1632,20 @@ mod enabled {
 
         /// `--play-from`: the run may go up to `until` whatever the
         /// window's clock (the horizon is raised to it, never lowered).
+        /// The walker knows the recorded commands up to that second, so a
+        /// command the person makes while the clock stands there is kept
+        /// and given after it, when the clock runs (since the fifty-seventh
+        /// round: a synthetic person's key in the first frame at the second
+        /// was stamped at the second itself, and the walker, which knew it
+        /// already, stopped with `PlayArrival`).
         fn open_to(&self, until: f64) {
             if let Ok(mut g) = self.state.lock() {
                 if until.is_finite() && until > g.horizon {
                     g.horizon = until;
+                }
+                if until.is_finite() && until > g.stamped {
+                    g.stamped = until;
+                    g.floor = g.floor.max(until);
                 }
             }
             self.moved.notify_all();
@@ -1675,6 +1685,11 @@ mod enabled {
         /// With `--play-held-cue`: the walker's hold against a blocking
         /// shape (`fo4_play::walker::Held`; the status line's held cue).
         pub held: Option<fo4_play::walker::Held>,
+        /// The last hold [`Seen::held`] showed, the second it was last
+        /// seen standing and the feet then (since the fifty-seventh round:
+        /// the way round answers a hold whose cue lingers after the key is
+        /// let go, `fo4_play::words::answered_hold`).
+        pub held_last: Option<(fo4_play::walker::Held, f64, [f64; 3])>,
         /// The record type of the base of the reference whose collision
         /// holds the walker in its last hold (`--play-held-cue`; the HUD's
         /// kind word, `crate::hud::held_kind`), kept until the next hold.
@@ -1713,7 +1728,7 @@ mod enabled {
         pub objective_aim: Option<String>,
         /// With the aid's way: where the walker held now gets past what
         /// holds it, by its own collision test (`on the left`, `back off 200
-        /// units`; [`go_round_kept`]), said with the held cue.
+        /// units`; `fo4_play::words::go_round_answered`), said with the held cue.
         pub go_round: Option<String>,
         /// The walker's walking world is being built again (the run is
         /// busy with it): the HUD says loading.
@@ -1729,6 +1744,16 @@ mod enabled {
         /// the upward part of its normal; `None`: nothing there).
         pub ground_asked: BTreeMap<FormKey, [f64; 3]>,
         pub ground: BTreeMap<FormKey, GroundAnswer>,
+    }
+
+    impl Seen {
+        /// Keeps the hold shown now as the last one, with the second and
+        /// the feet ([`Seen::held_last`]).
+        pub fn note_held(&mut self) {
+            if let Some(h) = self.held {
+                self.held_last = Some((h, self.t, self.feet.unwrap_or(h.at)));
+            }
+        }
     }
 
     /// The scripted walker as the run's driver, held back by the window's
@@ -1937,7 +1962,7 @@ mod enabled {
         /// The last report line of the distance waits.
         distance_said: String,
         /// The way round what holds the walker said with the held cue
-        /// ([`go_round_kept`], since the forty-fifth round).
+        /// (`fo4_play::words::go_round_kept`, since the forty-fifth round).
         go_round: GoRoundState,
         /// A block met again (`fo4_play::words::BlockedAgain`, since the
         /// fifty-second round) and where its new way was asked from.
@@ -2318,11 +2343,9 @@ mod enabled {
     // The line's words are fo4-play's (`fo4_play::words`, since the
     // forty-sixth round), so that `route_walk`'s person reads what the
     // window shows.
-    pub use fo4_play::words::{
-        aim_line, cue_side, go_round_kept, GoRoundState, CUE_STRAIGHT, HOLD_SAID_WITHIN,
-    };
+    pub use fo4_play::words::{aim_line, cue_side, GoRoundState, CUE_STRAIGHT, HOLD_SAID_WITHIN};
     #[cfg(test)]
-    pub use fo4_play::words::{route_line, route_line_door, turn_after};
+    pub use fo4_play::words::{go_round_kept, route_line, route_line_door, turn_after};
 
     /// Whether a hold is a shut door the person opens with E: its
     /// reference's base is a door record and the held doors' reading holds
@@ -3214,6 +3237,7 @@ mod enabled {
                 }
                 Next::Finish | Next::Stop => s.finished = true,
             }
+            s.note_held();
             s.heading = if self.keys.is_some() {
                 look.map(|l| l.1).or(s.heading)
             } else {
@@ -3875,10 +3899,19 @@ mod enabled {
                 key = fo4_play::waits::latest_stage_quest(&run.vm.world).map(|q| (q, -1));
             }
             let latest = latest && key.is_some();
-            let (feet, space, heading, building, seen_t, seen_held) = match self.seen.lock() {
-                Ok(s) => (s.feet, s.space.clone(), s.heading, s.building, s.t, s.held),
-                Err(_) => return,
-            };
+            let (feet, space, heading, building, seen_t, seen_held, held_last) =
+                match self.seen.lock() {
+                    Ok(s) => (
+                        s.feet,
+                        s.space.clone(),
+                        s.heading,
+                        s.building,
+                        s.t,
+                        s.held,
+                        s.held_last,
+                    ),
+                    Err(_) => return,
+                };
             // While the walker builds its walking world the line said last
             // stays (the status line adds `(updating)`).
             if building {
@@ -4932,16 +4965,19 @@ mod enabled {
                         .map(|w| w.points.clone());
                     let walker = &self.walker;
                     // The hold and the second the window shows (the run's
-                    // own second stands at its last event).
-                    let go = go_round_kept(
+                    // own second stands at its last event); a hold let go
+                    // whose cue the window still says is answered too
+                    // (since the fifty-seventh round).
+                    let go = fo4_play::words::go_round_answered(
                         &mut a.go_round,
                         seen_held,
+                        held_last,
                         feet,
                         heading,
                         seen_t,
-                        crate::hud::HELD_SECONDS,
-                        |f, d, prefer, no_back| {
-                            walker.go_round_with(f, d, prefer, points.as_deref(), no_back)
+                        crate::hud::HELD_REACH,
+                        |hold, f, d, prefer, no_back| {
+                            walker.go_round_held(hold, f, d, prefer, points.as_deref(), no_back)
                         },
                     );
                     // A block met again: once its new way is answered, that
@@ -5204,6 +5240,7 @@ mod enabled {
         fn held(&mut self, held: Option<fo4_play::walker::Held>) {
             if let Ok(mut s) = self.seen.lock() {
                 s.held = held;
+                s.note_held();
             }
         }
     }
@@ -6236,6 +6273,22 @@ mod enabled {
             gate.open_to(10.0);
             gate.open_to(f64::NAN);
             assert_eq!(gate.state.lock().unwrap().horizon, 745.0);
+        }
+
+        /// A command made at a later start's second, before the clock
+        /// runs, is given after that second (the walker knows the recorded
+        /// commands up to it): never at it.
+        #[test]
+        fn a_command_at_the_hand_over_second_is_given_after_it() {
+            use fo4_play::input::{Command, Key};
+            let gate = Gate::default();
+            gate.open_to(2705.0);
+            let (given, clock) = gate.submit(0.0, 1.0, vec![Command::Key(Key::Run, true)]);
+            assert!(given.is_empty());
+            assert_eq!(clock, 2705.0);
+            let (given, _) = gate.submit(0.016, 1.1, vec![]);
+            assert_eq!(given.len(), 1);
+            assert!(given[0].t > 2705.0, "{}", given[0].t);
         }
 
         #[test]

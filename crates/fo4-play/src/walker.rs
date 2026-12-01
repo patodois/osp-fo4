@@ -3046,13 +3046,38 @@ impl Walker {
         way: Option<&[[f64; 3]]>,
         no_back: bool,
     ) -> Option<GoRound> {
+        self.go_round_held(self.held, feet, forward, prefer, way, no_back)
+    }
+
+    /// [`Walker::go_round_with`] for the hold `held` (since the
+    /// fifty-seventh round): the hold the window's held cue says, which
+    /// may have ended a moment before the answer is asked (the person let
+    /// the key go while the cue lingers, `crate::words::answered_hold`).
+    /// The 54th G's person held W 0.7 s into an open gate's leaf; the cue
+    /// came up at half a second and lingered, but the window asked the
+    /// way round only at its slices, the first after half a second came
+    /// after the key was let go, with no hold standing, and the line said
+    /// the way's piece alone (`go round: next turn ...`). What holds the
+    /// walker (its source, an open gate's part) and from where are the
+    /// hold's, not the walker's state now.
+    pub fn go_round_held(
+        &self,
+        held: Option<Held>,
+        feet: [f64; 3],
+        forward: [f64; 2],
+        prefer: Option<bool>,
+        way: Option<&[[f64; 3]]>,
+        no_back: bool,
+    ) -> Option<GoRound> {
         if self.opts.door_gap {
-            if let Some(g) = self.gap_aside(feet, forward, way) {
+            if let Some(g) = self.gap_aside_of(held, feet, forward, way) {
                 return Some(g);
             }
         }
-        self.go_round_falls(feet, forward, prefer, way, no_back, KEYS_FALL)
-            .or_else(|| self.go_round_falls(feet, forward, prefer, way, no_back, f64::INFINITY))
+        self.go_round_falls(held, feet, forward, prefer, way, no_back, KEYS_FALL)
+            .or_else(|| {
+                self.go_round_falls(held, feet, forward, prefer, way, no_back, f64::INFINITY)
+            })
     }
 
     /// `play_door_gap_aside_v1` (`--play-door-gap-aside`): the walker held
@@ -3085,9 +3110,21 @@ impl Walker {
         forward: [f64; 2],
         way: Option<&[[f64; 3]]>,
     ) -> Option<GoRound> {
+        self.gap_aside_of(self.held, feet, forward, way)
+    }
+
+    /// [`Walker::gap_aside`] for the hold `held` (its source names the
+    /// door's part; [`Walker::go_round_held`]).
+    pub fn gap_aside_of(
+        &self,
+        held: Option<Held>,
+        feet: [f64; 3],
+        forward: [f64; 2],
+        way: Option<&[[f64; 3]]>,
+    ) -> Option<GoRound> {
         let c = self.character.as_ref()?;
         let r = c.params.radius;
-        let (_, a, b) = self.live.open_gap(self.held?.source?)?;
+        let (_, a, b) = self.live.open_gap(held?.source?)?;
         let u = unit2(a, b)?;
         let n = [-u[1], u[0]];
         let half = ground2(a, b) / 2.0;
@@ -3216,8 +3253,10 @@ impl Walker {
         put
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn go_round_falls(
         &self,
+        held: Option<Held>,
         feet: [f64; 3],
         forward: [f64; 2],
         prefer: Option<bool>,
@@ -3253,7 +3292,7 @@ impl Walker {
                 })
         };
         // Held from behind: no back-off at all.
-        let behind = self.held.and_then(|h| h.toward).is_some_and(|t| {
+        let behind = held.and_then(|h| h.toward).is_some_and(|t| {
             ground2(c.feet, feet) <= HELD_PROGRESS
                 && t[0] * f[0] + t[1] * f[1] < GO_ROUND_BEHIND.to_radians().cos()
         });

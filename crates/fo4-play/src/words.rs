@@ -278,6 +278,17 @@ pub fn kept_words(k: &GoRoundKept, heading: Option<f64>) -> String {
     };
     let rel = ((d[1].atan2(d[0]).to_degrees() - h + 180.0).rem_euclid(360.0)) - 180.0;
     let back_alone = k.go.left.is_none() && k.go.turn == 0.0;
+    // An open gate's gap (`play_door_gap_aside_v1`) keeps its words, its
+    // side said again from the new facing (since the fifty-seventh round:
+    // the 54th G's person turned after the hold, and the side alone would
+    // have lost the gate and whether the way goes through it).
+    if k.go.aside > 0.0 && k.go.left.is_some() {
+        return crate::walker::GoRound {
+            left: Some(rel > 0.0),
+            ..k.go
+        }
+        .words();
+    }
     match k.go.left {
         Some(_) if k.go.back < 1.0 && (60.0..=120.0).contains(&rel.abs()) => if rel > 0.0 {
             "on the left"
@@ -288,6 +299,73 @@ pub fn kept_words(k: &GoRoundKept, heading: Option<f64>) -> String {
         _ if back_alone && rel.abs() > 160.0 => k.go.words(),
         _ => way_out_words(rel),
     }
+}
+
+/// The hold the way round answers ([`go_round_kept`]; viewer policy since
+/// the fifty-seventh round): the hold standing (`held`), else the last hold
+/// the window was shown (`last`: the hold, the second it was last seen
+/// standing, the feet then) while the window's held cue still says it: it
+/// had stood `held_seconds` or more by that second (the cue came up), `now`
+/// is less than `linger` seconds after it and the feet stand within
+/// `across` units on the ground of the feet then (the window's
+/// `hud::HELD_SECONDS`, `hud::HELD_LINGER`, `hud::HELD_LINGER_ACROSS`).
+/// The 54th G's person held W 0.7 s into an open gate's leaf: the window's
+/// cue came up at half a second and lingered eight, but the way round was
+/// asked only at the run's slices (every quarter second or so), the last
+/// one with the hold standing came before its half second and the next
+/// after the key was let go, so no way round was found and the line said
+/// the way's piece alone (`go round: next turn 780 units to the right`).
+#[allow(clippy::too_many_arguments)]
+pub fn answered_hold(
+    held: Option<crate::walker::Held>,
+    last: Option<(crate::walker::Held, f64, [f64; 3])>,
+    feet: [f64; 3],
+    now: f64,
+    held_seconds: f64,
+    linger: f64,
+    across: f64,
+) -> Option<crate::walker::Held> {
+    held.or_else(|| {
+        let (h, seen, at) = last?;
+        (seen - h.since >= held_seconds
+            && now >= seen
+            && now - seen < linger
+            && (feet[0] - at[0]).hypot(feet[1] - at[1]) <= across)
+            .then_some(h)
+    })
+}
+
+/// [`go_round_kept`] for the hold [`answered_hold`] gives (the window's
+/// way round since the fifty-seventh round): `probe` is asked with that
+/// hold (`Walker::go_round_held`), so a hold let go whose cue the window
+/// still draws is answered from what held the walker.
+#[allow(clippy::too_many_arguments)]
+pub fn go_round_answered(
+    state: &mut GoRoundState,
+    held: Option<crate::walker::Held>,
+    last: Option<(crate::walker::Held, f64, [f64; 3])>,
+    feet: [f64; 3],
+    heading: Option<f64>,
+    now: f64,
+    (held_seconds, linger, across): (f64, f64, f64),
+    probe: impl FnOnce(
+        Option<crate::walker::Held>,
+        [f64; 3],
+        [f64; 2],
+        Option<bool>,
+        bool,
+    ) -> Option<crate::walker::GoRound>,
+) -> Option<String> {
+    let hold = answered_hold(held, last, feet, now, held_seconds, linger, across);
+    go_round_kept(
+        state,
+        hold,
+        feet,
+        heading,
+        now,
+        held_seconds,
+        |f, d, prefer, no_back| probe(hold, f, d, prefer, no_back),
+    )
 }
 
 /// The words of the way round what holds the walker (viewer policy since
@@ -1741,6 +1819,90 @@ pub fn route_line_opening(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The 54th G (since the fifty-seventh round): a hold let go before a
+    /// slice asked the way round is answered while its cue lingers, from
+    /// the hold (not from the walker standing free), and not once the cue
+    /// is gone, nor for a hold shorter than the cue's half second.
+    #[test]
+    fn a_hold_let_go_whose_cue_lingers_is_the_one_answered() {
+        use crate::walker::Held;
+        let h = Held {
+            since: 10.0,
+            at: [0.0; 3],
+            top: None,
+            edge: false,
+            toward: Some([1.0, 0.0]),
+            source: Some(7),
+        };
+        let r = (0.5, 8.0, 60.0);
+        let ans = |held, last, feet, now| answered_hold(held, last, feet, now, r.0, r.1, r.2);
+        assert_eq!(ans(Some(h), None, [0.0; 3], 10.6), Some(h));
+        let last = Some((h, 10.7, [0.0; 3]));
+        assert_eq!(ans(None, last, [5.0, 0.0, 0.0], 10.8), Some(h));
+        assert_eq!(ans(None, last, [5.0, 0.0, 0.0], 18.8), None);
+        assert_eq!(ans(None, last, [70.0, 0.0, 0.0], 10.8), None);
+        assert_eq!(ans(None, Some((h, 10.4, [0.0; 3])), [0.0; 3], 10.8), None);
+        // The probe is asked with that hold.
+        let mut state = GoRoundState::default();
+        let mut asked = None;
+        let go = go_round_answered(
+            &mut state,
+            None,
+            last,
+            [0.0; 3],
+            Some(0.0),
+            10.8,
+            r,
+            |hold, _, _, _, _| {
+                asked = hold;
+                Some(crate::walker::GoRound {
+                    back: 0.0,
+                    left: Some(false),
+                    turn: 0.0,
+                    aside: 70.0,
+                    not_through: true,
+                })
+            },
+        );
+        assert_eq!(asked, Some(h));
+        assert_eq!(
+            go.as_deref(),
+            Some("the gate's gap is 70 units on the right, but the way does not go through this gate")
+        );
+    }
+
+    /// An open gate's gap said after the person turned more than
+    /// [`GO_ROUND_FACING`] keeps its words, the side said from the new
+    /// facing (since the fifty-seventh round; before, `on the left`).
+    #[test]
+    fn a_gap_kept_keeps_its_words_when_the_person_turns() {
+        let k = GoRoundKept {
+            feet: [0.0; 3],
+            since: 1.0,
+            side: Some([0.0, -1.0]),
+            go: crate::walker::GoRound {
+                back: 0.0,
+                left: Some(false),
+                turn: 0.0,
+                aside: 70.0,
+                not_through: false,
+            },
+            forward: [1.0, 0.0],
+        };
+        assert_eq!(
+            kept_words(&k, Some(0.0)),
+            "step 70 units aside on the right, through the gate"
+        );
+        assert_eq!(
+            kept_words(&k, Some(180.0)),
+            "step 70 units aside on the left, through the gate"
+        );
+        assert_eq!(
+            kept_words(&k, Some(-60.0)),
+            "step 70 units aside on the right, through the gate"
+        );
+    }
 
     /// The 50th L read five `blocked` lines in two minutes at one fence:
     /// from the second hold within 300 units and 60 s the line gives a new

@@ -2500,6 +2500,7 @@ fn hud_update(
     mut platform_end: Local<Option<f64>>,
     mut held_kept: Local<Option<crate::hud::HeldKept>>,
     mut held_view: Local<Option<(f64, Option<f64>)>>,
+    mut held_said: Local<Option<String>>,
     pending: Option<Res<PendingScene>>,
     windows: Query<&Window, With<PrimaryWindow>>,
     mut quads: Query<(&mut HudQuad, &mut Transform, &mut Visibility)>,
@@ -2566,38 +2567,35 @@ fn hud_update(
                 Some((_, Some(h))) => Some(h),
                 _ => view,
             };
-            let (cue, keep) = crate::hud::held_cue(
+            // The kind of thing that holds the walker, from its record type
+            // and whether its collision moves in this build; with a way to
+            // the objective, the side to go round.
+            let (cue, keep) = crate::hud::held_line(
                 seen.held.map(|h| (h.since, h.top, h.edge)),
                 seen.held.and_then(|h| h.toward),
                 view,
                 feet,
                 seen.t,
                 held_kept.take(),
+                seen.held_kind
+                    .and_then(|k| crate::hud::held_kind(k, seen.held_fixed)),
+                seen.objective_aim.as_deref(),
+                seen.go_round.as_deref(),
             );
             *held_kept = keep;
-            // The kind of thing that holds the walker, from its record type
-            // and whether its collision moves in this build.
-            let cue = cue.map(|c| {
-                match seen
-                    .held_kind
-                    .and_then(|k| crate::hud::held_kind(k, seen.held_fixed))
-                {
-                    Some(k) if !c.ends_with("no ground beyond") => format!("{c} ({k})"),
-                    _ => c,
-                }
-            });
-            // With a way to the objective, the side to go round.
-            let cue = cue.map(|c| {
-                crate::hud::blocked_with_way(
-                    c,
-                    seen.objective_aim.as_deref(),
-                    seen.go_round.as_deref(),
-                )
-            });
             platform.or(cue)
         }
         None => platform,
     };
+    // The log names each held or platform line the status line draws
+    // (measurement only, since the fifty-seventh round: a window replay's
+    // drawn line is read from its log as well as from its pictures).
+    if *held_said != platform {
+        if let Some(l) = &platform {
+            println!("play: status held line at {:.3} s of the run: {l}", seen.t);
+        }
+        *held_said = platform.clone();
+    }
     let shown = crate::hud::Shown {
         prompt: seen.prompt.clone().filter(|_| seen.aim_usable),
         confirm,

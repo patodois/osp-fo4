@@ -433,6 +433,10 @@ pub const HELD_LINGER: f64 = 8.0;
 /// block clauses in the small view and found them gone or changed by the
 /// full picture, after a short step away.
 pub const HELD_LINGER_ACROSS: f64 = 60.0;
+/// [`HELD_SECONDS`], [`HELD_LINGER`] and [`HELD_LINGER_ACROSS`] together:
+/// the window's way round answers the hold its held cue says
+/// (`fo4_play::words::go_round_answered`, since the fifty-seventh round).
+pub const HELD_REACH: (f64, f64, f64) = (HELD_SECONDS, HELD_LINGER, HELD_LINGER_ACROSS);
 
 /// Degrees either side of the view's heading within which the holding
 /// contact is said to be `ahead`; from there to 135 degrees it is at the
@@ -570,6 +574,33 @@ pub fn held_cue(
         }
         _ => (None, None),
     }
+}
+
+/// The status line's held words as the window draws them (`gpu::hud_update`,
+/// since the fifty-seventh round one function so that a test reads the
+/// drawn text): the held cue ([`held_cue`], kept as it gives), the kind of
+/// what holds the walker in brackets (`kind`, from [`held_kind`]; not
+/// after `no ground beyond`), then the way round said with it
+/// ([`blocked_with_way`]: `aim`, the objective aid's line, and `round`,
+/// the walker's way round, `crate::play::Seen::go_round`).
+#[allow(clippy::too_many_arguments)]
+pub fn held_line(
+    held: Option<(f64, Option<f64>, bool)>,
+    toward: Option<[f64; 2]>,
+    heading: Option<f64>,
+    feet: [f64; 3],
+    t: f64,
+    kept: Option<HeldKept>,
+    kind: Option<&str>,
+    aim: Option<&str>,
+    round: Option<&str>,
+) -> (Option<String>, Option<HeldKept>) {
+    let (cue, keep) = held_cue(held, toward, heading, feet, t, kept);
+    let cue = cue.map(|c| match kind {
+        Some(k) if !c.ends_with("no ground beyond") => format!("{c} ({k})"),
+        _ => c,
+    });
+    (cue.map(|c| blocked_with_way(c, aim, round)), keep)
 }
 
 impl Shown {
@@ -1075,6 +1106,86 @@ mod tests {
     /// panel at the control stairs and let go as the cue came; the 31st's
     /// person looked 3.5 to 6 s after letting go: the cue stays while the
     /// feet stay, up to eight seconds, and goes when the walker moves away.
+    /// The 54th G at 2716.6 s, the drawn line itself (since the
+    /// fifty-seventh round): the walker held 0.7 s by an open gate's leaf,
+    /// shown at each tick of the person's path (60 frames a second), the
+    /// way round asked at the run's slices (about a quarter second apart),
+    /// the last one with the hold standing before its half second and the
+    /// next after the key was let go. The line the window draws
+    /// ([`held_line`], as `gpu::hud_update` calls it, with the way round
+    /// `crate::play` asks through `fo4_play::words::go_round_answered`)
+    /// six seconds later says the gap; before, `go round: next turn 780
+    /// units to the right`.
+    #[test]
+    fn the_drawn_line_answers_a_hold_let_go_before_a_slice_asked() {
+        use fo4_play::walker::{GoRound, Held};
+        let feet = [0.0, 0.0, 0.0];
+        let hold = Held {
+            since: 10.05,
+            at: feet,
+            top: None,
+            edge: false,
+            toward: Some([1.0, 0.0]),
+            source: Some(7),
+        };
+        let aim = "objective: 4702 units - next turn 780 units to the right (way 5298, checked)";
+        // The made-up gate's part is source 7: its gap, the way not through.
+        let probe = |h: Option<Held>| {
+            h.and_then(|h| h.source)
+                .filter(|s| *s == 7)
+                .map(|_| GoRound {
+                    back: 0.0,
+                    left: Some(false),
+                    turn: 0.0,
+                    aside: 70.0,
+                    not_through: true,
+                })
+        };
+        let mut state = fo4_play::words::GoRoundState::default();
+        let (mut kept, mut last, mut round, mut drawn) = (None, None, None, None);
+        let slices = [10.26, 10.52, 10.78, 11.04];
+        let mut next = 0;
+        for i in 0..=420 {
+            let t = 10.0 + f64::from(i) / 60.0;
+            let held = (t >= hold.since && t < 10.70).then_some(hold);
+            if let Some(h) = held {
+                last = Some((h, t, feet));
+            }
+            while next < slices.len() && slices[next] <= t {
+                round = fo4_play::words::go_round_answered(
+                    &mut state,
+                    held,
+                    last,
+                    feet,
+                    Some(0.0),
+                    t,
+                    HELD_REACH,
+                    |h, _, _, _, _| probe(h),
+                );
+                next += 1;
+            }
+            let (line, keep) = held_line(
+                held.map(|h| (h.since, h.top, h.edge)),
+                held.and_then(|h| h.toward),
+                Some(0.0),
+                feet,
+                t,
+                kept.take(),
+                Some("a door"),
+                Some(aim),
+                round.as_deref(),
+            );
+            kept = keep;
+            if t >= 16.6 && drawn.is_none() {
+                drawn = Some(line);
+            }
+        }
+        assert_eq!(
+            drawn.flatten().as_deref(),
+            Some("blocked - ahead (a door) - the gate's gap is 70 units on the right, but the way does not go through this gate: next turn 780 units to the right")
+        );
+    }
+
     #[test]
     fn the_held_cue_lingers_after_the_key_is_let_go_while_the_feet_stay() {
         let feet = [0.0, 0.0, 0.0];
