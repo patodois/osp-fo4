@@ -3678,6 +3678,67 @@ turn 583 units ahead, bear right`), and the walk later reads `turn back` eight t
 52nd L's words along its record are the same row for row with the round's switches on (202 rows: the north opening
 and the footbridge).
 
+### A turn walked past, an open leaf's gap and the fork's pace (the round-56 step)
+
+**The fork's first leg.** Round 54 named two places where the sloppy fork walks part from round 51's: seeds 3
+and 5 at a first leg whose straight walk slid off (35 and 796 units on) and was walked again, seeds 2 and 10 where
+the shown way stays over a newer answer. The check now keeps what it walked instead (`walker::WayCheck::rewalk`:
+where the straight walk slid, the corners and bends walked; route_walk writes it). On round 55's build the first
+legs walked again at seed 3 (3213.3 s) and seed 5 (3210.2 s) pass and the person walks them without a hold for 24
+and 142 s after; those walks lose their time later, at one turn of the town (seed 3: from 4,500 to 3,000 units off
+the objective in 85 s against 13 to 30 s for the others, `turn back` read eight times). The time lost is the
+person walking a turn's distance and up to as much again, reading `turn back` to the turn it passed, walking back
+past it by as much and reading `turn back` again (11 such double returns in ten walks). The first-leg rule is left
+as round 53 made it.
+
+**A turn walked past.** Under `--play-turn-passed` (`play_turn_passed_cut_v1`, viewer words, in the play preset), when
+the objective aid's next turn lies more than 135 degrees off the facing (the line would say `turn back`) within 400
+units of the feet (`route::PASSED_NEAR`) and is not the way's end, and a copy of the walker walks straight from the
+feet along the way's points after that turn to the way's next turn (`walker::Walker::cut_passed_turn`, walls, steps,
+slopes and drops as the walker meets them), the shown way is cut there: it runs from the feet to the points after
+that turn (`route::passed_turn_cut`), and the line names the turn after it. The shown way's check stays as it was
+(the window stops the step of it under way). Tests `route::tests::a_turn_behind_near_the_feet_is_cut_to_the_points_after_it`,
+`walker::tests::a_turn_walked_past_gives_way_to_the_next_when_a_copy_walks_there`. Ten sloppy walks each on this
+build: fork 10 of 10, median 213.3 s, `turn back` 8 times, double returns 2, falls over 150 units 2 (round 55: 224.7
+s, 27, 11, 2; target 214.0 s, 16, 1); lift 10 of 10, median 113.4 s, 2 falls (119.4 s, 2; target 119.5 s, 3); deck
+10 of 10, 9 without a fall, median 24.4 s (as round 55). The two fork falls are round 55's, at the same seconds: off
+the large wooden deck's side past a turn said `drop ahead, next turn 212 units ahead, bear left` (seed 5) and `next
+turn 161 units to the right` (seed 10), the person passing the turn 10 to 20 degrees off its bearing. Looking for a
+drop past the turn 20 degrees either side of its bearing as well (measured, not taken) took seed 10's fall away and
+gave seed 7 one, and the fork's median went to 215.2 s.
+
+**An open leaf's gap.** The 53rd G's person, walking from the yard into the face of an open garden gate's leaf, read
+`blocked - ahead (a door) - go round: next turn 541 units to the right` (2629.9 s) and `... next turn 145 units behind
+you` (2950.0 s). Read along the record, both holds were by the open leaf with the feet 40 and 74 units off the gap's
+line and facing along it, so `play_door_gap_aside_v1` (40 units and a radius, facing within 60 degrees of across)
+left both out and the window said the way's piece after the held cue. Under
+`--play-door-gap-leaf` (`play_door_gap_open_leaf_v1`, viewer words, in the play preset; needs
+`--play-door-gap-aside`) a hold by any part of such a door standing open (the face of its open leaf, its end, a post),
+from either side and whatever the facing, with the feet within the gap's width, a radius and 40 units of its line and
+within 40 units past its ends, is told the gap's side and the units to its middle when a copy walks the step along
+the line to the middle and across, or straight across through the middle: `step 60 units aside on the right, through
+the gate` while the objective aid's way from the feet crosses the gap (or there is none), else `the gate's gap is 70
+units on the right, but the way does not go through this gate: ` and the way's piece (`walker::GoRound::not_through`,
+`walker::GAP_NOT_THROUGH`; `words::blocked_with_way`; `words::reading` reads the way's piece). Along the 53rd G's
+record the holds are now told `step 60 units aside on the right, through the gate` (yellow gate, the way crossing
+it) and `step 90 units aside on the right, through the gate` (blue gate). Test
+`walker::tests::a_hold_on_an_open_leaf_s_face_is_told_the_gap_and_whether_the_way_goes_through` (a made-up gate,
+the walker held on its open leaf's face).
+
+**The fork's pace for a person.** The 51st, 52nd and 53rd F records from the fork to the house street (610.6, 714.8
+and 817.1 s of the run) hold the forward key 93.5, 93.1 and 92.9 s over 28,256, 28,213 and 28,034 units of ground,
+302.1, 303.1 and 301.7 units a second of forward key; the median frame took 16.7 ms in all three, and after the first
+landmark the window's clock ran one second of the run to one second of the wall. The time grew between the presses:
+12.9, 15.5 and 17.7 s of the run standing per press (40, 40 and 41 presses). The build lost no time; the person held
+W as long and stood longer between holds.
+
+**The 53rd's records.** Replayed headless with their sessions' presets, the G, L and F records give the sessions'
+outputs (6 of 7 files byte for byte, `play.txt` the same without timings; last stages 2055.0, 2369.7 and 2740.4 s);
+with the round's preset their tracks and timelines are byte for byte the same and `play.txt` differs by the two new
+switch lines (the switches change words, not the run). Read along its record, the 53rd L's words are row for row the
+same with and without the round's switches (240 rows: the north opening and the footbridge), and the 49th L still
+reads `narrow crossing 591 units ahead` at 2042.2 s and `here` from 2118.2 to 2135.7 s.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;

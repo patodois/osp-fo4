@@ -498,6 +498,22 @@ window's memory (peak 5154 MB at the fork's later start, 5306 MB with round 42's
 while the small allocations grow with the run's seconds: not bounded), the lower end of the first lift ride, a
 person to play the fork's return along the roads, and round 41's leftovers.
 
+Fifty-sixth-round fixes (the fifty-third sessions; `spec/play.md`, the round-56 step): the fork's sloppy walks lost
+their time at turns of the town, not at the first leg: on round 55's build the first legs walked again at seeds 3 and
+5 are walked without a hold, and the walks are later told `turn back` to a turn they walked past, back past it by as
+much and `turn back` again (11 double returns in ten walks). Under `--play-turn-passed` (`play_turn_passed_cut_v1`, in
+the play preset) a next turn behind the facing within 400 units of the feet gives way to the turn after it when a copy
+walks straight there. Ten sloppy walks each on this build: fork 10 of 10, median 213.3 s, `turn back` 8 times, 2 falls
+(target 214.0 s, 16, 1: time and returns met, falls not: both are round 55's, off the large wooden deck's side at
+seeds 5 and 10); lift 10 of 10, median 113.4 s, 2 falls (target met); deck 10 of 10, 9 without a fall. The 53rd G's
+holds at an open gate's leaf (the feet 40 and 74 units off the gap's line, facing along it) fell outside
+`play_door_gap_aside_v1`; under `--play-door-gap-leaf` (`play_door_gap_open_leaf_v1`, in the play preset) any part of
+such a door holding the walker gets the gap's side and units, and `the way does not go through this gate` when the
+objective aid's way does not cross it. The fork's pace for a person: the 51st to 53rd F held the forward key 93 s
+each at 302 units a second over the same ground; the time grew between the presses (12.9, 15.5, 17.7 s standing per
+press). The window's footprint at the fork's ready was 3933 MB, its peak 4602 MB (the 53rd: 3960 and 4543 MB). Next: the two deck falls past a turn (a wider look for drops past the turn was measured and not taken), a
+person to try an open gate's leaf and a turn walked past, and round 54's leftovers.
+
 Fifty-fifth-round fixes (the fifty-second sessions; `spec/play.md`, the round-55 step): at the first garden gate the
 52nd G's person slid along the shut leaf's face 22 units off its line and past the end of the gate, where the fence
 beside it lies on the ground; the walking world's shut leaf did cover the drawn leaf post to post at all 13 skinned
