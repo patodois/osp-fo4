@@ -498,6 +498,24 @@ window's memory (peak 5154 MB at the fork's later start, 5306 MB with round 42's
 while the small allocations grow with the run's seconds: not bounded), the lower end of the first lift ride, a
 person to play the fork's return along the roads, and round 41's leftovers.
 
+Fifty-fourth-round fixes (the fifty-first sessions; `spec/play.md`, the round-54 step): a door whose model's sequence
+named Open moves only skinned shapes (the garden gate, 13 such doors in the town's squares) is drawn posed under
+`--play-door-skin-posed` (`play_door_skin_posed_v1`, in the play preset): its skinned shapes drawn with the load on
+the model's own nodes, at rest while the held doors' reading holds it and with every node that sequence sets at its
+last key once it lets it go, the leaf where the walking world's open collision stands; its prompt is offered again and
+the way may pass it. In the window the garden gate stands open with `close Gate`, shuts on E and opens again. With the
+gates usable and the first-leg check of round 53 unchanged, ten sloppy walks each: lift 10 of 10, median 119.4 s, 2
+falls (target 119.5 s, 3: met); fork 10 of 10, median 224.7 s, `turn back` 27 times, 2 falls (target 214.0 s, 16, 1:
+not met); deck 9 of 10 without a fall, median 24.4 s (as round 53). A first leg a solid stops within 1,000 units
+walked again bent took the lift to 118.4 s but left one fork walk held 111 times in a fence's nook (9 of 10): not
+taken. The fork's seeds 3 and 5 part from round 51 where a first leg slid 35 and 796 units on and was walked again
+bent (seed 3 then reads `turn back` eight times round one turn in the town), seeds 2 and 10 where the shown way is
+kept over a newer answer. The 51st L's block at 1788 s was the person 41 degrees off a passable first leg; the blue
+wall's second line turns 76 degrees right and says so. The 51st's four records replay as before (6 of 7 files byte for
+byte, `play.txt` without timings), and the 51st L keeps its way out of the yard and over the footbridge with the
+switch on. Open: the fork's 10.7 s and its double returns (`turn back` told to a person who passed a turn by more than
+128 units, and back again), the first leg that slides on the fork's way, the lift disk's underside and the M3 list.
+
 Fifty-third-round fixes (the fiftieth sessions again; `spec/play.md`, the round-53 step): round 52's sloppy fork walks
 were reproduced walk for walk on its head (9 of 10, median 234.9 s, `turn back` 32 times, 4 falls, 222 holds met
 against round 51's 42). They part at the first request, where round 52 walked again a first leg a solid had stopped

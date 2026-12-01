@@ -3580,6 +3580,48 @@ words are `words::cue_side`'s as before. The sloppy deck walks (seeds 1 to 10) w
 28.0 to 24.4 s: the two the words reached no longer fall; seed 2 still falls, still walking on at its earlier press's
 length past a turn said `drop past it`. Viewer policy.
 
+### Doors posed by their skin, the first leg, the step after the hand-over and the blue wall's turn (the round-54 step)
+
+**Doors that move with their bones.** A door whose model's sequence named Open moves only skinned shapes (the garden
+gate and twelve others in the town's squares) is now drawn posed under `--play-door-skin-posed`
+(`play_door_skin_posed_v1`, in the play preset; needs `--play-held-doors` and `--play-door-open-collision`). The held
+doors' drawing takes such a door as a named platform (`fo4_scene::platform::add_with`): its skinned shapes are drawn
+with the load on the model's own nodes instead of by the play cast (which leaves the doors that drawing takes,
+`fo4_scene::platform::door_drawn_as_held`), and each skinned draw is read with its skin
+(`fo4_scene::platform::skin_posed`): each bone's matrix at rest, kept only when skinning it again at rest gives the
+draw's mesh within 0.001 units, and each bone's matrix with every node the sequence sets through a transform
+interpolator at its local transform at the sequence's last key (`fo4_scene::sequence::node_locals`,
+`fo4_scene::actor::pose::node_worlds_posed`). The window draws the mesh at rest while the held doors' reading holds
+the door and posed open once it lets it go (`fo4-view` `load::door_skin_draws`, `scene::door_open_mesh`: vertices
+skinned, normals turned by the blend of their bones' turns); no swing between. The posed leaf stands where the walking
+world's open collision places it: both come from the same sequence's last key on the same node (test
+`sequence::tests::a_skinned_leaf_is_posed_by_the_bone_its_sequence_sets`). With the switch the walking world keeps no
+door as drawn still (`world::Options::door_skin_posed`), so the window offers such a door's prompt again and the
+objective aid's way may pass it like any other door; without it, the fifty-third round's fallback stands.
+
+**One first leg for both starts.** With the gates above usable, the sloppy person's ten walks of each start on round
+53's first-leg check (walked again bent only after a slide): lift 10 of 10, median 119.4 s, 2 falls (round 53: 127.8
+s, 2; the target 119.5 s is met); fork 10 of 10, median 224.7 s, `turn back` 27 times, 2 falls (as round 53; round 51:
+214.0 s, 16, 1). A first leg a solid stops within 1,000 units of the feet was also walked again bent (measured with a
+build that is not kept): the lift's median fell to 118.4 s, but one fork walk then reached a fence's nook where every
+way's first leg is stopped a few units on, was told `no way from here - go back 300 units` and returned 111 times
+without arriving (9 of 10): an arrival traded for seconds, not taken. Of the fork's walks that part from round 51's,
+seeds 3 and 5 part where a first leg slid off 35 and 796 units on and was walked again bent (seed 3 later reads `turn
+back` eight times round one turn of the town, seven of them double returns), seeds 2 and 10 where the shown way was
+kept over a newer answer; neither is told apart from the lift yard's slide (20 units on) by how far on the solid
+stopped it. No rule for the first leg changed. Viewer policy.
+
+**The first step after the lift's hand-over.** The 51st L's record read headless along its own path: the line's first
+leg from the disk ran 528 units at a bearing of 102 degrees and was checked passable; the person, facing 58 degrees,
+read `next turn 529 units ahead, bear left`, held W at 61 degrees and walked 847 units straight while every later read
+said `to the left`, and was held against a fixed piece 577 units from that leg (196 units from the way shown after
+1780.8 s). The way did not start through what the walker cannot pass; the person was off the line. Nothing changed for
+it.
+
+**The blue wall's second line.** From the 51st B's end (621.5 s) the shown way's 461-unit leg was walked headless with
+no hold, and the way turns 76 degrees to the right at its end: `then turn right` is the word for a turn over 45
+(`words::turn_after`). Nothing changed for it.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;
