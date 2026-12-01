@@ -498,6 +498,22 @@ window's memory (peak 5154 MB at the fork's later start, 5306 MB with round 42's
 while the small allocations grow with the run's seconds: not bounded), the lower end of the first lift ride, a
 person to play the fork's return along the roads, and round 41's leftovers.
 
+Fifty-seventh-round fixes (the fifty-fourth sessions; `spec/play.md`, the round-57 step): the 54th G's person, held
+0.7 s on an open gate's leaf, read the old `go round: next turn 780 units to the right` although round 56's rule gave
+the gap. The window asked the way round only at the run's slices and only for the hold standing then; none of them saw
+that short hold half a second old, while the frames had shown the held cue and kept it. The way round now answers the
+hold the held cue says, let go or not (`words::answered_hold`, `Walker::go_round_held`; viewer policy). Replayed in
+the window through the person's path, the 54th G's hold now reads `step 60 units aside on the right, through the gate,
+then next turn 548 units to the right` from 2711.1 s (drawn at 2716.5 s), the 53rd G's two holds `step 60 ...` and
+`step 110 units aside on the right, through the gate`; without the fix the same replays draw the sessions' lines. A
+later start's hand-over no longer stops the walker when a key comes in its first frame. The 54th F's three `turn
+back` lines were each a way changed under the person (a corner counted reached while the person walked straight on, a
+walk away from a turn said `to the left`, a rock refusing the way), not a turn walked past; the 54th G's footbridge
+cue came late because the way shown before the person walked past its turn was not found narrow. Neither was
+changed. The window's footprint at the fork's ready was 3584 MB (3299 to 4542 MB during the hand-over), its peak 4653 MB (the 54th: 3320 and 4621 MB). Next: the large wooden deck's falls and
+deck seed 2 (not worked this round), a way the person can reach again without turning back when it changes under
+them, a narrow stretch found on the way shown before its turn, and round 54's leftovers.
+
 Fifty-sixth-round fixes (the fifty-third sessions; `spec/play.md`, the round-56 step): the fork's sloppy walks lost
 their time at turns of the town, not at the first leg: on round 55's build the first legs walked again at seeds 3 and
 5 are walked without a hold, and the walks are later told `turn back` to a turn they walked past, back past it by as

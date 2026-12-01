@@ -3773,6 +3773,40 @@ slices of the 54th G's hold, the drawn text through `hud::held_line` and `words:
 `words::tests::a_gap_kept_keeps_its_words_when_the_person_turns`,
 `play::enabled::tests::a_command_at_the_hand_over_second_is_given_after_it`.
 
+**The 54th F's three `turn back` lines (read, not changed).** The 54th F's person read `turn back` at 3305.97 s
+(`next turn 294 units behind you, then sharp right`), 3823.37 s (`692 units behind you`) and 3895.28 s (`532 units
+behind you`) of the record; each came after about four seconds of W. In none had the person walked past a turn of the
+way shown: each time the way changed under them. At 3304.2 s the line said `next turn 148 units to the left, then turn
+right`; the corner, within 128 units of the feet, counted as reached and the line moved on to `next turn 1196 units
+ahead, bear left`; the person kept straight at the same facing, stood 268 units off the way at 3305.5 s, the newer way
+from the feet replaced it (`the shown way gives way: off it 268`, read along the record headless, which gives the
+session's line at 3305.97 s word for word) and its next turn lay behind; a solid piece held the person
+there from 3305.88 s. At 3823.4 s the person walked four seconds at a facing that took them away from a turn said `to
+the left` (its distance grew from 517 to 588 units) until the way gave way to one 361 units longer whose next turn lay
+692 units behind. At 3895.3 s a rock (the person saw it) held the person at 3894.26 s and the way was refused 33 units on by it; its
+replacement was 1,200 units longer and began 530 units back. `play_turn_passed_cut_v1` did not apply: its turn is the
+shown way's next turn walked past within 400 units, and these were the first turns of a newer way (294, 692 and 530
+units behind), two of them over its reach and the first with that piece across the straight walk. Its reach was not
+changed (no measurement for a wider one).
+
+**The 54th G's footbridge (read, not changed).** Replayed through the person's path to 2063 s, the line said `next
+turn 1878 units ahead, bear left` and, from 2058.2 s, `next turn 276 units to the left`, `237 ...`, `217 units to the
+left, then turn right`, with no narrow crossing: the way shown then was not found narrow anywhere near (its narrow
+stretches are looked for along its own points, `Walker::narrows_from`). The person held W 3.7 s straight on from 2056.8
+s, did not turn left, and the way asked again from 223 units off it at 2059.1 s found the footbridge (`narrow crossing
+522 units to the left, line up 223 units to the left`), 0.2 s later dropped again as the person walked on off it, then
+`turn back`; the feet went down by the creek from 2060.0 s. The session's line came at 2058.6 s, the same way. So G's
+cue came late: it came only with a way that passed over the boards, after the person had walked past the turn before
+it; L lined up because its way passed over them from far back. A wider reach or angle for the cue would not have made
+it speak earlier.
+
+**The 54th's records.** Replayed headless on this round's build with their sessions' presets, the G, L and F records
+give the sessions' outputs (6 of 7 files byte for byte, `play.txt` the same without timings; last stages 2257.3,
+2423.3 and 2740.4 s); with the round's preset the same (it adds no switch). Read along its record the 49th L's words
+are row for row round 56's (`narrow crossing 591 units ahead` at 2042.2 s, `here` from 2118.2 s). The window at the
+fork's later start (the 54th F's record): footprint 3584 MB at ready (3299 to 4542 MB during the hand-over), peak
+4653 MB.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;
