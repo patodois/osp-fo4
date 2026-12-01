@@ -43,6 +43,10 @@ pub struct Loaded {
         fo4_plugin::FormKey,
         Option<fo4_scene::transform::Transform>,
     )>,
+    /// `--play-door-skin-posed` with `--draw-held-doors`: each skinned draw
+    /// of a loaded door's model with its skin at rest and posed open
+    /// ([`door_skin_draws`]).
+    pub door_skins: Vec<DoorSkinDraw>,
     /// `--draw-static-leaves`: each draw a static's leaf turns
     /// ([`leaf_draws`]).
     pub leaves: Vec<LeafDraw>,
@@ -80,12 +84,19 @@ pub const SKIN_REST_TOLERANCE: f64 = 1e-3;
 fn skin_draws(
     build: &Build,
     loader: &Loader<'_>,
+    doors: &[DoorSkinDraw],
     limits: &fo4_core::Limits,
     b: &Budget,
 ) -> fo4_core::Result<Vec<SkinDraw>> {
     let mut out = Vec::new();
     let mut refused = Vec::new();
-    for c in build.chains.iter().filter(|c| !c.bones.is_empty()) {
+    // A held door's skinned draw is posed by its own reading
+    // ([`door_skin_draws`]), not by a platform's parts.
+    for c in build
+        .chains
+        .iter()
+        .filter(|c| !c.bones.is_empty() && !doors.iter().any(|d| d.draw == c.draw))
+    {
         let (Some(d), Some(&shape)) = (build.list.draws.get(c.draw), c.blocks.last()) else {
             continue;
         };
@@ -135,6 +146,114 @@ fn skin_draws(
     println!(
         "platforms: {} skinned draws read for their bones to follow the parts (play_platform_skin_follows_parts_v1), {} not{}",
         out.len(),
+        refused.len(),
+        if refused.is_empty() {
+            String::new()
+        } else {
+            format!(": {}", refused.join("; "))
+        }
+    );
+    Ok(out)
+}
+
+/// One skinned draw of a held door's model, with its skin and each bone's
+/// matrix at rest and posed by the model's sequence named Open at its last
+/// key (`play_door_skin_posed_v1`, `--play-door-skin-posed`).
+#[derive(Debug, Clone)]
+pub struct DoorSkinDraw {
+    /// Index into the build's draw list.
+    pub draw: usize,
+    /// The placed door (normalised key).
+    pub reference: fo4_plugin::FormKey,
+    pub shape: fo4_scene::actor::pose::SkinnedShape,
+    pub rest: Vec<fo4_scene::actor::pose::Affine>,
+    pub open: Vec<fo4_scene::actor::pose::Affine>,
+}
+
+/// `--play-door-skin-posed` (`play_door_skin_posed_v1`): each skinned draw
+/// of a door of `keys` (a chain with bones whose instance is the door's)
+/// with its skin read at rest and posed by the model's sequence named Open
+/// (`fo4_scene::platform::skin_posed`), kept only when skinning it again
+/// at rest gives the draw's mesh vertex for vertex within
+/// [`SKIN_REST_TOLERANCE`] and the sequence sets a node; one log line.
+fn door_skin_draws(
+    build: &Build,
+    loader: &Loader<'_>,
+    keys: &[fo4_plugin::FormKey],
+    limits: &fo4_core::Limits,
+    b: &Budget,
+) -> fo4_core::Result<Vec<DoorSkinDraw>> {
+    use fo4_scene::timeline::norm;
+    let wanted: std::collections::BTreeSet<fo4_plugin::FormKey> = keys.iter().map(norm).collect();
+    let refs: std::collections::BTreeMap<u32, fo4_plugin::FormKey> = build
+        .instances
+        .iter()
+        .map(|i| (i.index, norm(&i.reference)))
+        .collect();
+    let mut out = Vec::new();
+    let mut refused = Vec::new();
+    for c in build.chains.iter().filter(|c| !c.bones.is_empty()) {
+        let (Some(d), Some(&shape)) = (build.list.draws.get(c.draw), c.blocks.last()) else {
+            continue;
+        };
+        let Some(k) = refs.get(&d.instance).filter(|k| wanted.contains(*k)) else {
+            continue;
+        };
+        let Some(asset) = loader.assets.nodes.iter().position(|n| n.path == c.model) else {
+            refused.push(format!("draw {}: model not among the assets", c.draw));
+            continue;
+        };
+        let Some((skin, rest, open)) =
+            fo4_scene::platform::skin_posed(loader, asset, shape, "Open", limits, b)?
+        else {
+            refused.push(format!("draw {}: no skin", c.draw));
+            continue;
+        };
+        let Some(open) = open else {
+            refused.push(format!("draw {}: no Open sequence setting a node", c.draw));
+            continue;
+        };
+        let Some(mesh) = build.list.meshes.get(d.mesh) else {
+            continue;
+        };
+        let mut again = Vec::new();
+        skin.positions(&rest, &mut again);
+        let far = if again.len() == mesh.vertices.len() {
+            again
+                .iter()
+                .zip(&mesh.vertices)
+                .map(|(a, v)| {
+                    (0..3)
+                        .map(|i| (a[i] - v.position[i]).abs())
+                        .fold(0.0, f64::max)
+                })
+                .fold(0.0, f64::max)
+        } else {
+            f64::INFINITY
+        };
+        if far > SKIN_REST_TOLERANCE {
+            refused.push(format!(
+                "draw {}: skinned again at rest {} of {} vertices, {far:.2e} units off",
+                c.draw,
+                again.len(),
+                mesh.vertices.len()
+            ));
+            continue;
+        }
+        out.push(DoorSkinDraw {
+            draw: c.draw,
+            reference: k.clone(),
+            shape: skin,
+            rest,
+            open,
+        });
+    }
+    let doors: std::collections::BTreeSet<&fo4_plugin::FormKey> =
+        out.iter().map(|d| &d.reference).collect();
+    println!(
+        "doors: {} skinned draws of {} doors posed by their sequence named Open (play_door_skin_posed_v1), {} not{}",
+        out.len(),
+        doors.len(),
         refused.len(),
         if refused.is_empty() {
             String::new()
@@ -1115,7 +1234,8 @@ pub fn cell<'s>(
         Some(slot) => &mut slot.placed,
         None => &mut placed,
     };
-    let platform_actors = if drawing.platforms && !platforms.is_empty() {
+    #[allow(unused_mut)]
+    let mut platform_actors = if drawing.platforms && !platforms.is_empty() {
         let (added, actors) =
             fo4_scene::platform::add_with(&mut scene, &mut loader, platforms, placed, &budget)?;
         let keys = |v: &[fo4_plugin::FormKey]| {
@@ -1165,12 +1285,24 @@ pub fn cell<'s>(
         let (added, skinned) =
             fo4_scene::platform::add_with(&mut scene, &mut loader, &door_keys, placed, &budget)?;
         println!(
-            "doors: {} of {} loaded doors drawn as stored for the held doors' reading (play_door_drawn_as_held_v1), {} not ({} with skinned shapes left out)",
+            "doors: {} of {} loaded doors drawn as stored for the held doors' reading (play_door_drawn_as_held_v1), {} not ({} with skinned shapes {})",
             added.drawn.len(),
             door_keys.len(),
             added.not.len(),
-            skinned.len()
+            skinned.len(),
+            if drawing.held_door_skins {
+                "drawn on their own nodes, posed by their sequence named Open (play_door_skin_posed_v1)"
+            } else {
+                "left out"
+            }
         );
+        // --play-door-skin-posed (`play_door_skin_posed_v1`): the doors'
+        // skinned shapes drawn here, on their models' own nodes, and posed
+        // by the held doors' reading ([`door_skin_draws`]); the cast leaves
+        // them out (`crate::timeline`).
+        if drawing.held_door_skins {
+            platform_actors.extend(skinned);
+        }
     }
     // --timeline-ride-model: the ride's model as one more actor of the
     // cast, posed with --timeline-ride.
@@ -1406,7 +1538,7 @@ pub fn cell<'s>(
         );
     }
     steps.mark("draw list");
-    let doors = if door_keys.is_empty() {
+    let mut doors = if door_keys.is_empty() {
         Vec::new()
     } else {
         let d = held_door_draws(&build, &scene, &loader, &door_keys, &budget)?;
@@ -1431,8 +1563,20 @@ pub fn cell<'s>(
         }
         d
     };
+    let door_skins = if drawing.held_door_skins && !door_keys.is_empty() {
+        door_skin_draws(&build, &loader, &door_keys, limits, &budget)?
+    } else {
+        Vec::new()
+    };
+    // A door's skinned draw posed open keeps its world transform: its mesh
+    // is skinned again instead (`crate::scene::DoorSkinInstance`).
+    for (draw, _, open) in &mut doors {
+        if door_skins.iter().any(|d| d.draw == *draw) {
+            *open = build.list.draws.get(*draw).map(|d| d.world);
+        }
+    }
     let skins = if drawing.platform_skins && drawing.platforms && !platforms.is_empty() {
-        skin_draws(&build, &loader, limits, &budget)?
+        skin_draws(&build, &loader, &door_skins, limits, &budget)?
     } else {
         Vec::new()
     };
@@ -1803,6 +1947,7 @@ pub fn cell<'s>(
         #[cfg(feature = "script-event")]
         live,
         doors,
+        door_skins,
         leaves,
         skins,
         terrain: terrain_draws,

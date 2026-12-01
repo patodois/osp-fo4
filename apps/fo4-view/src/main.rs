@@ -232,6 +232,15 @@ fn load_scene_with<'s>(
             gpu.doors.len()
         );
     }
+    // --play-door-skin-posed: the held doors' skinned draws, posed as the
+    // held doors' reading turns (`play_door_skin_posed_v1`).
+    if !loaded.door_skins.is_empty() {
+        gpu.door_skins = scene::door_skin_instances(&loaded.build, &gpu, &loaded.door_skins);
+        println!(
+            "play: {} drawn skinned instances of the held doors kept with their skins",
+            gpu.door_skins.len()
+        );
+    }
     // --draw-platform-skins: the named platforms' skinned draws and their
     // meshes, skinned again as the parts move.
     if !loaded.skins.is_empty() {

@@ -70,6 +70,22 @@ pub fn state(i: &Instance, b: &Budget) -> Result<crate::State, Error> {
     )
 }
 
+/// Whether a placed door is one a window's held doors' drawing takes as a
+/// named platform ([`add_with`]): its base is a door record and its
+/// instance is ready under the platform state ([`state`]). A play cast
+/// that draws skinned placements leaves such a door to that drawing when
+/// it poses the door's skinned shapes (`play_door_skin_posed_v1`).
+pub fn door_drawn_as_held(i: &Instance, b: &Budget) -> Result<bool, Error> {
+    if !i
+        .base
+        .as_ref()
+        .is_some_and(|base| base.record.signature == *b"DOOR")
+    {
+        return Ok(false);
+    }
+    Ok(state(i, b)?.ready_at(crate::RuleLevel::Hypotheses))
+}
+
 /// What [`add`] did, one line each, for the window's log.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Added {
@@ -350,4 +366,85 @@ pub fn skin_at_rest(
         let s = actor::pose::SkinnedShape::read(&n, shape, &skin, &file, b)?;
         Ok(Some((s, matrices)))
     })
+}
+
+/// A door's skinned shape, rest and posed by its model's sequence named
+/// `sequence` (`play_door_skin_posed_v1`): shape block `shape` of model
+/// asset `asset` with its skin, each bone's matrix at rest on the model's
+/// own nodes ([`skin_at_rest`]'s), and each bone's matrix with every node
+/// the sequence sets through a transform interpolator at its local
+/// transform at the sequence's last key
+/// ([`crate::sequence::node_locals`], [`actor::pose::node_worlds_posed`]);
+/// the vertex weights and skin-to-bone transforms as stored. The posed
+/// matrices are `None` when the model has no such sequence or it sets no
+/// node; the whole is `None` when the asset is not a model or the shape has
+/// no skin.
+#[allow(clippy::type_complexity)]
+pub fn skin_posed(
+    loader: &Loader<'_>,
+    asset: usize,
+    shape: usize,
+    sequence: &str,
+    limits: &fo4_core::Limits,
+    b: &Budget,
+) -> Result<
+    Option<(
+        actor::pose::SkinnedShape,
+        Vec<actor::pose::Affine>,
+        Option<Vec<actor::pose::Affine>>,
+    )>,
+    Error,
+> {
+    let Some(node) = loader.assets.nodes.get(asset) else {
+        return Ok(None);
+    };
+    if node.kind != crate::AssetKind::Model {
+        return Ok(None);
+    }
+    let file = String::from_utf8_lossy(&node.path).into_owned();
+    loader.assets.with_decoded(asset, &b.child(), |d| {
+        let crate::DecodedAsset::Model(n) = d else {
+            return Ok(None);
+        };
+        let Some(skin) = fo4_nif::skin::shape_skin(&n, shape, &file, limits, b)? else {
+            return Ok(None);
+        };
+        let s = actor::pose::SkinnedShape::read(&n, shape, &skin, &file, b)?;
+        let (rest, posed) = posed_matrices(&n, &s, sequence, &file, limits, b)?;
+        Ok(Some((s, rest, posed)))
+    })
+}
+
+/// [`skin_posed`]'s matrices for a skinned shape read from `n`: at rest,
+/// and with the nodes `sequence` sets at its last key (`None`: no such
+/// sequence, or it sets no node).
+#[allow(clippy::type_complexity)]
+pub fn posed_matrices(
+    n: &fo4_nif::Nif<'_>,
+    s: &actor::pose::SkinnedShape,
+    sequence: &str,
+    file: &str,
+    limits: &fo4_core::Limits,
+    b: &Budget,
+) -> Result<(Vec<actor::pose::Affine>, Option<Vec<actor::pose::Affine>>), Error> {
+    let rest = actor::pose::Skeleton::read(n, file, limits, b)?;
+    let mut at_rest = Vec::new();
+    s.matrices(&rest, file, &mut at_rest)?;
+    let seqs = crate::sequence::sequences(n);
+    let Some(q) = seqs.iter().find(|q| q.name == sequence) else {
+        return Ok((at_rest, None));
+    };
+    let locals: BTreeMap<usize, actor::pose::Affine> =
+        crate::sequence::node_locals(n, q, f64::from(q.stop), b)?
+            .into_iter()
+            .map(|(k, t)| (k, actor::pose::Affine::from_transform(t)))
+            .collect();
+    if locals.is_empty() {
+        return Ok((at_rest, None));
+    }
+    let worlds = actor::pose::node_worlds_posed(n, file, &locals, limits, b)?;
+    let posed = actor::pose::Skeleton::of_worlds(n, worlds, file, b)?;
+    let mut out = Vec::new();
+    s.matrices(&posed, file, &mut out)?;
+    Ok((at_rest, Some(out)))
 }

@@ -173,6 +173,11 @@ pub struct Options {
     /// world the walker builds ([`crate::world::Options::door_open`];
     /// `play_door_collision_open_pose_v1`, `--play-door-open-collision`).
     pub door_open: bool,
+    /// With `door_open`: a door whose Open moves only skinned shapes is
+    /// drawn posed by its bones, so it is not kept among the doors drawn
+    /// still ([`crate::world::Options::door_skin_posed`];
+    /// `play_door_skin_posed_v1`, `--play-door-skin-posed`).
+    pub door_skin_posed: bool,
     /// With `held_doors` and `door_open`: a door standing in its open pose
     /// is open for the held doors' reading, and the person's activation
     /// closes a door that reading shows open and opens again one the
@@ -252,6 +257,7 @@ impl Default for Options {
             held_doors: false,
             held_at_load: false,
             door_open: false,
+            door_skin_posed: false,
             door_toggle: false,
             door_toggle_blocked: false,
             door_stored_open: false,
@@ -4780,6 +4786,7 @@ impl Walker {
             held_doors: self.opts.held_doors,
             held_at_load: self.opts.held_at_load,
             door_open: self.opts.door_open,
+            door_skin_posed: self.opts.door_skin_posed,
             stored_open: self.opts.door_stored_open,
             persistent: self.opts.persistent,
             light_movables: self.opts.light_movables,

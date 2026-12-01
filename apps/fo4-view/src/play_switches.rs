@@ -39,6 +39,19 @@ pub fn held_doors(_: &Switches) -> bool {
     false
 }
 
+/// Whether a door whose Open moves only skinned shapes is drawn posed by
+/// its bones (`--play-door-skin-posed`, `play_door_skin_posed_v1`).
+#[cfg(feature = "script-event")]
+pub fn door_skin_posed(s: &Switches) -> bool {
+    s.door_skin_posed
+}
+
+/// Without the interpreter: no.
+#[cfg(not(feature = "script-event"))]
+pub fn door_skin_posed(_: &Switches) -> bool {
+    false
+}
+
 /// Without the interpreter: no play option is read.
 #[cfg(not(feature = "script-event"))]
 #[derive(Debug, Clone, Default, PartialEq)]

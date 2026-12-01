@@ -367,6 +367,102 @@ pub fn door_instances(
         .collect()
 }
 
+/// A held door's skinned draw that the scripted play window draws with its
+/// mesh skinned at rest while the held doors' reading holds the door and
+/// posed by its sequence named Open once it let it go
+/// (`play_door_skin_posed_v1`, `--play-door-skin-posed`).
+#[derive(Debug, Clone)]
+#[cfg_attr(not(feature = "script-event"), allow(dead_code))]
+pub struct DoorSkinInstance {
+    /// Index into `GpuScene::instances`.
+    pub instance: usize,
+    /// Index into `GpuScene::meshes` (the mesh the instance draws).
+    pub mesh: usize,
+    /// The placed door (normalised key).
+    pub reference: fo4_plugin::FormKey,
+    pub shape: fo4_scene::actor::pose::SkinnedShape,
+    pub rest: Vec<fo4_scene::actor::pose::Affine>,
+    pub open: Vec<fo4_scene::actor::pose::Affine>,
+}
+
+/// The skinned door draws of `doors` (`crate::load::Loaded::door_skins`)
+/// with the mesh each draws in `gpu`.
+pub fn door_skin_instances(
+    build: &fo4_render::draw::Build,
+    gpu: &GpuScene,
+    doors: &[crate::load::DoorSkinDraw],
+) -> Vec<DoorSkinInstance> {
+    let by_draw: BTreeMap<usize, usize> =
+        gpu.draws.iter().enumerate().map(|(k, d)| (*d, k)).collect();
+    doors
+        .iter()
+        .filter_map(|s| {
+            let instance = *by_draw.get(&s.draw)?;
+            let d = build.list.draws.get(s.draw)?;
+            let mesh = *gpu.draw_meshes.get(&d.mesh)?;
+            Some(DoorSkinInstance {
+                instance,
+                mesh,
+                reference: s.reference.clone(),
+                shape: s.shape.clone(),
+                rest: s.rest.clone(),
+                open: s.open.clone(),
+            })
+        })
+        .collect()
+}
+
+/// A door's skinned mesh posed open: each vertex skinned by the open
+/// matrices, each normal turned by the blend of its bones' turns from rest
+/// to open (`play_door_skin_posed_v1`). The normals given are the mesh's
+/// at rest, in the same order as the skin's vertices.
+#[cfg_attr(not(feature = "script-event"), allow(dead_code))]
+pub fn door_open_mesh(
+    shape: &fo4_scene::actor::pose::SkinnedShape,
+    rest: &[fo4_scene::actor::pose::Affine],
+    open: &[fo4_scene::actor::pose::Affine],
+    normals: Option<&[[f32; 3]]>,
+) -> (Vec<[f32; 3]>, Option<Vec<[f32; 3]>>) {
+    let mut at = Vec::new();
+    shape.positions(open, &mut at);
+    let positions = at.iter().map(|v| v.map(|x| x as f32)).collect();
+    // Each bone's turn from rest to open: open rows times rest rows
+    // transposed (rotations; the scale cancels for a normal).
+    let turns: Vec<[[f64; 3]; 3]> = rest
+        .iter()
+        .zip(open)
+        .map(|(r, o)| {
+            std::array::from_fn(|i| {
+                std::array::from_fn(|j| (0..3).map(|k| o.rows[i][k] * r.rows[j][k]).sum())
+            })
+        })
+        .collect();
+    let normals = normals.map(|ns| {
+        ns.iter()
+            .zip(&shape.vertices)
+            .map(|(n, v)| {
+                let mut acc = [0f64; 3];
+                for (w, bone) in v.weights.iter().zip(v.bones) {
+                    let Some(t) = turns.get(usize::from(bone)).filter(|_| *w != 0.) else {
+                        continue;
+                    };
+                    for (i, a) in acc.iter_mut().enumerate() {
+                        *a +=
+                            f64::from(*w) * (0..3).map(|k| t[i][k] * f64::from(n[k])).sum::<f64>();
+                    }
+                }
+                let len = acc.iter().map(|x| x * x).sum::<f64>().sqrt();
+                if len > 0.0 {
+                    acc.map(|x| (x / len) as f32)
+                } else {
+                    *n
+                }
+            })
+            .collect()
+    });
+    (positions, normals)
+}
+
 /// A named platform's skinned draw that the scripted play window skins
 /// again with each bone moved by its part (`--draw-platform-skins`,
 /// `play_platform_skin_follows_parts_v1`).
@@ -658,6 +754,10 @@ pub struct GpuScene {
     /// instances of their models' shapes ([`door_instances`]; empty
     /// otherwise).
     pub doors: Vec<DoorInstance>,
+    /// The scripted play window's held doors' skinned draws
+    /// (`--play-door-skin-posed`; [`door_skin_instances`]; empty
+    /// otherwise).
+    pub door_skins: Vec<DoorSkinInstance>,
     /// The scripted play window's static leaves (`--draw-static-leaves`):
     /// the instances their leaves turn ([`leaf_instances`]; empty
     /// otherwise).
@@ -3079,5 +3179,39 @@ mod tests {
             assert_eq!(blend_factor(code as u32).unwrap(), *want);
         }
         assert!(blend_factor(11).is_err());
+    }
+
+    /// A door leaf skinned to one bone that its Open turns a quarter about
+    /// Z (`play_door_skin_posed_v1`): the open mesh's vertex and normal are
+    /// turned with it.
+    #[test]
+    fn a_door_leaf_mesh_posed_open_turns_its_vertices_and_normals() {
+        use fo4_scene::actor::pose::{Affine, SkinnedShape, SkinnedVertex};
+        let rest = vec![Affine::IDENTITY];
+        let open = vec![Affine {
+            rows: [[0., -1., 0.], [1., 0., 0.], [0., 0., 1.]],
+            ..Affine::IDENTITY
+        }];
+        let leaf = SkinnedShape {
+            bones: vec![(b"leaf".to_vec(), Affine::IDENTITY)],
+            vertices: vec![SkinnedVertex {
+                position: [10., 0., 0.],
+                weights: [1., 0., 0., 0.],
+                bones: [0; 4],
+            }],
+        };
+        let (p, n) = door_open_mesh(&leaf, &rest, &open, Some(&[[1., 0., 0.]]));
+        assert!(
+            (p[0][0]).abs() < 1e-6 && (p[0][1] - 10.).abs() < 1e-6,
+            "{p:?}"
+        );
+        let n = n.unwrap();
+        assert!(
+            (n[0][0]).abs() < 1e-6 && (n[0][1] - 1.).abs() < 1e-6,
+            "{n:?}"
+        );
+        // At rest nothing turns.
+        let (p, n) = door_open_mesh(&leaf, &rest, &rest, Some(&[[1., 0., 0.]]));
+        assert_eq!((p, n), (vec![[10., 0., 0.]], Some(vec![[1., 0., 0.]])));
     }
 }

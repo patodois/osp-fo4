@@ -116,6 +116,8 @@ pub struct Play {
     pub held_at_load: bool,
     /// `--play-door-open-collision` (`play_door_collision_open_pose_v1`).
     pub door_open: bool,
+    /// `--play-door-skin-posed` (`play_door_skin_posed_v1`).
+    pub door_skin_posed: bool,
     /// `--play-door-toggle` (`play_door_activation_toggles_v1`).
     pub door_toggle: bool,
     /// `--play-door-toggle-blocked` (`play_door_toggle_blocked_unchanged_v1`),
@@ -296,6 +298,7 @@ impl Play {
             "--play-held-doors" => &mut self.held_doors,
             "--play-held-doors-at-load" => &mut self.held_at_load,
             "--play-door-open-collision" => &mut self.door_open,
+            "--play-door-skin-posed" => &mut self.door_skin_posed,
             "--play-door-toggle" => &mut self.door_toggle,
             "--play-door-toggle-blocked" => &mut self.door_toggle_blocked,
             "--play-door-stored-open" => &mut self.door_stored_open,
@@ -505,6 +508,12 @@ impl Play {
                 "--play-door-toggle needs --play-held-doors and --play-door-open-collision".into(),
             );
         }
+        if self.door_skin_posed && !(self.held_doors && self.door_open) {
+            return Err(
+                "--play-door-skin-posed needs --play-held-doors and --play-door-open-collision"
+                    .into(),
+            );
+        }
         if self.door_toggle_blocked && !self.door_toggle {
             return Err("--play-door-toggle-blocked needs --play-door-toggle".into());
         }
@@ -643,6 +652,7 @@ impl Play {
             held_doors: self.held_doors,
             held_at_load: self.held_at_load,
             door_open: self.door_open,
+            door_skin_posed: self.door_skin_posed,
             stored_open: self.door_stored_open,
             persistent: self.persistent,
             light_movables: self.light_movables,
@@ -680,6 +690,7 @@ impl Play {
             held_doors: self.held_doors,
             held_at_load: self.held_at_load,
             door_open: self.door_open,
+            door_skin_posed: self.door_skin_posed,
             door_toggle: self.door_toggle,
             door_toggle_blocked: self.door_toggle_blocked,
             door_stored_open: self.door_stored_open,
@@ -848,6 +859,9 @@ impl Play {
         }
         if self.door_toggle {
             let _ = writeln!(report, "switch: a door whose collision stands in its open pose is open for the held doors' reading, and the person's activation closes a door that reading shows open and opens again one the person closed (--play-door-toggle, {}): {} door(s) in their open pose", crate::rules::DOOR_TOGGLE, open_pose.len());
+        }
+        if self.door_skin_posed {
+            let _ = writeln!(report, "switch: a door whose model's sequence named Open moves only skinned shapes is drawn with those shapes skinned by the bones that sequence moves (as stored while its box stands, at the sequence's last key once it left), so it is offered and walked like any other door (--play-door-skin-posed, {})", crate::rules::DOOR_SKIN_POSED);
         }
         if self.door_toggle_blocked {
             let _ = writeln!(report, "switch: the person's activation leaves a door the held doors' reading shows open as it stands while the run's scripts last blocked its activation: no close, no open given to the run (--play-door-toggle-blocked, {})", crate::rules::DOOR_TOGGLE_BLOCKED);
@@ -1052,6 +1066,16 @@ mod tests {
         assert!(b.door_toggle_blocked && b.walker_options().door_toggle_blocked);
         assert!(b.door_stored_open && b.walker_options().door_stored_open);
         assert!(b.world_options().stored_open && !t.world_options().stored_open);
+        // `play_door_skin_posed_v1`: the doors drawn posed by their skin
+        // are not kept as drawn still; it needs the held doors and the
+        // doors' open collision.
+        let k = read(
+            "--play-live-world --play-held-doors --play-door-open-collision --play-door-skin-posed",
+        )
+        .unwrap();
+        assert!(k.door_skin_posed && k.world_options().door_skin_posed);
+        assert!(k.walker_options().door_skin_posed && !t.world_options().door_skin_posed);
+        assert!(read("--play-live-world --play-held-doors --play-door-skin-posed").is_err());
         assert!(read("--play-live-world --play-held-doors --play-door-open-collision --play-door-toggle-blocked").is_err());
         assert!(read("--play-live-world --play-held-doors --play-door-open-collision --play-door-stored-open").is_err());
         assert!(read("--play-live-world --play-held-doors --play-door-toggle").is_err());

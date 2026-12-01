@@ -282,6 +282,15 @@ pub mod rules {
     /// sequence's last key, its prompt close; the person's activation
     /// closes it under the toggle (`--play-door-stored-open`).
     pub const DOOR_STORED_OPEN: &str = "play_door_stored_open_v1";
+    /// A door whose model's sequence named Open moves only skinned shapes
+    /// (no drawn shape without a skin under the nodes it sets) is drawn
+    /// with those shapes skinned by the model's own nodes, each node that
+    /// sequence sets through a transform interpolator taking its local
+    /// transform at the sequence's last key once the held doors' reading
+    /// shows the door open, as stored while it shows it closed; the
+    /// window offers its prompt and the objective aid's way uses it like
+    /// any other door (`--play-door-skin-posed`).
+    pub const DOOR_SKIN_POSED: &str = "play_door_skin_posed_v1";
     /// The worldspace's persistent references (those of its cells'
     /// persistent groups) whose stored position lies in a grid square the
     /// walking world loads join that build's scene before its collision
@@ -301,7 +310,7 @@ pub mod rules {
     /// terrain) is not taken: the walker stands, held (`--play-land-edge`).
     pub const LAND_EDGE: &str = "play_walk_held_at_land_edge_v1";
     /// Every rule above.
-    pub const ALL: [&str; 47] = [
+    pub const ALL: [&str; 48] = [
         PLAYER_FEET,
         RUN_CLOCK,
         ACTIVATE_RAY,
@@ -336,6 +345,7 @@ pub mod rules {
         DOOR_TOGGLE,
         DOOR_TOGGLE_BLOCKED,
         DOOR_STORED_OPEN,
+        DOOR_SKIN_POSED,
         WORLD_PERSISTENT_COLLISION,
         LIGHT_MOVABLE_PASSED,
         LAND_EDGE,

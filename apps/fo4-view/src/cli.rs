@@ -538,6 +538,14 @@ pub struct Drawing {
     /// them, posed by their model's sequence named Open once it has let
     /// them go, hidden before it first holds them (`crate::scene::DoorInstance`).
     pub held_doors: bool,
+    /// With `--draw-held-doors`, the play option `--play-door-skin-posed`
+    /// (`play_door_skin_posed_v1`): the held doors' skinned shapes drawn
+    /// with the held doors on their models' own nodes, posed by the bones
+    /// their sequence named Open sets once the reading lets them go
+    /// (`crate::load::door_skin_draws`, `crate::scene::DoorSkinInstance`);
+    /// the play cast leaves them out. Not a switch of its own: set from
+    /// the play options.
+    pub held_door_skins: bool,
     /// `--draw-static-fields` (`refr_static_fields_render_unchanged_v1`):
     /// the loader's render readiness sets a static's `XACT`, `XLRT`,
     /// `XOWN` and `ONAM` aside (`Loader::set_render_static_fields`).
@@ -1562,6 +1570,10 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     {
         return Err("--draw-held-doors draws the held doors of the scripted play window: it needs --play-input or --play-keys and --play-held-doors".into());
     }
+    scene.drawing.held_door_skins = scene.drawing.held_doors
+        && play
+            .as_ref()
+            .is_some_and(|p| crate::play_switches::door_skin_posed(&p.switches));
     if let Some(p) = &play {
         p.switches.check()?;
         if p.input.is_none() && p.switches.walker_only() {

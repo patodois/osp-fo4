@@ -562,6 +562,24 @@ fn cast_with(
     // path applies them first).
     if a.skinned_models {
         tl::apply(&mut scene, loader, &prepared.frame, s.level, budget)?;
+        // `--play-door-skin-posed` (`play_door_skin_posed_v1`): the doors
+        // the held doors' drawing takes as named platforms draw their
+        // skinned shapes with the load, posed by their sequence named
+        // Open; the cast leaves them out.
+        if s.drawing.held_door_skins {
+            let before = scene.instances.len();
+            let mut kept = Vec::new();
+            for i in std::mem::take(&mut scene.instances) {
+                if !fo4_scene::platform::door_drawn_as_held(&i, budget)? {
+                    kept.push(i);
+                }
+            }
+            scene.instances = kept;
+            println!(
+                "play: cast: {} doors left to the held doors' drawing (play_door_skin_posed_v1)",
+                before - scene.instances.len()
+            );
+        }
         tl::ride::add_skinned_with(
             &mut cast,
             loader,

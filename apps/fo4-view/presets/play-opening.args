@@ -72,6 +72,12 @@
 # prompt close, E closes it (play_door_stored_open_v1): the house's pocket
 # doors and the ruined front doorway.
 --play-door-stored-open
+# A door whose model's sequence named Open moves only skinned shapes (a gate
+# leaf skinned to the node that sequence turns) is drawn with that shape
+# skinned by the bones the sequence moves, at rest while its box stands and
+# at the sequence's last key once it left; its prompt is offered and the way
+# may pass it like any other door (play_door_skin_posed_v1).
+--play-door-skin-posed
 # The collision markers' boxes stand where the data places them, taken out
 # when the run disables them (play_collision_marker_boxes_v1), but a box
 # whose collision layer word is one a walking character passes stays out

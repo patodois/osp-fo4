@@ -529,6 +529,7 @@ fn begin_upload(world: &World, scene: &GpuScene) -> Result<Uploaded, String> {
 /// the thirty-ninth round).
 fn meshes_read_after_spawn(scene: &GpuScene) -> std::collections::BTreeSet<usize> {
     let mut kept: std::collections::BTreeSet<usize> = scene.skins.iter().map(|k| k.mesh).collect();
+    kept.extend(scene.door_skins.iter().map(|k| k.mesh));
     for k in &scene.terrain {
         if let Some(i) = scene.instances.get(*k) {
             kept.insert(i.mesh);
@@ -1744,10 +1745,51 @@ fn spawn_window_scene(world: &mut World) {
             .into_iter()
             .filter_map(|d| entities.get(d.instance).map(|e| (*e, d)))
             .collect();
+        // Each door's skinned draw gets a mesh of its own: the build draws
+        // one mesh for every door of the same model at rest, and each door
+        // turns on its own.
+        let mut door_skins: Vec<DoorSkinTarget> = Vec::new();
+        for k in std::mem::take(&mut scene.door_skins) {
+            let (Some(e), Some(g)) = (entities.get(k.instance).copied(), scene.meshes.get(k.mesh))
+            else {
+                continue;
+            };
+            let (open_positions, open_normals) =
+                crate::scene::door_open_mesh(&k.shape, &k.rest, &k.open, g.normals.as_deref());
+            if open_positions.len() != g.positions.len() {
+                continue;
+            }
+            let rest = GpuMesh {
+                positions: g.positions.clone(),
+                uvs: g.uvs.clone(),
+                colors: g.colors.clone(),
+                normals: g.normals.clone(),
+                indices: g.indices.clone(),
+            };
+            let handle = world
+                .resource_mut::<Assets<Mesh>>()
+                .add(bevy_mesh(rest.clone()));
+            world.entity_mut(e).insert(Mesh3d(handle.clone()));
+            door_skins.push(DoorSkinTarget {
+                reference: k.reference,
+                handle,
+                rest,
+                open_positions,
+                open_normals,
+                open: false,
+            });
+        }
+        if !door_skins.is_empty() {
+            println!(
+                "play: {} skinned door draws kept to be posed by their sequence named Open (play_door_skin_posed_v1)",
+                door_skins.len()
+            );
+        }
         if !doors.is_empty() {
             world.insert_resource(PlayDoors {
                 drawn: doors,
                 shown: std::collections::BTreeMap::new(),
+                skins: door_skins,
             });
         }
     }
@@ -3275,6 +3317,23 @@ struct PlayPlatforms {
 struct PlayDoors {
     drawn: Vec<(Entity, crate::scene::DoorInstance)>,
     shown: std::collections::BTreeMap<fo4_plugin::FormKey, Option<bool>>,
+    /// `--play-door-skin-posed` (`play_door_skin_posed_v1`): the doors'
+    /// skinned draws, their mesh skinned again at rest or posed open as
+    /// the held doors' reading turns.
+    skins: Vec<DoorSkinTarget>,
+}
+
+/// A held door's skinned draw the scripted play window poses
+/// (`play_door_skin_posed_v1`): its door, the mesh it draws with that
+/// mesh's data at rest and posed open, and whether it is drawn open now.
+#[cfg(feature = "script-event")]
+struct DoorSkinTarget {
+    reference: fo4_plugin::FormKey,
+    handle: Handle<Mesh>,
+    rest: GpuMesh,
+    open_positions: Vec<[f32; 3]>,
+    open_normals: Option<Vec<[f32; 3]>>,
+    open: bool,
 }
 
 /// What the scripted play window's drawn doors, leaves, skins and terrain
@@ -3589,7 +3648,34 @@ fn follow_doors<F: bevy::ecs::query::QueryFilter>(
     seen: &crate::play::Seen,
     doors: &mut PlayDoors,
     instances: &mut Query<CellInstance, F>,
+    meshes: &mut Assets<Mesh>,
 ) {
+    // `play_door_skin_posed_v1`: a door's skinned draw posed open once the
+    // reading let the door go, at rest while it holds it (or before).
+    for t in &mut doors.skins {
+        let open = seen.doors.get(&t.reference) == Some(&false);
+        if open == t.open {
+            continue;
+        }
+        let mut m = t.rest.clone();
+        if open {
+            m.positions.clone_from(&t.open_positions);
+            if t.open_normals.is_some() {
+                m.normals.clone_from(&t.open_normals);
+            }
+        }
+        if let Err(e) = meshes.insert(t.handle.id(), bevy_mesh(m)) {
+            eprintln!("DoorSkinMesh: {e}");
+            continue;
+        }
+        t.open = open;
+        println!(
+            "play: door {} skinned draw posed {} at {:.3} s of the run (play_door_skin_posed_v1)",
+            fo4_scene::timeline::key_text(&t.reference),
+            if open { "open" } else { "at rest" },
+            seen.t
+        );
+    }
     for (e, d) in &doors.drawn {
         let Ok((_, tag, mut vis, mut t)) = instances.get_mut(*e) else {
             continue;
@@ -4544,7 +4630,7 @@ fn play_scripted(
             watch_play(&seen, w, &casts, doors.as_deref());
         }
         if let Some(pd) = doors.as_deref_mut() {
-            follow_doors(p, &seen, pd, &mut instances);
+            follow_doors(p, &seen, pd, &mut instances, &mut meshes);
         }
         if let Some(pl) = leaves.as_deref_mut() {
             follow_leaves(p, &seen, pl, &mut instances);

@@ -340,6 +340,26 @@ pub fn block_local(
     Ok(track.words_at(time).map(|w| w.transform()))
 }
 
+/// The local transform of each node block `s` sets through a transform
+/// interpolator, at key time `time` ([`block_local`]), by block. A door
+/// skinned to its own nodes is posed open by these at the last key of its
+/// sequence named Open (`play_door_skin_posed_v1`,
+/// `crate::platform::skin_posed`).
+pub fn node_locals(
+    n: &Nif<'_>,
+    s: &Sequence,
+    time: f64,
+    b: &Budget,
+) -> Result<std::collections::BTreeMap<usize, crate::transform::Transform>> {
+    let mut out = std::collections::BTreeMap::new();
+    for block in 0..n.blocks.len() {
+        if let Some(t) = block_local(n, s, block, time, b)? {
+            out.insert(block, t);
+        }
+    }
+    Ok(out)
+}
+
 /// A collision body's chain posed by a sequence: the composition of its
 /// node transforms, root first, as stored and as the sequence poses it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -786,5 +806,76 @@ mod tests {
         let mut cyc = skinned.clone();
         cyc[2] = node("leaf", &[3, 0]);
         assert!(!rigid_shape_under(&cyc, &[0], &moved));
+    }
+
+    /// A made-up door leaf skinned to one bone, the node its sequence sets
+    /// (`play_door_skin_posed_v1`): at rest the skin gives the stored
+    /// vertex; posed at the sequence's last key it gives the vertex where
+    /// the same sequence's rigid motion of that node (the walking world's
+    /// open pose, [`chain_pose`]) puts it.
+    #[test]
+    fn a_skinned_leaf_is_posed_by_the_bone_its_sequence_sets() {
+        use crate::actor::pose::{Affine, SkinnedShape, SkinnedVertex};
+        let mut n = chain_nif();
+        // The node tree hangs from the root node (block 3).
+        n.roots = vec![3];
+        let b = Budget::new(1 << 20);
+        let l = fo4_core::Limits::default();
+        // The bone `part` stands at (15, 0, 0) at rest; its skin-to-bone
+        // transform is the inverse of that.
+        let to_bone = Affine {
+            translation: [-15., 0., 0.],
+            ..Affine::IDENTITY
+        };
+        let vertex = |p: [f64; 3]| SkinnedVertex {
+            position: p,
+            weights: [1., 0., 0., 0.],
+            bones: [0; 4],
+        };
+        let leaf = SkinnedShape {
+            bones: vec![(b"part".to_vec(), to_bone)],
+            vertices: vec![vertex([15., 3., 0.]), vertex([18., 0., 0.])],
+        };
+        let (rest, posed) =
+            crate::platform::posed_matrices(&n, &leaf, "S", "leaf", &l, &b).unwrap();
+        let mut at = Vec::new();
+        leaf.positions(&rest, &mut at);
+        for (a, v) in at.iter().zip(&leaf.vertices) {
+            assert!(
+                (0..3).all(|i| (a[i] - v.position[i]).abs() < 1e-9),
+                "{at:?}"
+            );
+        }
+        let posed = posed.expect("the sequence sets the bone");
+        leaf.positions(&posed, &mut at);
+        // A quarter turn about Z at the bone: (0, 3) from it goes to
+        // (-3, 0), (3, 0) to (0, 3).
+        let want = [[12., 0., 0.], [15., 3., 0.]];
+        for (a, w) in at.iter().zip(want) {
+            assert!((0..3).all(|i| (a[i] - w[i]).abs() < 1e-6), "{at:?}");
+        }
+        // The walking world's rigid open pose of the same node agrees.
+        let s = &sequences(&n)[0];
+        let c = chain_pose(&n, s, &[3, 4], false, f64::from(s.stop), &b)
+            .unwrap()
+            .unwrap();
+        let motion = c.posed.compose(crate::leaf::inverse(c.stored));
+        for (v, a) in leaf.vertices.iter().zip(&at) {
+            let r = motion.apply(v.position);
+            assert!((0..3).all(|i| (a[i] - r[i]).abs() < 1e-6), "{r:?} {a:?}");
+        }
+        // Another sequence name: no posed matrices.
+        let (_, none) =
+            crate::platform::posed_matrices(&n, &leaf, "Close", "leaf", &l, &b).unwrap();
+        assert!(none.is_none());
+        // The converted transform reads the words as the skin's map does.
+        let t = crate::transform::Transform {
+            rotation: [[0., 1., 0.], [-1., 0., 0.], [0., 0., 1.]],
+            translation: [1., 2., 3.],
+            scale: 1.,
+        };
+        let a = Affine::from_transform(t);
+        assert_eq!(a.apply([1., 0., 0.]), t.apply([1., 0., 0.]));
+        assert_eq!(a.apply([0., 1., 0.]), t.apply([0., 1., 0.]));
     }
 }

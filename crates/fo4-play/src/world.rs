@@ -202,6 +202,13 @@ pub struct Options {
     /// `--play-door-stored-open`). Off: such a door has no state at load,
     /// as before.
     pub stored_open: bool,
+    /// With [`Options::door_open`], a door whose model's sequence named
+    /// Open moves only skinned shapes is not kept in
+    /// [`Built::drawn_still`]: a window that poses such a door's skinned
+    /// shapes by the bones that sequence moves draws it as it stands
+    /// (`play_door_skin_posed_v1`, `--play-door-skin-posed`). Off: such a
+    /// door is kept there, as in the fifty-third round.
+    pub door_skin_posed: bool,
     /// With [`Options::around`] above 0, the worldspace's persistent
     /// references standing in the loaded grid squares join the cell build
     /// before its collision is read, as the drawing joins them
@@ -987,7 +994,7 @@ fn build_with<'s>(
                     open_pose.insert(k.clone());
                     // Not counted in the report: the run's outputs stay
                     // as before (only the window and the aid read it).
-                    if let Some(at) = open.drawn_still {
+                    if let Some(at) = open.drawn_still.filter(|_| !o.door_skin_posed) {
                         drawn_still.insert(k.clone(), at);
                     }
                     bump(&mut counts, "doors in their open pose in the walking world");

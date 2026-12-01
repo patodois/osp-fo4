@@ -42,6 +42,15 @@ impl Affine {
             scale: self.scale * local.scale,
         }
     }
+    /// The same map as a [`crate::transform::Transform`], which holds the
+    /// rows transposed (`crate::transform::Transform::from_fields`).
+    pub fn from_transform(t: crate::transform::Transform) -> Self {
+        Self {
+            rows: std::array::from_fn(|i| std::array::from_fn(|j| t.rotation[j][i])),
+            translation: t.translation,
+            scale: t.scale,
+        }
+    }
     /// A node's local transform from its decoded Translation, Rotation and
     /// Scale fields; non-finite words are refused.
     pub fn from_fields(fields: &[fo4_nif::Field], file: &str) -> Result<Option<Self>> {
@@ -117,6 +126,42 @@ pub fn node_worlds_with(
     l: &Limits,
     b: &Budget,
 ) -> Result<BTreeMap<usize, Affine>> {
+    node_worlds_by(n, file, l, b, |i, local| {
+        match (local, translations.get(&i)) {
+            (Some(local), Some(t)) => Some(Affine {
+                translation: *t,
+                ..local
+            }),
+            (local, _) => local,
+        }
+    })
+}
+
+/// [`node_worlds`] with the local transform of each node block in `locals`
+/// replaced by the given one (a sequence's key on a node, a door's skinned
+/// leaf posed open: `crate::platform::skin_posed`); a node without stored
+/// transform words keeps adding nothing.
+pub fn node_worlds_posed(
+    n: &Nif<'_>,
+    file: &str,
+    locals: &BTreeMap<usize, Affine>,
+    l: &Limits,
+    b: &Budget,
+) -> Result<BTreeMap<usize, Affine>> {
+    node_worlds_by(n, file, l, b, |i, local| {
+        local.map(|stored| locals.get(&i).copied().unwrap_or(stored))
+    })
+}
+
+/// [`node_worlds`] with each node's local transform as `local` gives it
+/// from the block and its stored one (`None`: the node adds nothing).
+fn node_worlds_by(
+    n: &Nif<'_>,
+    file: &str,
+    l: &Limits,
+    b: &Budget,
+    local: impl Fn(usize, Option<Affine>) -> Option<Affine>,
+) -> Result<BTreeMap<usize, Affine>> {
     let mut out = BTreeMap::new();
     let mut stack: Vec<(usize, Affine, u64)> = Vec::new();
     b.reserve(&mut stack, n.roots.len(), file, 0)?;
@@ -142,13 +187,9 @@ pub fn node_worlds_with(
                 i,
             ));
         }
-        let world = match (Affine::from_fields(fields, file)?, translations.get(&i)) {
-            (Some(local), Some(t)) => parent.compose(&Affine {
-                translation: *t,
-                ..local
-            }),
-            (Some(local), None) => parent.compose(&local),
-            (None, _) => parent,
+        let world = match local(i, Affine::from_fields(fields, file)?) {
+            Some(local) => parent.compose(&local),
+            None => parent,
         };
         b.charge(96, file, 0)?;
         out.insert(i, world);
