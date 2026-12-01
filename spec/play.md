@@ -3485,6 +3485,54 @@ milliseconds more. The 49th L's record cut at 1830 s, played in the window unpac
 from there, once at 16.7 ms a frame and once at 39.8 ms, gives the same outputs byte for byte (`play.txt` without its
 timings) as each other and as `play_run` (276 stages): One step for everything that moves, seen in the window.
 
+### A refused leg bent off what it brushes, the first along its folded corners and a block met again (the fiftieth-session step)
+
+**The lift yard's way out.** On the 50th L the line led through the yard's middle as round 51 meant, and at the
+yard's north-end billboard it turned to `turn back, next turn 670 units behind you` and a way about 10,000 units
+longer round the yard's west side. Read again headless from where the person stood (`route_walk` along the record to
+1896 s, then the line followed): the check of the newest answer walked its copy straight from the feet to the first
+turn told of, the corner at the yard's way out 1,017 units on, and the copy slid 20 units along a fixed piece of the
+opening (more than the one radius `walker::CHECK_SLIDE_RADII` allows), where the way's legs from other places had
+passed it. The place was refused, kept refused for the session (`route::Refused`), and every later search went round
+it: the west way down the bank, through the creek's shallow water beside the footbridge and on to a garden fence.
+Neither the real drop at the yard's north end nor the fall limit refused the short way. A leg whose straight walk
+slides off or is stopped by a solid is now walked again bent off the solid it brushes (`Walker::bend_point`: where a
+walker standing on the leg touches a steep solid deepest, moved across the leg along the solids' push, in steps of
+`walker::CORNER_STEP` up to `walker::CORNER_MOVE_MOST`, to the first place with a radius of room, else the first that
+touches nothing, on the leg's ground), and the first leg from the feet along the way's own corners folded into the
+first turn told of (`route::first_corner`), each bent so; the leg passes when that walk reaches its end. A wall
+across a leg (no push across it, or no room within reach) is refused as before. The way shown and its words are
+unchanged: only what the check refuses changes. From where the 50th L stood the line now keeps the way through the
+yard's way out and over the footbridge, and the autopilot following it from there reaches the street 41.9 s later
+with no fall (the yard's way out after 3.0 s, the footbridge after 19.4 s); in the window, replaying the 50th L's
+record, the way of 13,130 units stays shown at 1895.7 s where round 51's gave way to `turn back` and 23,743 units.
+The sloppy person's lift walks are shorter with it and its fork walks longer (`docs/next-steps.md`, the
+fifty-second-round paragraph). Viewer policy.
+
+**The garden fence.** From 2405 s of the 50th L every way of each request was refused at the fence pieces either side
+of a garden gate (blocked; the gate itself stood open in the walking world, its leaf swung aside) and the way shown
+was the refused one that got nearest the goal (`walker::best_refused`, the thirty-seventh-session step), its hold
+said as `back off 200 units`: the check had refused what the walker could not pass, and the line still led there.
+With the refused legs walked bent, the fourth answer from the same place passes the check (6,054 units ahead, round
+the fence's north end) and is shown, and the autopilot following the line reaches the street 20.5 s later (round
+51's line first showed the refused way, held 2,698 units on, and its autopilot arrived 22.0 s later after asking
+again). When every way is refused the refused one nearest the goal is still shown, its hold said. The gate the person pressed E at is drawn as stored and never
+moved: its model's one drawn shape is skinned to the bones its sequence named Open moves (its collision's moving
+part is read and stands in its open pose), and the held doors' drawing (`play_door_drawn_as_held_v1`) poses rigid
+shapes only, so its prompt changed between `close` and `open` with no visible change. Not changed this round.
+
+**A block met again.** On the 50th L the person read five `blocked` lines in two minutes at one fence, each with a way
+round. From the second hold within `words::BLOCKED_AGAIN_NEAR` (300) units and `words::BLOCKED_AGAIN_SECONDS` (60) of
+an earlier one (each counted once it has lasted as long as the held cue waits), the window refuses the held place for
+the session, asks for a new way from the feet and says it, `blocked - ... - new way: <its first instruction>`; when
+no way from there passes the check, `no way from here - go back N units`, N the distance on the ground back to where
+the way shown before was asked from and at least 300 (a hold farther off is a block of its own, and the way is asked
+again from there; `words::BlockedAgain`, `words::blocked_again_words`). Only the person's holds count: at a later
+start not those of the recorded seek before the hand-over. The sloppy person in `route_walk` reads both. Along the
+50th L's record read again the line says `no way from here - go back 300 units` at the garden fence at 2482.9,
+2529.7 and 2562.0 s, where the 50th read `blocked - ahead (a fixed piece) - back off 200 units`, `way out: sharp
+right` and the sides. Viewer policy.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;
@@ -3506,7 +3554,8 @@ timings) as each other and as `play_run` (276 stages): One step for everything t
   and with `--play-held-doors-at-load` a door the person opens that stores no `ONAM` counts as closed from load
   (the door-shut step). A door's opening by a person's activation is read only for the doors the caller names.
 - Doors are drawn only with `--draw-held-doors`, and only those the held doors' reading has held; the swing is not
-  played (shut, then at the sequence's last key).
+  played (shut, then at the sequence's last key). A door whose drawn shapes are skinned to the bones its sequence
+  moves is drawn as stored whatever its state (the fiftieth-session step's garden gate).
 - Moving collision with a node (an animated door, a platform) is modelled only for the references the caller
   names (above); the live world moves only what the run moves.
 - A person's keys drive `play_run`'s walker in the window (`--play-keys`), checked by the synthetic person, the

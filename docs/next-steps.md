@@ -498,6 +498,31 @@ window's memory (peak 5154 MB at the fork's later start, 5306 MB with round 42's
 while the small allocations grow with the run's seconds: not bounded), the lower end of the first lift ride, a
 person to play the fork's return along the roads, and round 41's leftovers.
 
+Fifty-second-round fixes (the fiftieth sessions; `spec/play.md`, the fiftieth-session step): at the lift yard's
+north-end billboard the 50th L's line turned to `turn back` and a way about 10,000 units longer round the yard's west
+side because the check of a newer answer walked its copy straight from the feet to the first turn told of, slid 20
+units along a fixed piece of the yard's way out and that place stayed refused for the session (not the real 337-unit
+drop, not the fall limit); the same check later refused every way through a garden gate standing open at the fence
+pieces beside its opening, and the refused way shown led to the fence. A leg whose straight walk slides off or is
+stopped by a solid is now walked again bent off the solid it brushes, the first leg along the way's own corners
+folded into the first turn (`Walker::bend_point`, `route::first_corner`); a wall across a leg is refused as before.
+From where the 50th L stood the line keeps the way out of the yard and over the footbridge (the autopilot reaches the
+street 41.9 s later, the yard's way out after 3.0 s and the footbridge after 19.4 s), and from the garden a way
+round the fence's north end passes the check at the first request (20.5 s to the street). A block met again (the second
+hold within 300 units and 60 s) asks for a new way from the feet with the held place refused and says `blocked -
+... - new way: ...`, or `no way from here - go back N units`, N at least 300 (`words::BlockedAgain`).
+Seeds 1 to 10 against round 51's line: lift 10 of 10 both, median 118.7 and 133.4 s,
+falls over 150 units 2 and 4 (the yard's way out reached in 28.7 and 29.4 s at the median); deck 10 of 10, median
+28.0 s, 7 without a fall, both; fork 9 and 10 of 10, median 234.9 and 214.0 s, falls 4 and 1: the walks part at the
+fork's first request, where a leg round 51 refused now passes bent, and the sloppy person, walking the straight legs
+it is told, is held more (32 `turn back` reads against 16; one walk stood at a garden fence reading `no way from
+here` and then the way's own hold for the rest of its 720 s). Along the 49th L's record `narrow crossing` is
+said from 2042.2 s (591 units ahead) and `here` from 2118.2 s to the far bank. The 50th's four records replay SAME (L to 2012.8 s, 278 stages; F and D to 2740.4 s, 289; B to 613.2 s, 173). Open: the
+garden gate is drawn as stored and never moved (its one drawn shape is skinned to the bones its Open sequence moves;
+the held doors' drawing poses rigid shapes only), so its prompt changes with no visible change; the fork's sloppy
+walks (a bent leg's corner is not put into the way shown, so the person is told the straight leg the check had to
+bend); the deck's 8 of 10 without a fall (7); the lift disk's underside and the M3 list.
+
 Fifty-first-round fixes (the forty-ninth sessions; `spec/play.md`, the forty-ninth-session step): the 49th L never read
 `narrow crossing` because the way shown from far back kept its narrow stretches looked for only over its first 6,000
 units; they are now looked for from the feet's place along the way (along the 49th L's record `narrow crossing 339
