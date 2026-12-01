@@ -607,6 +607,31 @@ pub fn next_turn_folding(
     turn_on(points, feet, fold, ARRIVE)
 }
 
+/// The index in `points` of the way's own first corner after the leg
+/// nearest the feet (a later leg wins a tie, as [`next_turn`] finds it),
+/// corners within [`TURN_REACHED`] of the feet counted as reached; `None`
+/// for a way of fewer than two points.
+pub fn first_corner(points: &[[f64; 3]], feet: [f64; 3]) -> Option<usize> {
+    if points.len() < 2 {
+        return None;
+    }
+    let mut seg = 0;
+    let mut best = f64::INFINITY;
+    for i in 0..points.len() - 1 {
+        let (q, _) = nearest_on_segment(feet, points[i], points[i + 1]);
+        let d = ground(feet, q);
+        if d <= best + 1e-9 {
+            best = d;
+            seg = i;
+        }
+    }
+    let mut k = seg + 1;
+    while k + 1 < points.len() && ground(feet, points[k]) < TURN_REACHED {
+        k += 1;
+    }
+    Some(k)
+}
+
 /// How near the feet (game units on the ground) a turn of the
 /// simplified way ([`turns`]) counts as reached and the line names the
 /// one after it (a viewer's policy since the forty-third round: the

@@ -386,6 +386,14 @@ pub struct Settled {
     pub loops: usize,
 }
 
+/// How far along a leg (units) the samples [`Walker::bend_point`] looks
+/// for a brushed solid at are spaced.
+pub const LEG_STEP: f64 = 8.0;
+
+/// How near a leg's ends (units on the ground) [`Walker::bend_point`]
+/// leaves its samples out: the corners there were settled already.
+pub const LEG_END_KEPT: f64 = 48.0;
+
 /// Cuts out of `points` each stretch after which the way comes back within
 /// [`LOOP_NEAR`] of a point it passed, more than [`LOOP_LONGER`] times that
 /// distance further along it (the ends kept). Returns how many were cut.
@@ -668,6 +676,11 @@ pub const ROOM_SLIDE_SIDE: f64 = 4.0;
 pub struct WayWalk {
     c: Character,
     next: usize,
+    /// The way's own first corner after the leg nearest the feet, when the
+    /// next turn told of lies past it (corners folded into the turn).
+    own: Option<usize>,
+    /// The first leg (from the feet) not walked yet.
+    first: bool,
     pub out: WayCheck,
     pub done: bool,
 }
@@ -2311,9 +2324,12 @@ impl Walker {
         let next = crate::route::next_turn(points, c.feet)
             .and_then(|t| points.iter().position(|p| *p == t.at))
             .unwrap_or(1);
+        let own = crate::route::first_corner(points, c.feet).filter(|&k| k < next);
         Some(WayWalk {
             c,
             next,
+            own,
+            first: true,
             out: WayCheck {
                 checked: 0.0,
                 whole: false,
@@ -2350,18 +2366,84 @@ impl Walker {
             if walk.out.checked >= until {
                 return false;
             }
+            let own = walk.own.take();
+            let first = std::mem::replace(&mut walk.first, false);
+            let next = walk.next;
             let c = &mut walk.c;
             let from = c.feet;
             // Brushing along a wall is walking: only a stop, a drop or a
             // slide of several radii off the leg refuses it. A leg the
-            // straight walk slides off stays refused (since the
-            // forty-fifth round, as before the forty-fourth: a copy steered
-            // round the slide passed ways through narrow gaps beside a
-            // creek, the refused place was not kept, and the 43rd F's way
-            // by the wooden bridge was turned back twice where round 43's
-            // way, round the gap, went on).
+            // straight walk slides off was refused whatever lay beside it
+            // from the forty-fifth round (as before the forty-fourth: a
+            // copy steered round the slide passed ways through narrow gaps
+            // beside a creek, the refused place was not kept, and the 43rd
+            // F's way by the wooden bridge was turned back twice where
+            // round 43's way, round the gap, went on).
             let slide = slide_radii * c.params.radius;
-            let p = c.walk_toward_falls(world, *to, slide, KEYS_FALL);
+            let before = Some(c.clone());
+            let mut p = c.walk_toward_falls(world, *to, slide, KEYS_FALL);
+            // Since the fifty-second round (a viewer's policy): a leg whose
+            // straight walk slides off or is stopped by a solid is walked
+            // again bent off the solid it brushes (`Walker::bend_point`: a
+            // corner with a radius of room, on the leg's ground), and the
+            // first leg from the feet along the way's own corners folded
+            // into the first turn told of, each bent so. The 50th L's
+            // straight walk to the lift yard's way out slid 20 units along a
+            // fixed piece of the opening, the place was kept refused for the
+            // session and every later way went round the yard's west side;
+            // later, every way through a garden gate standing open was
+            // refused at the fence pieces either side of its opening and the
+            // way shown led to the fence.
+            if let (
+                Some(mut k),
+                false,
+                Some(
+                    fo4_walk::controller::ProbeStop::Slid
+                    | fo4_walk::controller::ProbeStop::Blocked,
+                ),
+            ) = (before, p.reached, p.stop)
+            {
+                let corners = if first {
+                    &points[own.unwrap_or(next)..=next]
+                } else {
+                    &points[next..=next]
+                };
+                let mut q = None;
+                for corner in corners {
+                    if !self.loaded_at(*corner) {
+                        break;
+                    }
+                    let start = k.clone();
+                    let mut r = k.walk_toward_falls(world, *corner, slide, KEYS_FALL);
+                    if let (
+                        false,
+                        Some(
+                            fo4_walk::controller::ProbeStop::Slid
+                            | fo4_walk::controller::ProbeStop::Blocked,
+                        ),
+                        Some(bend),
+                    ) = (r.reached, r.stop, self.bend_point(start.feet, *corner))
+                    {
+                        let mut k2 = start;
+                        if k2.walk_toward_falls(world, bend, slide, KEYS_FALL).reached {
+                            let r2 = k2.walk_toward_falls(world, *corner, slide, KEYS_FALL);
+                            if r2.reached {
+                                k = k2;
+                                r = r2;
+                            }
+                        }
+                    }
+                    let reached = r.reached;
+                    q = Some(r);
+                    if !reached {
+                        break;
+                    }
+                }
+                if let Some(r) = q.filter(|r| r.reached) {
+                    *c = k;
+                    p = r;
+                }
+            }
             walk.out.checked += ground(from, p.feet);
             walk.next += 1;
             if !p.reached {
@@ -3264,6 +3346,70 @@ impl Walker {
             }
         }
         out
+    }
+
+    /// Where a leg from `a` to `b` is bent off a solid it brushes (since
+    /// the fifty-second round, a viewer's policy, for the check of the
+    /// way, [`Walker::check_way_more`]): the place along the leg
+    /// ([`LEG_STEP`] apart, [`LEG_END_KEPT`] from its ends) where a walker
+    /// standing on it touches a steep solid deepest (`Walker::crowded` with
+    /// no room added), moved off across the leg along the solids' push, in
+    /// steps of [`CORNER_STEP`] up to [`CORNER_MOVE_MOST`], to the first
+    /// place with a radius of room (else the first one touching nothing) on
+    /// the leg's ground (within [`NARROW_DROP`] of its height). `None` when
+    /// the leg touches nothing, meets a solid head on (no push across it)
+    /// or no such place is found.
+    pub fn bend_point(&self, a: [f64; 3], b: [f64; 3]) -> Option<[f64; 3]> {
+        let r = self.character.as_ref()?.params.radius;
+        let ground = |q: [f64; 3]| self.ground_below_way([q[0], q[1], q[2] + NARROW_SIDE_FROM]);
+        let len = ground2(a, b);
+        let t = unit2(a, b)?;
+        if len <= 2.0 * LEG_END_KEPT {
+            return None;
+        }
+        // The deepest touch along the leg, its push across it.
+        let mut best: Option<([f64; 3], [f64; 2], f64)> = None;
+        let mut u = LEG_END_KEPT;
+        while u <= len - LEG_END_KEPT {
+            let f = u / len;
+            let p = [
+                a[0] + (b[0] - a[0]) * f,
+                a[1] + (b[1] - a[1]) * f,
+                a[2] + (b[2] - a[2]) * f,
+            ];
+            if !self.loaded_at(p) {
+                break;
+            }
+            if let Some(push) = self.crowded(p, 0.0) {
+                let along = push[0] * t[0] + push[1] * t[1];
+                let across = [push[0] - along * t[0], push[1] - along * t[1]];
+                let depth = across[0].hypot(across[1]);
+                if depth > 1e-6 && best.is_none_or(|x| depth > x.2) {
+                    best = Some((p, [across[0] / depth, across[1] / depth], depth));
+                }
+            }
+            u += LEG_STEP;
+        }
+        let (p, dir, _) = best?;
+        let (h, _) = ground(p)?;
+        let mut first = None;
+        let mut d = CORNER_STEP;
+        while d <= CORNER_MOVE_MOST + 1e-9 {
+            let q = [p[0] + dir[0] * d, p[1] + dir[1] * d, p[2]];
+            if let Some((hq, _)) = ground(q) {
+                if (hq - h).abs() <= NARROW_DROP {
+                    let q = [q[0], q[1], p[2] + (hq - h)];
+                    if self.crowded(q, 0.0).is_none() {
+                        first = first.or(Some(q));
+                        if self.crowded(q, r).is_none() {
+                            return Some(q);
+                        }
+                    }
+                }
+            }
+            d += CORNER_STEP;
+        }
+        first
     }
 
     /// Where a corner of the way at `p` stands off a drop beside it (a
@@ -6413,16 +6559,44 @@ mod tests {
     /// toward the leg's end got through (round 44), so the gap was not
     /// refused nor kept, and the way went on through it. A leg the straight
     /// walk slides off by more than [`CHECK_SLIDE_RADII`] radii is refused
-    /// at the slide, as before the forty-fourth round.
+    /// at the slide when no bend off what it brushes, with a radius of room
+    /// (`Walker::bend_point`, since the fifty-second round), walks it.
     #[test]
     fn a_leg_the_straight_walk_slides_off_is_refused() {
-        let way = [[500.0, 0.0, 0.0], [2000.0, 0.0, 0.0]];
+        // A leg after the first.
+        let way = [[500.0, 0.0, 0.0], [500.0, 300.0, 0.0], [2000.0, 300.0, 0.0]];
         // A post whose side meets the walker's line a little off its
-        // centre: the straight walk slides off it by more than a radius.
-        let w = walled_solids(&[post(1000.0, 8.0, 30.0)]);
+        // centre, in a passage of thick walls a walker's width apart: the
+        // straight walk is held there and no bend has room.
+        let side = |y0: f64, y1: f64| -> Vec<[f64; 3]> {
+            (0..8)
+                .map(|i| {
+                    [
+                        if i & 1 == 0 { 900.0 } else { 1100.0 },
+                        if i & 2 == 0 { y0 } else { y1 },
+                        if i & 4 == 0 { 0.0 } else { 200.0 },
+                    ]
+                })
+                .collect()
+        };
+        let w = walled_solids(&[
+            post(1000.0, 308.0, 30.0),
+            side(316.0, 420.0),
+            side(180.0, 284.0),
+        ]);
+        assert!(w.bend_point(way[1], way[2]).is_none());
         let c = w.check_way_with(&way, 4000.0, CHECK_SLIDE_RADII).unwrap();
         let (at, stop, _) = c.refused.clone().expect("refused at the slide");
-        assert_eq!(stop, Some(fo4_walk::controller::ProbeStop::Slid));
+        assert!(
+            matches!(
+                stop,
+                Some(
+                    fo4_walk::controller::ProbeStop::Slid
+                        | fo4_walk::controller::ProbeStop::Blocked
+                )
+            ),
+            "{stop:?}"
+        );
         assert!(!c.whole);
         assert!((at[0] - 1000.0).abs() < 120.0, "{at:?}");
         // With room beside the post (no slide), the leg passes.
@@ -6431,6 +6605,64 @@ mod tests {
             .check_way_with(&way, 4000.0, CHECK_SLIDE_RADII)
             .unwrap();
         assert!(c.refused.is_none() && c.whole, "{c:?}");
+    }
+
+    /// The 50th L's straight walk to the lift yard's way out slid off a
+    /// fixed piece of the opening while the way's own corners passed it,
+    /// and the place was kept refused for the session: the first turn
+    /// told of whose straight walk slides is checked along the way's
+    /// corners folded into it (since the fifty-second round).
+    #[test]
+    fn a_first_turn_whose_straight_walk_slides_is_checked_along_the_folded_corners() {
+        let w = walled_solids(&[post(1000.0, 8.0, 30.0)]);
+        let feet = w.character.as_ref().unwrap().feet;
+        // A corner 60 units off the straight line: folded into the turn.
+        let way = [feet, [1000.0, -60.0, 0.0], [2000.0, 0.0, 0.0]];
+        assert_eq!(crate::route::next_turn(&way, feet).unwrap().at, way[2]);
+        let c = w.check_way(&way, 4000.0).unwrap();
+        assert!(c.refused.is_none() && c.whole, "{c:?}");
+        // Corners that do not pass are refused as before.
+        let into = [feet, [1000.0, 8.0, 0.0], [2000.0, 0.0, 0.0]];
+        let c = w.check_way(&into, 4000.0).unwrap();
+        assert!(c.refused.is_some(), "{c:?}");
+    }
+
+    /// A leg along which a walker would touch a wall beside it is checked
+    /// bent off the wall, a radius of room about the bend (since the
+    /// fifty-second round); a wall across a leg is refused as before.
+    #[test]
+    fn a_first_leg_that_slides_is_checked_bent_off_what_it_brushes() {
+        let w = walled_hulls(&[[900.0, 1100.0, 10.0, 40.0]]);
+        let feet = w.character.as_ref().unwrap().feet;
+        let r = w.character.as_ref().unwrap().params.radius;
+        assert!(w.crowded([1000.0, 0.0, 0.0], 0.0).is_some());
+        let q = w.bend_point(feet, [2000.0, 0.0, 0.0]).unwrap();
+        assert!(q[0] > 900.0 && q[0] < 1100.0, "{q:?}");
+        assert!(
+            q[1] <= 10.0 - 2.0 * r && q[1] >= 10.0 - 2.0 * r - CORNER_STEP - 1.0,
+            "{q:?}"
+        );
+        assert!(w.crowded(q, r).is_none());
+        assert!(w.bend_point(feet, [2000.0, -500.0, 0.0]).is_none());
+        // A post a little off the first leg's line: the straight walk
+        // slides off it, the bent one passes.
+        let p = walled_solids(&[post(1000.0, 8.0, 30.0)]);
+        let feet = p.character.as_ref().unwrap().feet;
+        let c = p.check_way(&[feet, [2000.0, 0.0, 0.0]], 4000.0).unwrap();
+        assert!(c.refused.is_none() && c.whole, "{c:?}");
+        // The same post on a later leg: walked bent round it too.
+        let p = walled_solids(&[post(1000.0, 308.0, 30.0)]);
+        let feet = p.character.as_ref().unwrap().feet;
+        let way = [feet, [500.0, 300.0, 0.0], [2000.0, 300.0, 0.0]];
+        let c = p.check_way(&way, 4000.0).unwrap();
+        assert!(c.refused.is_none() && c.whole, "{c:?}");
+        // A wall across a leg: no bend, refused as before.
+        let across = walled(-500.0, 500.0);
+        let feet = across.character.as_ref().unwrap().feet;
+        let c = across
+            .check_way(&[feet, [2000.0, 0.0, 0.0]], 4000.0)
+            .unwrap();
+        assert!(c.refused.is_some(), "{c:?}");
     }
 
     /// Held ahead with a wall right behind too (the headless sloppy person
