@@ -2205,6 +2205,15 @@ pub fn window(
             app.add_systems(Startup, hud_spawn)
                 .add_systems(Update, hud_update.after(play_scripted));
         }
+        // --debug-walk-lines (a debug tool): the walking world's shapes
+        // over the picture; no system at all without it.
+        if p.walk_lines_wanted() && scripted {
+            println!(
+                "play: the walking world's shapes within {} units of the walker drawn as lines over the picture (--debug-walk-lines, a debug tool: green the world as loaded, orange the pieces the run shows or hides)",
+                crate::play::WALK_LINES_RADIUS
+            );
+            app.add_systems(Update, walk_lines_update.after(play_scripted));
+        }
         app.insert_resource(Playing(p, String::new(), PlayDrawn::default()));
         if let Some(w) = PlayWatch::from_env() {
             println!("play: watching the cast and the held doors (FO4_VIEW_PLAY_WATCH)");
@@ -2236,6 +2245,126 @@ struct Playing(crate::play::PlayRun, String, PlayDrawn);
 /// scene's cameras draw layer 0 or their own.
 #[cfg(feature = "script-event")]
 const HUD_LAYER: usize = 31;
+
+/// `--debug-walk-lines`: the layer and camera that draw the walking
+/// world's shapes over the picture (a debug tool, off by default and never
+/// in the play preset), after the scene and before the HUD.
+#[cfg(feature = "script-event")]
+const WALK_LINES_LAYER: usize = 29;
+
+#[cfg(feature = "script-event")]
+#[derive(Component)]
+struct WalkLinesCamera;
+
+/// The colours of the segments: the world as loaded, and the pieces the
+/// run shows or hides (a held door's leaf, a platform).
+#[cfg(feature = "script-event")]
+const WALK_LINES_LOADED: [f32; 4] = [0.2, 1.0, 0.35, 1.0];
+#[cfg(feature = "script-event")]
+const WALK_LINES_OTHER: [f32; 4] = [1.0, 0.45, 0.1, 1.0];
+
+/// A line-list mesh of the segments, in Bevy's axes
+/// (`crate::coords::game_to_bevy`); one point twice when there is none.
+#[cfg(feature = "script-event")]
+fn walk_lines_mesh(segments: &[fo4_play::lines::Segment]) -> Mesh {
+    let mut pos = Vec::with_capacity(segments.len() * 2);
+    let mut col = Vec::with_capacity(segments.len() * 2);
+    for sg in segments {
+        let c = if sg.loaded {
+            WALK_LINES_LOADED
+        } else {
+            WALK_LINES_OTHER
+        };
+        for p in [sg.a, sg.b] {
+            pos.push(crate::coords::game_to_bevy(p).map(|v| v as f32));
+            col.push(c);
+        }
+    }
+    if pos.is_empty() {
+        pos = vec![[0.0; 3]; 2];
+        col = vec![[0.0; 4]; 2];
+    }
+    let n = pos.len();
+    Mesh::new(PrimitiveTopology::LineList, RenderAssetUsages::RENDER_WORLD)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, pos)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, vec![[0.0f32, 0.0, 1.0]; n])
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, col)
+}
+
+/// `--debug-walk-lines`: a camera of its own on [`WALK_LINES_LAYER`]
+/// following the window's (no clear: the lines stand over the picture),
+/// and one line mesh made again when the run's thread read new segments
+/// (`crate::play::WalkLines`).
+#[cfg(feature = "script-event")]
+#[allow(clippy::type_complexity)]
+fn walk_lines_update(
+    playing: Res<Playing>,
+    mut shown: Local<(u64, Option<Handle<Mesh>>)>,
+    mut commands: Commands,
+    fly: Query<(&Transform, &Projection), (With<FlyCamera>, Without<WalkLinesCamera>)>,
+    mut cams: Query<(&mut Transform, &mut Projection), With<WalkLinesCamera>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut materials: ResMut<Assets<StandardMaterial>>,
+) {
+    let Some((ft, fp)) = fly.iter().next() else {
+        return;
+    };
+    match cams.iter_mut().next() {
+        Some((mut t, mut p)) => {
+            *t = *ft;
+            *p = fp.clone();
+        }
+        None => {
+            commands.spawn((
+                Camera3d::default(),
+                Camera {
+                    order: 50,
+                    clear_color: ClearColorConfig::None,
+                    ..default()
+                },
+                fp.clone(),
+                *ft,
+                Msaa::Off,
+                Tonemapping::None,
+                DebandDither::Disabled,
+                RenderLayers::layer(WALK_LINES_LAYER),
+                WalkLinesCamera,
+            ));
+        }
+    }
+    let Some(lines) = playing.0.walk_lines() else {
+        return;
+    };
+    if lines.generation == shown.0 {
+        return;
+    }
+    shown.0 = lines.generation;
+    let mesh = walk_lines_mesh(&lines.segments);
+    match &shown.1 {
+        Some(h) => {
+            if let Some(mut m) = meshes.get_mut(h) {
+                *m = mesh;
+            }
+        }
+        None => {
+            let h = meshes.add(mesh);
+            let material = materials.add(StandardMaterial {
+                base_color: Color::WHITE,
+                unlit: true,
+                cull_mode: None,
+                ..default()
+            });
+            commands.spawn((
+                Mesh3d(h.clone()),
+                MeshMaterial3d(material),
+                Transform::IDENTITY,
+                NoFrustumCulling,
+                RenderLayers::layer(WALK_LINES_LAYER),
+            ));
+            shown.1 = Some(h);
+        }
+    }
+}
 
 /// One quad of the HUD (`crate::hud`): its slot, what it shows and the
 /// assets it draws with.

@@ -120,6 +120,8 @@ pub struct Play {
     pub door_skin_posed: bool,
     /// `--play-door-shut-leaf` (`play_door_shut_leaf_collision_v1`).
     pub door_shut_leaf: bool,
+    /// `--play-door-gap-aside` (`play_door_gap_aside_v1`).
+    pub door_gap: bool,
     /// `--play-door-toggle` (`play_door_activation_toggles_v1`).
     pub door_toggle: bool,
     /// `--play-door-toggle-blocked` (`play_door_toggle_blocked_unchanged_v1`),
@@ -302,6 +304,7 @@ impl Play {
             "--play-door-open-collision" => &mut self.door_open,
             "--play-door-skin-posed" => &mut self.door_skin_posed,
             "--play-door-shut-leaf" => &mut self.door_shut_leaf,
+            "--play-door-gap-aside" => &mut self.door_gap,
             "--play-door-toggle" => &mut self.door_toggle,
             "--play-door-toggle-blocked" => &mut self.door_toggle_blocked,
             "--play-door-stored-open" => &mut self.door_stored_open,
@@ -511,6 +514,9 @@ impl Play {
                 "--play-door-toggle needs --play-held-doors and --play-door-open-collision".into(),
             );
         }
+        if self.door_gap && !self.door_shut_leaf {
+            return Err("--play-door-gap-aside needs --play-door-shut-leaf".into());
+        }
         if self.door_shut_leaf && !self.door_skin_posed {
             return Err("--play-door-shut-leaf needs --play-door-skin-posed".into());
         }
@@ -699,6 +705,7 @@ impl Play {
             door_open: self.door_open,
             door_skin_posed: self.door_skin_posed,
             door_shut_leaf: self.door_shut_leaf,
+            door_gap: self.door_gap,
             door_toggle: self.door_toggle,
             door_toggle_blocked: self.door_toggle_blocked,
             door_stored_open: self.door_stored_open,
@@ -874,6 +881,9 @@ impl Play {
         }
         if self.door_shut_leaf {
             let _ = writeln!(report, "switch: a door whose model's sequence named Open moves only skinned shapes is held while shut by its moving collision parts as stored, where its leaf is drawn shut, not by the box of its object bounds, and its parts in their open pose are out of the walking world meanwhile (--play-door-shut-leaf, {})", crate::rules::DOOR_SHUT_LEAF);
+        }
+        if self.door_gap {
+            let _ = writeln!(report, "switch: a hold at the open leaf or a post of such a door standing open, near its gap's line and facing across it, is answered by the step along the line to the gap's middle (`step N units aside on the left, through the gate`), and a way crossing the gap crosses at its middle (--play-door-gap-aside, {}); the run is unchanged", crate::rules::DOOR_GAP_ASIDE);
         }
         if self.door_toggle_blocked {
             let _ = writeln!(report, "switch: the person's activation leaves a door the held doors' reading shows open as it stands while the run's scripts last blocked its activation: no close, no open given to the run (--play-door-toggle-blocked, {})", crate::rules::DOOR_TOGGLE_BLOCKED);
@@ -1093,6 +1103,10 @@ mod tests {
         let l = read("--play-live-world --play-held-doors --play-door-open-collision --play-door-skin-posed --play-door-shut-leaf").unwrap();
         assert!(l.world_options().door_shut_leaf && l.walker_options().door_shut_leaf);
         assert!(!k.world_options().door_shut_leaf);
+        // `play_door_gap_aside_v1`: needs the shut leaf.
+        let g = read("--play-live-world --play-held-doors --play-door-open-collision --play-door-skin-posed --play-door-shut-leaf --play-door-gap-aside").unwrap();
+        assert!(g.walker_options().door_gap && !l.walker_options().door_gap);
+        assert!(read("--play-live-world --play-held-doors --play-door-open-collision --play-door-skin-posed --play-door-gap-aside").is_err());
         assert!(read(
             "--play-live-world --play-held-doors --play-door-open-collision --play-door-shut-leaf"
         )

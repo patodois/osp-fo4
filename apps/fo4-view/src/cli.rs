@@ -787,6 +787,10 @@ pub struct Play {
     /// What the viewport shows besides the scene (`crate::hud`): on with
     /// `--play-keys`, asked for in the scripted window with `--play-hud`.
     pub hud: bool,
+    /// `--debug-walk-lines`: the walking world's solid shapes near the
+    /// walker drawn as lines over the picture (a debug tool, off by
+    /// default and never in the play preset; `fo4_play::lines`).
+    pub walk_lines: bool,
     /// With `--play-keys`: `--play-pad` (`Some(true)`: the pad reset over
     /// USB as it is opened) or `--play-pad-no-reset` (`Some(false)`), a GIP
     /// pad read with the keyboard (`crate::pad`; needs `--features pad`).
@@ -1070,6 +1074,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     let (mut play_keys, mut play_record, mut play_keys_from) = (false, None, None);
     let mut play_pad: Option<bool> = None;
     let mut play_hud = false;
+    let mut walk_lines = false;
     let mut play_from: Option<f64> = None;
     let mut play_keys_after: Option<String> = None;
     let mut shots_between: Vec<[f64; 3]> = Vec::new();
@@ -1126,6 +1131,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             "--play-input" => play_input = Some(value()?.clone()),
             "--play-keys" => play_keys = true,
             "--play-hud" => play_hud = true,
+            "--debug-walk-lines" => walk_lines = true,
             "--play-from" => play_from = Some(not_negative(value()?)?),
             "--play-record" => play_record = Some(value()?.clone()),
             "--play-keys-from" => play_keys_from = Some(value()?.clone()),
@@ -1549,6 +1555,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             out,
             switches: Box::new(play_switches),
             hud: play_hud || matches!(walker_input, Some(Input::Keys(_))),
+            walk_lines,
             pad: play_pad,
             input: walker_input,
             shots,
@@ -2045,6 +2052,25 @@ mod tests {
 
     #[cfg(feature = "script-event")]
     #[test]
+    fn the_walk_lines_are_a_debug_switch_off_by_default() {
+        let base = "m d C --under-hypotheses --walk --eye 1,2,3 --look 4,5,6 --play-run s.txt --play-out o --play-keys";
+        let lines = |extra: &str| match parse(&args(&format!("{base} {extra}"))) {
+            Ok(Command::Window {
+                play: Some(Play { walk_lines, .. }),
+                ..
+            }) => walk_lines,
+            Ok(c) => panic!("{c:?}"),
+            Err(e) => panic!("{e}"),
+        };
+        assert!(!lines(""));
+        assert!(lines("--debug-walk-lines"));
+        // Never in the play preset: it shows nothing a player should see.
+        let preset = include_str!("../presets/play-opening.args");
+        assert!(!preset.lines().any(|l| l.trim() == "--debug-walk-lines"));
+    }
+
+    #[cfg(feature = "script-event")]
+    #[test]
     fn the_pad_plays_with_the_keys() {
         let base = "m d C --under-hypotheses --walk --eye 1,2,3 --look 4,5,6 --play-run s.txt --play-out o --play-stand 0.1 --play-reach 150";
         let pad = |extra: &str| -> Result<Option<bool>, String> {
@@ -2187,6 +2213,7 @@ mod tests {
                 shots: None,
                 shots_between: Vec::new(),
                 hud: false,
+                walk_lines: false,
                 pad: None,
                 from: None,
             }

@@ -161,6 +161,32 @@ mod enabled {
         /// The viewport's crosshair and lines (`--play-hud`, on with
         /// `--play-keys`; `crate::hud`).
         pub hud: bool,
+        /// `--debug-walk-lines` (a debug tool): the walking world's shapes
+        /// near the walker drawn over the picture ([`WalkLines`]).
+        pub walk_lines: bool,
+    }
+
+    /// How far from the walker's feet (units) the walking world's shapes
+    /// are drawn with `--debug-walk-lines`, how far the feet move before
+    /// they are read again, and the most segments drawn (a tool's bounds:
+    /// cheap, and nothing read when the switch is off).
+    pub const WALK_LINES_RADIUS: f64 = 400.0;
+    pub const WALK_LINES_MOVE: f64 = 16.0;
+    pub const WALK_LINES_MAX: usize = 60_000;
+
+    /// `--debug-walk-lines`: the walking world's solid shapes within
+    /// [`WALK_LINES_RADIUS`] of the walker's feet as segments
+    /// (`fo4_play::lines::near`), read on the run's thread when the feet
+    /// moved [`WALK_LINES_MOVE`] or the walking world changed, numbered.
+    #[derive(Debug, Clone, Default)]
+    pub struct WalkLines {
+        pub generation: u64,
+        pub at: [f64; 3],
+        /// The walking world's state the segments were read in: hidden
+        /// sources, entries, and the live world's applies, holds and
+        /// releases.
+        pub state: (usize, usize, u64, u64, u64),
+        pub segments: Vec<fo4_play::lines::Segment>,
     }
 
     /// `--play-from`: the second the run goes to unpaced, whether the gate
@@ -728,7 +754,10 @@ mod enabled {
                     std::fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
                 }
                 let gate = Arc::new(Gate::default());
-                let seen = Arc::new(Mutex::new(Seen::default()));
+                let seen = Arc::new(Mutex::new(Seen {
+                    walk_lines_wanted: p.walk_lines,
+                    ..Seen::default()
+                }));
                 let (status_tx, status) = channel();
                 // Nothing reads the window's slices: the walker gives them.
                 let (to_run, _) = channel();
@@ -850,6 +879,7 @@ mod enabled {
             after_look,
             pad,
             hud: p.hud,
+            walk_lines: p.walk_lines,
         })
     }
 
@@ -1113,6 +1143,18 @@ mod enabled {
         pub fn seen(&self) -> Option<Seen> {
             let s = self.scripted.as_ref()?;
             s.seen.lock().ok().map(|s| s.clone())
+        }
+
+        /// Whether `--debug-walk-lines` was asked for.
+        pub fn walk_lines_wanted(&self) -> bool {
+            self.walk_lines
+        }
+
+        /// `--debug-walk-lines`: the segments last read, without the rest
+        /// of what the window sees.
+        pub fn walk_lines(&self) -> Option<Arc<WalkLines>> {
+            let s = self.scripted.as_ref()?;
+            s.seen.lock().ok().and_then(|s| s.walk_lines.clone())
         }
 
         /// One frame of the scripted run: the window's clock lets the run
@@ -1639,6 +1681,9 @@ mod enabled {
         /// each with whether its box stands now
         /// (`fo4_play::walker::Walker::held_door_states`).
         pub doors: std::collections::BTreeMap<FormKey, bool>,
+        /// `--debug-walk-lines`: asked for, and the segments last read.
+        pub walk_lines_wanted: bool,
+        pub walk_lines: Option<Arc<WalkLines>>,
         /// The collision markers' boxes of the walker's walking world, with
         /// their bounds and whether each stands now
         /// (`fo4_play::walker::Walker::marker_box_states`).
@@ -3163,6 +3208,40 @@ mod enabled {
             } else {
                 heading(s.heading, moved, look.map(|l| l.1))
             };
+            // `--debug-walk-lines`: the walking world's shapes near the
+            // feet, read again when the feet moved or the world changed.
+            if let (true, Some(f)) = (s.walk_lines_wanted, s.feet) {
+                let live = self.walker.live();
+                let space = live.space();
+                let state = (
+                    space.hidden_count(),
+                    space.entries(),
+                    live.stats.applies,
+                    live.stats.held,
+                    live.stats.released,
+                );
+                let stale = s.walk_lines.as_ref().is_none_or(|w| {
+                    w.state != state
+                        || (w.at[0] - f[0]).hypot(w.at[1] - f[1]) > WALK_LINES_MOVE
+                        || (w.at[2] - f[2]).abs() > WALK_LINES_MOVE
+                });
+                if stale {
+                    let generation = s.walk_lines.as_ref().map_or(1, |w| w.generation + 1);
+                    let segments = fo4_play::lines::near(
+                        space,
+                        &fo4_play::live::BASE,
+                        f,
+                        WALK_LINES_RADIUS,
+                        WALK_LINES_MAX,
+                    );
+                    s.walk_lines = Some(Arc::new(WalkLines {
+                        generation,
+                        at: f,
+                        state,
+                        segments,
+                    }));
+                }
+            }
             let grid = log
                 .grid
                 .last()
@@ -6928,6 +7007,7 @@ mod enabled {
                         back: 0.0,
                         left: Some(left),
                         turn: 0.0,
+                        aside: 0.0,
                     })
                 }
             };

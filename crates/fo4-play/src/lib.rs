@@ -19,6 +19,7 @@ use fo4_vm::Vm;
 pub mod ahead;
 pub mod elevator;
 pub mod input;
+pub mod lines;
 pub mod link;
 pub mod live;
 pub mod objective;
@@ -297,6 +298,11 @@ pub mod rules {
     /// the box of its object bounds, and its parts in their open pose
     /// stand only while it is open (`--play-door-shut-leaf`).
     pub const DOOR_SHUT_LEAF: &str = "play_door_shut_leaf_collision_v1";
+    /// Under `DOOR_SHUT_LEAF`, with such a door standing open: a hold
+    /// at its open leaf or a post near its gap's line is answered by the
+    /// step along the line to the gap's middle, and a way crossing the gap
+    /// crosses at its middle (viewer words; `--play-door-gap-aside`).
+    pub const DOOR_GAP_ASIDE: &str = "play_door_gap_aside_v1";
     /// The worldspace's persistent references (those of its cells'
     /// persistent groups) whose stored position lies in a grid square the
     /// walking world loads join that build's scene before its collision
@@ -316,7 +322,7 @@ pub mod rules {
     /// terrain) is not taken: the walker stands, held (`--play-land-edge`).
     pub const LAND_EDGE: &str = "play_walk_held_at_land_edge_v1";
     /// Every rule above.
-    pub const ALL: [&str; 49] = [
+    pub const ALL: [&str; 50] = [
         PLAYER_FEET,
         RUN_CLOCK,
         ACTIVATE_RAY,
@@ -353,6 +359,7 @@ pub mod rules {
         DOOR_STORED_OPEN,
         DOOR_SKIN_POSED,
         DOOR_SHUT_LEAF,
+        DOOR_GAP_ASIDE,
         WORLD_PERSISTENT_COLLISION,
         LIGHT_MOVABLE_PASSED,
         LAND_EDGE,

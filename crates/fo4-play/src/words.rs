@@ -2035,6 +2035,7 @@ mod tests {
             back: 0.0,
             left: Some(true),
             turn: 0.0,
+            aside: 0.0,
         };
         let k = side(left, 315.0);
         assert_eq!(kept_words(&k, Some(320.0)), "on the left");
@@ -2054,6 +2055,7 @@ mod tests {
             back: 100.0,
             left: None,
             turn: 0.0,
+            aside: 0.0,
         };
         let k = side(back, 0.0);
         assert_eq!(kept_words(&k, Some(10.0)), "back off 100 units");
@@ -2085,12 +2087,14 @@ mod tests {
                     back: 0.0,
                     left: None,
                     turn: 90.0,
+                    aside: 0.0,
                 }
             } else {
                 GoRound {
                     back: 120.0,
                     left: None,
                     turn: 0.0,
+                    aside: 0.0,
                 }
             })
         };
@@ -2274,6 +2278,7 @@ mod tests {
                 back: 0.0,
                 left: Some(prefer != Some(false)),
                 turn: 0.0,
+                aside: 0.0,
             })
         };
         let mut kept = GoRoundState::default();

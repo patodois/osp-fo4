@@ -183,6 +183,12 @@ pub struct Options {
     /// ([`crate::world::Options::door_shut_leaf`];
     /// `play_door_shut_leaf_collision_v1`, `--play-door-shut-leaf`).
     pub door_shut_leaf: bool,
+    /// With `door_shut_leaf`: a hold at a part of a door standing open is
+    /// answered by the step to its gap's middle, and the way crosses an
+    /// open gap at its middle ([`Walker::gap_aside`],
+    /// [`Walker::way_through_gaps`]; `play_door_gap_aside_v1`,
+    /// `--play-door-gap-aside`).
+    pub door_gap: bool,
     /// With `held_doors` and `door_open`: a door standing in its open pose
     /// is open for the held doors' reading, and the person's activation
     /// closes a door that reading shows open and opens again one the
@@ -264,6 +270,7 @@ impl Default for Options {
             door_open: false,
             door_skin_posed: false,
             door_shut_leaf: false,
+            door_gap: false,
             door_toggle: false,
             door_toggle_blocked: false,
             door_stored_open: false,
@@ -514,6 +521,10 @@ pub struct GoRound {
     pub back: f64,
     pub left: Option<bool>,
     pub turn: f64,
+    /// A step aside of this many units to the side `left` names into an
+    /// open door's gap, then on through it (`play_door_gap_aside_v1`,
+    /// [`Walker::gap_aside`]); 0 otherwise.
+    pub aside: f64,
 }
 
 /// How far to the side (units on the ground) a copy of the walker steps
@@ -563,6 +574,7 @@ impl Room {
                     back: f64::from(units),
                     left,
                     turn: 0.0,
+                    aside: 0.0,
                 };
                 Some(match left {
                     Some(_) if units == 0 => format!("pass it {}", g.words()),
@@ -575,6 +587,7 @@ impl Room {
                     back: 0.0,
                     left: None,
                     turn: f64::from(turn),
+                    aside: 0.0,
                 }
                 .words(),
             ),
@@ -589,6 +602,13 @@ impl GoRound {
     /// rounded to tens; the last tried rounded up when no side passed).
     pub fn words(&self) -> String {
         let side = |l: bool| if l { "on the left" } else { "on the right" };
+        if let (Some(l), true) = (self.left, self.aside > 0.0) {
+            return format!(
+                "step {:.0} units aside {}, through the gate",
+                self.aside,
+                side(l)
+            );
+        }
         if self.left.is_none() && self.turn != 0.0 {
             let lr = if self.turn > 0.0 { "left" } else { "right" };
             return match self.turn.abs() {
@@ -609,6 +629,34 @@ impl GoRound {
             None => format!("back off {:.0} units", (self.back / 10.0).floor() * 10.0),
         }
     }
+}
+
+/// How near the line of an open gap (units on the ground, besides the
+/// walker's radius) the feet stand, and the least facing across it
+/// (degrees off square), for a hold there to be answered by the step to
+/// the gap's middle; how near the middle the feet may already stand
+/// ([`Walker::gap_aside`]; a viewer's policy since the fifty-fifth round).
+pub const GAP_NEAR_LINE: f64 = 40.0;
+pub const GAP_FACING: f64 = 60.0;
+pub const GAP_MIDDLE_NEAR: f64 = 8.0;
+
+/// Where the leg from `p` to `q` crosses the gap from `a` to `b` on the
+/// ground: the gap's middle (at the leg's height there), or `None`.
+pub fn gap_crossing(p: [f64; 3], q: [f64; 3], a: [f64; 3], b: [f64; 3]) -> Option<[f64; 3]> {
+    let d = [q[0] - p[0], q[1] - p[1]];
+    let e = [b[0] - a[0], b[1] - a[1]];
+    let den = d[0] * e[1] - d[1] * e[0];
+    if den.abs() < 1e-9 {
+        return None;
+    }
+    let w = [a[0] - p[0], a[1] - p[1]];
+    let t = (w[0] * e[1] - w[1] * e[0]) / den;
+    let s = (w[0] * d[1] - w[1] * d[0]) / den;
+    if !(0.0..=1.0).contains(&t) || !(0.0..=1.0).contains(&s) {
+        return None;
+    }
+    let z = p[2] + (q[2] - p[2]) * t;
+    Some([(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, z])
 }
 
 /// The unit direction on the ground from `a` to `b`; `None` when they
@@ -2914,8 +2962,94 @@ impl Walker {
         way: Option<&[[f64; 3]]>,
         no_back: bool,
     ) -> Option<GoRound> {
+        if self.opts.door_gap {
+            if let Some(g) = self.gap_aside(feet, forward) {
+                return Some(g);
+            }
+        }
         self.go_round_falls(feet, forward, prefer, way, no_back, KEYS_FALL)
             .or_else(|| self.go_round_falls(feet, forward, prefer, way, no_back, f64::INFINITY))
+    }
+
+    /// `play_door_gap_aside_v1` (`--play-door-gap-aside`): the walker held
+    /// by a part of a door whose leaf stands open
+    /// ([`crate::live::Live::open_gap`]: its open leaf or a post), at its
+    /// gap's line and facing across it: the step along the line to the
+    /// gap's middle, then on across, when a copy of the walker walks it
+    /// ([`Walker::walks_path_from`]); said as the units of that step to
+    /// one side (rounded up to tens). `None` otherwise (the hold is
+    /// answered as any other), or when the feet stand within
+    /// [`GAP_MIDDLE_NEAR`] of the middle already.
+    pub fn gap_aside(&self, feet: [f64; 3], forward: [f64; 2]) -> Option<GoRound> {
+        let c = self.character.as_ref()?;
+        let r = c.params.radius;
+        let (_, a, b) = self.live.open_gap(self.held?.source?)?;
+        let u = unit2(a, b)?;
+        let n = [-u[1], u[0]];
+        let half = ground2(a, b) / 2.0;
+        let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0, feet[2]];
+        let d = [feet[0] - m[0], feet[1] - m[1]];
+        let along = d[0] * u[0] + d[1] * u[1];
+        let across = d[0] * n[0] + d[1] * n[1];
+        let l = forward[0].hypot(forward[1]);
+        if l <= 1e-9 {
+            return None;
+        }
+        let f = [forward[0] / l, forward[1] / l];
+        let facing_across = (f[0] * n[0] + f[1] * n[1]) * -across.signum();
+        if across.abs() > GAP_NEAR_LINE + r
+            || along.abs() > half + GAP_NEAR_LINE
+            || along.abs() < GAP_MIDDLE_NEAR
+            || facing_across < GAP_FACING.to_radians().cos()
+        {
+            return None;
+        }
+        let p1 = [m[0] + n[0] * across, m[1] + n[1] * across, feet[2]];
+        let beyond = -across.signum() * (2.0 * r + GAP_NEAR_LINE);
+        let p2 = [m[0] + n[0] * beyond, m[1] + n[1] * beyond, feet[2]];
+        if self.walks_path_from(feet, &[p1, p2]) != Some(true) {
+            return None;
+        }
+        // Left of the facing is counter-clockwise of it.
+        let v = [-along * u[0], -along * u[1]];
+        let left = f[0] * v[1] - f[1] * v[0] > 0.0;
+        Some(GoRound {
+            back: 0.0,
+            left: Some(left),
+            turn: 0.0,
+            aside: (along.abs() / 10.0).ceil() * 10.0,
+        })
+    }
+
+    /// `play_door_gap_aside_v1`: each leg of `points` that crosses the
+    /// line of a door's open gap ([`crate::live::Live::open_gaps`]) between
+    /// its ends goes through the gap's middle (a corner put there).
+    pub fn way_through_gaps(&self, points: &mut Vec<[f64; 3]>) -> usize {
+        if !self.opts.door_gap {
+            return 0;
+        }
+        let gaps = self.live.open_gaps();
+        let mut put = 0;
+        let mut i = 0;
+        while i + 1 < points.len() {
+            let (p, q) = (points[i], points[i + 1]);
+            let mut at = None;
+            for (_, a, b) in &gaps {
+                if let Some(m) = gap_crossing(p, q, *a, *b) {
+                    at = Some(m);
+                    break;
+                }
+            }
+            match at {
+                Some(m) if ground2(m, p) > 1.0 && ground2(m, q) > 1.0 => {
+                    points.insert(i + 1, m);
+                    put += 1;
+                    i += 2;
+                }
+                _ => i += 1,
+            }
+        }
+        put
     }
 
     fn go_round_falls(
@@ -3005,6 +3139,7 @@ impl Walker {
                             back,
                             left: Some(left),
                             turn: 0.0,
+                            aside: 0.0,
                         });
                     }
                 }
@@ -3017,6 +3152,7 @@ impl Walker {
                 back: (swept.min(GO_ROUND_BACK_MOST) / 10.0).floor() * 10.0,
                 left: None,
                 turn: 0.0,
+                aside: 0.0,
             });
         }
         // The way out: the smallest turn from the facing after which a
@@ -3035,6 +3171,7 @@ impl Walker {
                         back: 0.0,
                         left: None,
                         turn: deg_out * sign,
+                        aside: 0.0,
                     });
                 }
             }
@@ -3061,6 +3198,7 @@ impl Walker {
             back: 0.0,
             left: None,
             turn: best.1,
+            aside: 0.0,
         })
     }
 
@@ -3306,6 +3444,8 @@ impl Walker {
             loops: cut_loops(points),
             ..Settled::default()
         };
+        // `play_door_gap_aside_v1`: through an open gap's middle.
+        self.way_through_gaps(points);
         let Some(c) = self.character.as_ref() else {
             return out;
         };
@@ -6520,6 +6660,149 @@ mod tests {
         w
     }
 
+    /// `play_door_gap_aside_v1`: a made-up gate across x = 1000 standing
+    /// open (fence beside its posts, its leaf swung into x > 1000 by the
+    /// post at y 61 to 73, its leaf as stored between the posts in the
+    /// dormant piece). Held at the hinge post facing across, the walker
+    /// is told the few units to the gap's middle, not a way round; a way
+    /// across the gap goes through its middle; shut, neither.
+    #[test]
+    fn a_hold_at_an_open_leaf_beside_a_free_gap_steps_aside_into_it() {
+        let b = Budget::new(1 << 24);
+        let cube = |x0: f64, x1: f64, y0: f64, y1: f64| -> Vec<[f64; 3]> {
+            (0..8)
+                .map(|i| {
+                    [
+                        if i & 1 == 0 { x0 } else { x1 },
+                        if i & 2 == 0 { y0 } else { y1 },
+                        if i & 4 == 0 { 0.0 } else { 200.0 },
+                    ]
+                })
+                .collect()
+        };
+        let mut world = World::new();
+        world
+            .add_triangles(
+                &[
+                    [
+                        [0.0, -2000.0, 0.0],
+                        [8000.0, -2000.0, 0.0],
+                        [8000.0, 2000.0, 0.0],
+                    ],
+                    [
+                        [0.0, -2000.0, 0.0],
+                        [8000.0, 2000.0, 0.0],
+                        [0.0, 2000.0, 0.0],
+                    ],
+                ],
+                "ground",
+                &b,
+            )
+            .unwrap();
+        for h in [
+            cube(995.0, 1005.0, -2000.0, -73.0),
+            cube(995.0, 1005.0, 73.0, 2000.0),
+            cube(994.0, 1006.0, 61.0, 73.0),
+            cube(994.0, 1006.0, -73.0, -61.0),
+            cube(1000.0, 1121.0, 48.0, 62.0),
+        ] {
+            world.add_hull(&h, 0.0, "wall", &b).unwrap();
+        }
+        world.rebuild(256.0, &b).unwrap();
+        let mut dormant = World::new();
+        dormant
+            .add_hull(&cube(998.4, 1001.6, -61.0, 62.0), 0.0, "leaf", &b)
+            .unwrap();
+        let door = key(7);
+        let mut info = BTreeMap::new();
+        info.insert(
+            door.clone(),
+            crate::live::RefInfo {
+                piece: 0,
+                listed_disabled: false,
+                enable: None,
+                stored: Some([1000.0, 0.0, 0.0]),
+                sources: vec![3, 4, 5],
+            },
+        );
+        let build = |shut: bool| {
+            let live = Live::new(
+                world.clone(),
+                vec![
+                    None,
+                    None,
+                    None,
+                    Some(door.clone()),
+                    Some(door.clone()),
+                    Some(door.clone()),
+                ],
+                crate::live::Piece {
+                    world: dormant.clone(),
+                    refs: vec![Some(door.clone())],
+                },
+                info.clone(),
+                key(1),
+                false,
+            )
+            .unwrap()
+            .with_held_doors(BTreeMap::from([(door.clone(), vec![0])]))
+            .with_open_leaves(BTreeMap::from([(door.clone(), vec![5])]));
+            let mut w = Walker::new(
+                World::new(),
+                Vec::new(),
+                Script::parse("0 face 0\n2 end\n").unwrap(),
+                Options {
+                    door_gap: true,
+                    ..Options::default()
+                },
+            )
+            .unwrap()
+            .with_live(live, false);
+            if shut {
+                let mut s = crate::live::RunState::reading_doors(true);
+                s.close_by_player(door.clone());
+                w.live.apply(&s, &b).unwrap();
+            }
+            let start = Point {
+                t: 0.0,
+                space: key(1),
+                pos: [977.0, 55.0, 5.0],
+                facing: None,
+            };
+            let _ = w.step(0.0, Some(&start)).unwrap();
+            let feet = w.character.as_ref().unwrap().feet;
+            w.held = Some(Held {
+                since: 0.0,
+                at: feet,
+                top: None,
+                edge: false,
+                toward: Some([1.0, 0.0]),
+                source: Some(3),
+            });
+            (w, feet)
+        };
+        let (w, feet) = build(false);
+        let g = w.go_round(feet, [1.0, 0.0], None, None).unwrap();
+        assert_eq!((g.left, g.back, g.aside), (Some(false), 0.0, 60.0), "{g:?}");
+        assert_eq!(
+            g.words(),
+            "step 60 units aside on the right, through the gate"
+        );
+        let r = crate::words::reading(&format!("blocked - ahead (a door) - {}", g.words()));
+        assert_eq!(r.aside, Some(false));
+        let mut way = vec![[900.0, 55.0, 0.0], [1100.0, 55.0, 0.0]];
+        assert_eq!(w.way_through_gaps(&mut way), 1);
+        assert!(
+            (way[1][0] - 1000.0).abs() < 1e-6 && way[1][1].abs() < 1.0,
+            "{way:?}"
+        );
+        // Shut: no gap to step into, no corner put.
+        let (w, feet) = build(true);
+        assert!(w.gap_aside(feet, [1.0, 0.0]).is_none());
+        let mut way = vec![[900.0, 55.0, 0.0], [1100.0, 55.0, 0.0]];
+        assert_eq!(w.way_through_gaps(&mut way), 0);
+    }
+
     /// The 37th session's `pass it on the left` at the yard's boulder gave
     /// no passage: a side is now said where a walk round the held place
     /// finds room, else none (turn back).
@@ -6936,6 +7219,7 @@ mod tests {
                 back: 64.0,
                 left: Some(true),
                 turn: 0.0,
+                aside: 0.0,
             }
             .words(),
             "back off 60 units, then on the left"

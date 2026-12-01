@@ -564,6 +564,51 @@ impl Live {
         self
     }
 
+    /// The door that source `source` of [`Live::space`] belongs to when
+    /// its leaf stands open and its leaf as stored is known (a door of
+    /// [`Live::with_open_leaves`] not held now): the door and its gap's
+    /// ends on the ground, the farthest two points of its leaf as stored
+    /// seen from above, at the leaf's lowest point
+    /// ([`crate::rules::DOOR_GAP_ASIDE`]).
+    pub fn open_gap(&self, source: u32) -> Option<(FormKey, [f64; 3], [f64; 3])> {
+        let k = norm(&self.reference_of_source(source)?);
+        let (a, b) = self.gap_of(&k)?;
+        Some((k, a, b))
+    }
+
+    /// Every door of [`Live::with_open_leaves`] standing open now with its
+    /// gap's ends ([`Live::open_gap`]).
+    pub fn open_gaps(&self) -> Vec<(FormKey, [f64; 3], [f64; 3])> {
+        self.open_leaves
+            .keys()
+            .filter_map(|k| self.gap_of(k).map(|(a, b)| (k.clone(), a, b)))
+            .collect()
+    }
+
+    fn gap_of(&self, k: &FormKey) -> Option<([f64; 3], [f64; 3])> {
+        if !self.open_leaves.contains_key(k) || self.holding.contains(k) {
+            return None;
+        }
+        let srcs = self.held.get(k)?;
+        let d = self.set.get(&DORMANT)?;
+        let mut pts = Vec::new();
+        for e in d.entries.iter().filter(|e| srcs.contains(&e.source)) {
+            pts.extend(crate::lines::prim_points(d, &e.prim));
+        }
+        let low = pts.iter().map(|p| p[2]).fold(f64::INFINITY, f64::min);
+        let mut best = (0.0, None);
+        for (i, p) in pts.iter().enumerate() {
+            for q in &pts[i + 1..] {
+                let g = (p[0] - q[0]).hypot(p[1] - q[1]);
+                if g > best.0 {
+                    best = (g, Some((*p, *q)));
+                }
+            }
+        }
+        let (p, q) = best.1?;
+        Some(([p[0], p[1], low], [q[0], q[1], low]))
+    }
+
     /// The doors of [`Live::with_drawn_still`].
     pub fn drawn_still(&self) -> &BTreeMap<FormKey, [f64; 3]> {
         &self.drawn_still

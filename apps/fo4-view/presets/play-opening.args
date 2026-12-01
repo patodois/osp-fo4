@@ -83,6 +83,10 @@
 # its open pose leaves the walking world until it opens
 # (play_door_shut_leaf_collision_v1).
 --play-door-shut-leaf
+# With such a door standing open, a hold at its open leaf or a post is told
+# the few units to the gap's middle, and the way crosses the gap at its
+# middle (play_door_gap_aside_v1).
+--play-door-gap-aside
 # The collision markers' boxes stand where the data places them, taken out
 # when the run disables them (play_collision_marker_boxes_v1), but a box
 # whose collision layer word is one a walking character passes stays out
