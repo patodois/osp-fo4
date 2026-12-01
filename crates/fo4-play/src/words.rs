@@ -754,9 +754,8 @@ pub const TURN_OWN_OFF: f64 = 96.0;
 /// fifty-first round: after a step aside at a wall the 49th B stood 12
 /// units off where the 48th had and 179 off the way, the walk from the
 /// feet turned 44 degrees where the way turns 59, and `then turn right`
-/// went with nothing in its place; saying `turn right` there made the
-/// sloppy person's lift walk 16 s slower at the median, turning a whole
-/// side where the way turns less).
+/// went with nothing in its place; `turn right` there would have the
+/// person turn a whole side where from the feet the way turns less).
 pub fn turn_after(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> Option<&'static str> {
     let i = points.iter().position(|p| *p == at)?;
     let next = points.get(i + 1)?;

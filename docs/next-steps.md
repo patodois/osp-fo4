@@ -498,6 +498,26 @@ window's memory (peak 5154 MB at the fork's later start, 5306 MB with round 42's
 while the small allocations grow with the run's seconds: not bounded), the lower end of the first lift ride, a
 person to play the fork's return along the roads, and round 41's leftovers.
 
+Fifty-first-round fixes (the forty-ninth sessions; `spec/play.md`, the forty-ninth-session step): the 49th L never read
+`narrow crossing` because the way shown from far back kept its narrow stretches looked for only over its first 6,000
+units; they are now looked for from the feet's place along the way (along the 49th L's record `narrow crossing 339
+units ahead` from 2086.5 s, `here` from 2118.2 s to the far bank; the 48th's words unchanged). The lift yard's
+refused middle was the terrain the lift's piece hides from its rider (`walk_ride_rider_passes_terrain_v1`): every
+read of where the person will walk read the world without it and found no ground past the piece's ramp; those reads
+now meet the hidden terrain as shown, the yard's middle is walked by the walker with no fall, and the check refuses
+only a real drop of 337 units at the yard's north end; the false `drop past it` and `drop on the right` at the lift
+went with it. Past a far turn a drop within one hold of the forward key (1,200 units) is said: none of the rows round
+50 left out was within it. Where the walk from the feet turns 44 degrees and the way's own legs 59 (the 49th B after its step aside) the line
+says `then bear right`. The 49th F's longer time was time with no key held, not the program's. In the window the 49th L's record gives the same outputs at 16.7 and 39.8 ms a frame
+(`FO4_VIEW_FRAME_SLEEP_MS`). Seeds 1 to 10, round 50's line against this round's (the turn words leave the sloppy
+person's walks as they are, byte for byte on two seeds): fork 10 of 10, median 214.0 s both, 1 fall over 150 units
+both (the same walks); lift 10 of 10, median 119.5 and 133.4 s, falls 3 and 4 (the yard's way out reached in 30.7 and
+29.4 s at the median, two of the falls on the new way's descent at the yard's north-west end); deck 10 of 10, median
+28.0 s, 7 without a fall, both the same walks. The 49th's
+four records replay SAME (D and F to 2740.4 s, 289 stages; L to 2154.1 s, 279; B to 466.2 s, 172). Open: the new yard way passes close to the yard's north-end drop on its way down (two
+sloppy seeds fall there, 221 and 300 units) and the sloppy lift walk is longer as a whole; the deck's 8 of 10 without a
+fall (7); the lift disk's underside and the M3 list.
+
 Fiftieth-round fixes (the forty-eighth sessions; `spec/play.md`, the forty-eighth-session step, and How the run is
 stepped, One step for everything that moves): the rule that everything that changes an outcome advances only on the
 fixed step is written (AGENTS.md) and tested (one recorded input through a frame loop at 30, 60, 144 and uneven

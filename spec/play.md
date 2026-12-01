@@ -3426,6 +3426,65 @@ than 10 degrees off, `line up: bear left` by the facing, which a step that does 
 the same record the line now says `narrow crossing here` from 79 units before the entry (2197.1 s) to the far bank.
 Viewer policy.
 
+### The footbridge from a far way, the terrain a ride hides, drops within one hold and the way's own turn (the forty-ninth-session step)
+
+**The footbridge from a far way.** Along the 49th L's record the line never said `narrow crossing` from the lip to
+the far bank: the shown way had been asked about 2,800 units back and stayed shown over every newer answer, and its
+narrow stretches were looked for over its first 6,000 units from its first point (`Walker::narrows`), which ended
+before the footbridge (the ground across the way there drops 120 to 140 units on both sides 128 units out, as on the
+48th's way). They are now looked for from `walker::NARROW_BEHIND` (256) units before the feet's place along the way
+(`route::place_along`) to 6,000 units past it (`Walker::narrows_from`), in the window and in `route_walk`. Along the
+same record the line says `narrow crossing 339 units ahead` from 2086.5 s and `narrow crossing here` from 2118.2 s to
+the far bank; the 48th L's words are unchanged row for row. Ten scripted approaches from 400 units before the entry, from 300 units either side of its axis to on it, aimed 30
+units off either way: on the eight that reached the deck the line said `narrow crossing` every second from 120 units
+before the entry to the far bank (two fell into the creek beside it); round 50's line did the same there, since each
+approach's turns renew the way near the creek: the case that failed needs a way kept from far back, as on the 49th L.
+Viewer policy.
+
+**The terrain a ride hides.** Under `walk_ride_rider_passes_terrain_v1` the terrain does not touch the walker while
+it stands on a ride's piece; the lift's piece reaches out over its yard, so at the 49th L's hand-over (and wherever
+the person stood on it) every read of where the person will walk read the world without terrain: the check of the
+way walked its copy off the piece's ramp into nothing (no surface at all under the yard's middle in that world) and
+refused every way through the yard as a drop, the refused places stayed refused for the session, and the line led
+round the yard's edge; the drop words said `drop past it` and `drop on the right` there for the same reason. Those
+reads (the check of the way, the walks behind the drop words and the way round a hold, narrow ground, corners kept
+off drops and solids) now read the walking world with the hidden terrain met as shown (`fo4_walk::TerrainShown`,
+`Walker::way_space`, `Walker::ground_below_way`); the walker's own steps are unchanged. Walked by the walker itself
+from the hand-over along four of the refused ways (scripted `toward` corners, `play_run`), the yard's middle passes
+with no fall; three of them then meet a real drop of 337 units at the yard's north end, where the check now refuses
+them, and the fourth reaches the way out with no fall. From the 49th L's hand-over the line now shows a way
+through the yard's middle and down its west side, 737 units from the hold beside the booth the 49th met; the
+autopilot following the line reaches the yard's way out 14.8 s after the hand-over with no fall, where round 50's
+line led it there in 13.3 s with a fall of 370 units at the yard's north end; the sloppy person (seeds 1 to 10)
+reaches it in 29.4 s at the median against 30.7 s, but its whole lift walk takes longer (see
+`docs/next-steps.md`, the fifty-first-round paragraph). Viewer policy.
+
+**Drops within one hold.** Round 50 said `drop past it` for a turn farther than `words::EDGE_PAST_NEAR` (800) only
+for a fall within `words::EDGE_LOOK` (300) past it. Past such a turn the walk now also looks as far as one hold of the
+forward key reaches from the feet (`words::EDGE_REACH`, 1,200 units: four seconds at the preset's walk speed of
+`walk_speed_walk_v1`; `words::past_look`). Over the 48th and 49th D, L and F records read along their own paths the
+`drop past it` rows round 50 left out were all for turns 833 units or more away with their falls beyond that reach
+(D48 28, D49 14, F48 10, F49 11); none comes back. Viewer policy.
+
+**The way's own turn.** After the step aside at the wall the 49th B stood 12 units off the 48th's place; from there
+the walk to the next turn turned 44 degrees at it where the way's own legs turn 59, and `then turn right` went
+(`words::TURN_SAID`, 45), with nothing in its place. `words::turn_after` now says `bear left` or `bear right` when
+the feet stand more than `words::TURN_OWN_OFF` (96) units off the way, the walk from them turns 45 degrees or less
+and the way's own legs turn past 45 to the same side: the way still turns there, and from the feet the person turns
+less (the sloppy person reads `turn right` as a whole side). Along the 49th B's record the line says `then bear
+right` at 627.2 s. Viewer policy.
+
+**The fork's time.** The 49th F took 14:06 of wall time from the first key to the record's end against 11:15 for the
+48th, with 101.3 against 95.9 s of the forward key: the window ran at its pace throughout (no frame over 101 ms in
+the 49th, the play clock never standing after the hand-over), and the difference is time with no key held, 717
+against 557 s (46 pauses of 5 s or more against 42, one of 56 s with the line unchanged). Nothing of it is the
+program's.
+
+**The window at two frame rates.** `FO4_VIEW_FRAME_SLEEP_MS=N` (measurement only) makes every frame of the viewer wait N
+milliseconds more. The 49th L's record cut at 1830 s, played in the window unpaced to 1766 s and at the window's pace
+from there, once at 16.7 ms a frame and once at 39.8 ms, gives the same outputs byte for byte (`play.txt` without its
+timings) as each other and as `play_run` (276 stages): One step for everything that moves, seen in the window.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;
