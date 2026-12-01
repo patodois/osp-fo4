@@ -772,10 +772,12 @@ pub fn aid_words(
 /// with a next turn (not the way's end) whose leg after it enters a
 /// narrow stretch of the way ([`crate::route::Way::narrows`]) within
 /// [`crate::route::NARROW_SAID_WITHIN`] units of the turn, along the way,
-/// said with that turn as [`narrow_after_turn`] says it (`next turn 276
-/// units to the left, then narrow crossing 352 units on, line up ...`) in
-/// place of how the way turns after it, however far the feet stand from
-/// the turn or off the way; the line as it is when it says a narrow
+/// said with that turn (`next turn 276 units to the left, then narrow
+/// crossing 352 units on, line up ...`), after how the way turns there
+/// when the line says it (`..., then turn right, then narrow crossing
+/// ...`: kept since round 58's measure, said in its place the lift's
+/// sloppy walks went from 113.4 to 114.2 s), however far the feet stand
+/// from the turn or off the way; the line as it is when it says a narrow
 /// crossing already or there is none. [`narrow_after_turn`] counts its
 /// 600 units from the feet, their distance off the way added
 /// ([`crate::route::hold_ahead`]): the 54th G's person, walking straight
@@ -810,10 +812,7 @@ pub fn narrow_next_leg(
         return line.to_string();
     };
     let j = line[i..].find(" (way ").map_or(line.len(), |k| i + k);
-    let mut piece = line[i..j].to_string();
-    if let Some(k) = piece.find(", then ") {
-        piece.truncate(k);
-    }
+    let piece = &line[i..j];
     format!(
         "{}{piece}, then narrow crossing {:.0} units on{}{}",
         &line[..i],
@@ -2762,6 +2761,13 @@ mod tests {
         );
         assert!(said.ends_with(")"), "{said}");
         assert_eq!(reading(&said).walk, reading(&line).walk);
+        // How the way turns after it is kept (the sloppy person's reading
+        // unchanged).
+        assert_eq!(reading(&said).then, reading(&line).then);
+        assert!(
+            line.contains(", then turn right") && said.contains(", then turn right, then narrow"),
+            "{line} / {said}"
+        );
         // Farther than 600 past the turn: nothing more.
         let w = bent_way(400.0, 700.0);
         let line = route_line(feet, Some(90.0), &Aim::Target(to), Some(&Ok(w.clone())));
