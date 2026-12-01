@@ -3642,8 +3642,7 @@ drawn (a walk across that place, the gate shut, stopped at 4 of 13 doors from on
 preset; needs `--play-door-skin-posed`) a door whose sequence named Open moves only skinned shapes is held, while the
 held doors' reading holds it, by its model's moving collision parts as stored (`world::Built::open_leaves`, the parts
 appended to the live world's dormant piece in place of the box) and its parts in the open pose leave the walking world
-meanwhile (`live::Live::with_open_leaves`). Walked square at each of the 13 doors (door probe, `verify/item1` of the
-round's bundle): shut, at the leaf's middle and 12 units in from each end, from both sides, every walk stops (78 of
+meanwhile (`live::Live::with_open_leaves`). Walked square at each of the 13 doors (door probe): shut, at the leaf's middle and 12 units in from each end, from both sides, every walk stops (78 of
 78, before and after); open, through the gap's middle from both sides, every walk passes (26 of 26); shut, across
 where the leaf stands when open, 25 of 26 pass after against 9 of 26 before (the one left is another reference's
 collision). Test `live::tests::a_shut_skinned_leaf_spans_its_gap_and_its_open_pose_is_out`.
