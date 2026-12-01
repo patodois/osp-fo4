@@ -303,6 +303,16 @@ pub mod rules {
     /// step along the line to the gap's middle, and a way crossing the gap
     /// crosses at its middle (viewer words; `--play-door-gap-aside`).
     pub const DOOR_GAP_ASIDE: &str = "play_door_gap_aside_v1";
+    /// The objective aid's next turn lying behind the facing near the
+    /// feet (the person walked past it) gives way to the turn after it
+    /// when a copy of the walker walks straight there (viewer words;
+    /// `--play-turn-passed`).
+    pub const TURN_PASSED_CUT: &str = "play_turn_passed_cut_v1";
+    /// Under `DOOR_GAP_ASIDE`: a hold by any part of such a door standing
+    /// open, whatever the facing, is told the gap's side and units, and
+    /// that the objective aid's way does not go through the gate when it
+    /// does not cross the gap (viewer words; `--play-door-gap-leaf`).
+    pub const DOOR_GAP_OPEN_LEAF: &str = "play_door_gap_open_leaf_v1";
     /// The worldspace's persistent references (those of its cells'
     /// persistent groups) whose stored position lies in a grid square the
     /// walking world loads join that build's scene before its collision
@@ -322,7 +332,7 @@ pub mod rules {
     /// terrain) is not taken: the walker stands, held (`--play-land-edge`).
     pub const LAND_EDGE: &str = "play_walk_held_at_land_edge_v1";
     /// Every rule above.
-    pub const ALL: [&str; 50] = [
+    pub const ALL: [&str; 52] = [
         PLAYER_FEET,
         RUN_CLOCK,
         ACTIVATE_RAY,
@@ -360,6 +370,8 @@ pub mod rules {
         DOOR_SKIN_POSED,
         DOOR_SHUT_LEAF,
         DOOR_GAP_ASIDE,
+        DOOR_GAP_OPEN_LEAF,
+        TURN_PASSED_CUT,
         WORLD_PERSISTENT_COLLISION,
         LIGHT_MOVABLE_PASSED,
         LAND_EDGE,

@@ -87,6 +87,10 @@
 # the few units to the gap's middle, and the way crosses the gap at its
 # middle (play_door_gap_aside_v1).
 --play-door-gap-aside
+# A hold by any part of such a door standing open, whatever the facing, is
+# told the gap's side and units, and that the way does not go through the
+# gate when it does not cross it (play_door_gap_open_leaf_v1).
+--play-door-gap-leaf
 # The collision markers' boxes stand where the data places them, taken out
 # when the run disables them (play_collision_marker_boxes_v1), but a box
 # whose collision layer word is one a walking character passes stays out
@@ -163,6 +167,10 @@
 # roads a person can see is taken while it is not much longer than one across
 # open ground (play_objective_route_road_flag_v1).
 --play-objective-route-roads
+# A next turn the person walked past, behind the facing near the feet,
+# gives way to the turn after it when a copy walks there
+# (play_turn_passed_cut_v1).
+--play-turn-passed
 # At the target, the aid names what the quest's next stages not done wait
 # for, from the stage-setter table (play_objective_waits_setters_v1).
 --play-objective-waits

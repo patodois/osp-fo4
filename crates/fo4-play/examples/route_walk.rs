@@ -122,6 +122,9 @@ struct Follow {
     /// The hold being met (its start) and every hold met: second, feet,
     /// seconds held.
     hold: Option<(f64, [f64; 3])>,
+    /// The second a hold was last probed for a door's gap (since the
+    /// fifty-sixth round, for the notes: every tenth of a second held).
+    gap_probed: Option<f64>,
     /// `FO4_ROUTE_WALK_ROUND38=1`: round 38's choices (the last refused
     /// way shown, no shown leg kept, no way asked again where held), for a
     /// comparison.
@@ -603,6 +606,53 @@ impl Follow {
                 }
             }
         }
+        // Since the fifty-sixth round (for the notes): while held, every
+        // tenth of a second, the door standing open whose part holds the
+        // walker, the feet in its gap's frame and the answers the window
+        // gives the hold.
+        if let (Some(h), Some(head)) = (self.walker.held(), self.heading) {
+            if t >= self.after && self.gap_probed.is_none_or(|p| t - p >= 0.1) {
+                self.gap_probed = Some(t);
+                let gap = h.source.and_then(|s| self.walker.live().open_gap(s));
+                let src = h.source.map_or("-".to_string(), |s| s.to_string());
+                let (sn, cs) = head.to_radians().sin_cos();
+                let fw = [cs, sn];
+                let place = gap.as_ref().map_or("not a door standing open".to_string(), |(k, a, b)| {
+                    let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+                    let l = dx.hypot(dy).max(1e-9);
+                    let u = [dx / l, dy / l];
+                    let n = [-u[1], u[0]];
+                    let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+                    let d = [feet[0] - m[0], feet[1] - m[1]];
+                    let along = d[0] * u[0] + d[1] * u[1];
+                    let across = d[0] * n[0] + d[1] * n[1];
+                    let fa = (fw[0] * n[0] + fw[1] * n[1]) * -across.signum();
+                    format!(
+                        "door {} gap {:.0},{:.0} to {:.0},{:.0} ({:.0} wide): feet along {along:.0}, across {across:.0}, facing across {fa:.2}",
+                        fo4_scene::timeline::key_text(k),
+                        a[0], a[1], b[0], b[1], l
+                    )
+                });
+                let aside = self.walker.gap_aside(feet, fw, self.way.as_deref());
+                let way = self.way.clone();
+                let round = self
+                    .walker
+                    .go_round_with(feet, fw, None, way.as_deref(), false);
+                let by = self
+                    .walker
+                    .held_reference()
+                    .map_or("-".to_string(), |k| fo4_scene::timeline::key_text(&k));
+                let _ = writeln!(
+                    self.lines.borrow_mut(),
+                    "{t:.3}	gap probe: held since {:.3} by source {src} ({by}) at {:.0},{:.0} facing {head:.0}; {place}; gap aside {}; go round {}",
+                    h.since,
+                    feet[0],
+                    feet[1],
+                    aside.map_or("none".to_string(), |g| g.words()),
+                    round.map_or("none".to_string(), |g| g.words())
+                );
+            }
+        }
         // Holds met (`--play-held-cue`).
         match (self.walker.held(), self.hold) {
             (Some(h), None) => self.hold = Some((h.since, h.at)),
@@ -1024,6 +1074,28 @@ impl Follow {
     ) -> String {
         use fo4_play::objective::Aim;
         let heading = Some(facing);
+        // As the window since the fifty-sixth round
+        // (`play_turn_passed_cut_v1`): a next turn walked past is cut.
+        if let Some(cut) = self
+            .way
+            .as_ref()
+            .and_then(|w| self.walker.cut_passed_turn(w, feet, facing))
+        {
+            let n = route::next_turn(&cut, feet);
+            let _ = writeln!(
+                self.lines.borrow_mut(),
+                "{t:.3}\tturn passed: cut at feet {:.0},{:.0}, next turn now {}",
+                feet[0],
+                feet[1],
+                n.map_or("-".to_string(), |n| format!(
+                    "{:.0},{:.0} ({:.0} units)",
+                    n.at[0],
+                    n.at[1],
+                    ground(feet, n.at)
+                ))
+            );
+            self.way = Some(cut);
+        }
         let way = self.way.as_ref().map(|p| route::Way {
             points: p.clone(),
             length: 0.0,
@@ -1046,6 +1118,7 @@ impl Follow {
                     refused: Some((h.at, None, None)),
                     wall: None,
                     room: h.side.or(Some(walker::Room::Neither)),
+                    rewalk: None,
                 }),
             _ => None,
         };
@@ -1558,6 +1631,27 @@ impl Follow {
                         settled.crowded,
                         settled.loops
                     );
+                    // Since the fifty-sixth round (for the notes): the
+                    // first leg walked again after its straight walk slid.
+                    if let Some(rw) = check.as_ref().and_then(|c| c.rewalk.as_ref()) {
+                        let pts = |v: &[[f64; 3]]| {
+                            v.iter()
+                                .map(|p| format!("{:.0},{:.0}", p[0], p[1]))
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        };
+                        let _ = writeln!(
+                            out,
+                            "{t:.3}\trewalk: slid at {:.0},{:.0} ({:.0} from the feet), corners {} to {}, walked {}, bends {}",
+                            rw.slid[0],
+                            rw.slid[1],
+                            ground(rw.slid, feet),
+                            rw.from,
+                            rw.to,
+                            pts(&rw.walked),
+                            if rw.bends.is_empty() { "none".to_string() } else { pts(&rw.bends) }
+                        );
+                    }
                     if self.dump {
                         for p in &w.points {
                             let _ = writeln!(out, "\tpoint {:.0} {:.0} {:.0}", p[0], p[1], p[2]);
@@ -2250,6 +2344,7 @@ fn run() -> Result<(), E> {
                 renamed: false,
             }),
         hold: None,
+        gap_probed: None,
         last_refused: std::env::var("FO4_ROUTE_WALK_ROUND38").is_ok_and(|v| v == "1"),
         no_keep: std::env::var("FO4_ROUTE_WALK_ROUND38").is_ok_and(|v| v == "1"),
         objective: std::env::var("FO4_ROUTE_WALK_OBJECTIVE")

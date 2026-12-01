@@ -1374,6 +1374,39 @@ pub fn turns_back(points: &[[f64; 3]], from: [f64; 3], facing: [f64; 3]) -> bool
         && (a[0] * b[0] + a[1] * b[1]) / (la * lb) < TURN_BACK_CONE.to_radians().cos()
 }
 
+/// How near the feet (units on the ground) a turn of the way lying behind
+/// the facing counts as passed ([`passed_turn_cut`]; a viewer's policy
+/// since the fifty-sixth round, `play_turn_passed_cut_v1`).
+pub const PASSED_NEAR: f64 = 400.0;
+
+/// The way `points` with its next turn cut, when the person walked past
+/// it (`play_turn_passed_cut_v1`; a viewer's policy since the fifty-sixth
+/// round): the next turn ([`next_turn`]) lies more than
+/// [`TURN_BACK_CONE`] degrees off the facing (`heading`, degrees from +X
+/// toward +Y; the line would say `turn back`), within [`PASSED_NEAR`] of
+/// the feet, and is not the way's end: the way from the feet straight to
+/// the way's points after that turn. `None` otherwise. The sloppy person
+/// from the fork walked a turn's distance and up to as much again, read
+/// `turn back, next turn 219 units behind you`, walked back past the turn
+/// by as much and read `turn back` again, eight times at one turn of the
+/// town. The caller keeps the cut way only when a copy of the walker walks
+/// it to its next turn ([`crate::walker::Walker::cut_passed_turn`]).
+pub fn passed_turn_cut(points: &[[f64; 3]], feet: [f64; 3], heading: f64) -> Option<Vec<[f64; 3]>> {
+    let t = next_turn(points, feet)?;
+    let d = ground(feet, t.at);
+    if t.last || !(1.0..=PASSED_NEAR).contains(&d) {
+        return None;
+    }
+    let (sn, cs) = heading.to_radians().sin_cos();
+    if !turns_back(points, feet, [feet[0] + cs, feet[1] + sn, feet[2]]) {
+        return None;
+    }
+    let k = points.iter().position(|p| *p == t.at)?;
+    let mut cut = vec![feet];
+    cut.extend(points[k + 1..].iter().filter(|p| ground(**p, feet) > 1.0));
+    (cut.len() >= 2).then_some(cut)
+}
+
 /// The way ahead ([`Ask::ahead`]): from `from` straight to the point
 /// `ahead`, then the way `via` found from there, taken over `direct` (the
 /// way from the feet, which begins with `turn back`) when `via` does not
@@ -1708,6 +1741,27 @@ mod tests {
     /// through the point ahead is taken within the margin, not when it is
     /// much longer or turns back itself; after a return obeyed, up to
     /// twice the way behind.
+    /// `play_turn_passed_cut_v1`: the next turn behind the facing within
+    /// `PASSED_NEAR` of the feet, not the way's end, is cut: the way from
+    /// the feet to the points after it. Ahead, too far, or the end: kept.
+    #[test]
+    fn a_turn_behind_near_the_feet_is_cut_to_the_points_after_it() {
+        let way = [
+            [0.0, 0.0, 0.0],
+            [1000.0, 0.0, 0.0],
+            [1000.0, 1500.0, 0.0],
+            [2000.0, 1500.0, 0.0],
+        ];
+        let feet = [700.0, 0.0, 0.0];
+        assert_eq!(
+            passed_turn_cut(&way, feet, 180.0),
+            Some(vec![feet, way[2], way[3]])
+        );
+        assert_eq!(passed_turn_cut(&way, feet, 0.0), None);
+        assert_eq!(passed_turn_cut(&way, [500.0, 0.0, 0.0], 180.0), None);
+        assert_eq!(passed_turn_cut(&way[..2], feet, 180.0), None);
+    }
+
     #[test]
     fn a_way_ahead_is_taken_over_one_that_turns_back_within_the_margin() {
         let from = [0.0; 3];

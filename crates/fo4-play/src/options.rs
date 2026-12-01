@@ -122,6 +122,10 @@ pub struct Play {
     pub door_shut_leaf: bool,
     /// `--play-door-gap-aside` (`play_door_gap_aside_v1`).
     pub door_gap: bool,
+    /// `--play-door-gap-leaf` (`play_door_gap_open_leaf_v1`).
+    pub door_gap_leaf: bool,
+    /// `--play-turn-passed` (`play_turn_passed_cut_v1`).
+    pub turn_passed: bool,
     /// `--play-door-toggle` (`play_door_activation_toggles_v1`).
     pub door_toggle: bool,
     /// `--play-door-toggle-blocked` (`play_door_toggle_blocked_unchanged_v1`),
@@ -305,6 +309,8 @@ impl Play {
             "--play-door-skin-posed" => &mut self.door_skin_posed,
             "--play-door-shut-leaf" => &mut self.door_shut_leaf,
             "--play-door-gap-aside" => &mut self.door_gap,
+            "--play-door-gap-leaf" => &mut self.door_gap_leaf,
+            "--play-turn-passed" => &mut self.turn_passed,
             "--play-door-toggle" => &mut self.door_toggle,
             "--play-door-toggle-blocked" => &mut self.door_toggle_blocked,
             "--play-door-stored-open" => &mut self.door_stored_open,
@@ -514,6 +520,9 @@ impl Play {
                 "--play-door-toggle needs --play-held-doors and --play-door-open-collision".into(),
             );
         }
+        if self.door_gap_leaf && !self.door_gap {
+            return Err("--play-door-gap-leaf needs --play-door-gap-aside".into());
+        }
         if self.door_gap && !self.door_shut_leaf {
             return Err("--play-door-gap-aside needs --play-door-shut-leaf".into());
         }
@@ -706,6 +715,8 @@ impl Play {
             door_skin_posed: self.door_skin_posed,
             door_shut_leaf: self.door_shut_leaf,
             door_gap: self.door_gap,
+            door_gap_leaf: self.door_gap_leaf,
+            turn_passed: self.turn_passed,
             door_toggle: self.door_toggle,
             door_toggle_blocked: self.door_toggle_blocked,
             door_stored_open: self.door_stored_open,
@@ -884,6 +895,12 @@ impl Play {
         }
         if self.door_gap {
             let _ = writeln!(report, "switch: a hold at the open leaf or a post of such a door standing open, near its gap's line and facing across it, is answered by the step along the line to the gap's middle (`step N units aside on the left, through the gate`), and a way crossing the gap crosses at its middle (--play-door-gap-aside, {}); the run is unchanged", crate::rules::DOOR_GAP_ASIDE);
+        }
+        if self.door_gap_leaf {
+            let _ = writeln!(report, "switch: a hold by any part of such a door standing open (the face of its open leaf, its end, a post), from either side and whatever the facing, is told the gap's side and units when a copy walks there and across, and that the objective aid's way does not go through the gate when it does not cross the gap (--play-door-gap-leaf, {}); the run is unchanged", crate::rules::DOOR_GAP_OPEN_LEAF);
+        }
+        if self.turn_passed {
+            let _ = writeln!(report, "switch: the way's next turn lying behind the facing within {:.0} units of the feet gives way to the turn after it when a copy of the walker walks straight there from the feet (--play-turn-passed, {}); the run is unchanged", crate::route::PASSED_NEAR, crate::rules::TURN_PASSED_CUT);
         }
         if self.door_toggle_blocked {
             let _ = writeln!(report, "switch: the person's activation leaves a door the held doors' reading shows open as it stands while the run's scripts last blocked its activation: no close, no open given to the run (--play-door-toggle-blocked, {})", crate::rules::DOOR_TOGGLE_BLOCKED);
@@ -1107,6 +1124,18 @@ mod tests {
         let g = read("--play-live-world --play-held-doors --play-door-open-collision --play-door-skin-posed --play-door-shut-leaf --play-door-gap-aside").unwrap();
         assert!(g.walker_options().door_gap && !l.walker_options().door_gap);
         assert!(read("--play-live-world --play-held-doors --play-door-open-collision --play-door-skin-posed --play-door-gap-aside").is_err());
+        // `play_door_gap_open_leaf_v1`: needs the gap aside.
+        let gl = read("--play-live-world --play-held-doors --play-door-open-collision --play-door-skin-posed --play-door-shut-leaf --play-door-gap-aside --play-door-gap-leaf").unwrap();
+        assert!(gl.walker_options().door_gap_leaf && !g.walker_options().door_gap_leaf);
+        assert!(read("--play-live-world --play-held-doors --play-door-open-collision --play-door-skin-posed --play-door-shut-leaf --play-door-gap-leaf").is_err());
+        // `play_turn_passed_cut_v1`: a walker option of its own.
+        assert!(
+            read("--play-turn-passed")
+                .unwrap()
+                .walker_options()
+                .turn_passed
+        );
+        assert!(!read("").unwrap().walker_options().turn_passed);
         assert!(read(
             "--play-live-world --play-held-doors --play-door-open-collision --play-door-shut-leaf"
         )

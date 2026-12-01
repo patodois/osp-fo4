@@ -974,6 +974,17 @@ pub fn reading(line: &str) -> Reading {
             None => return r,
         };
         let rest = cut(&rest);
+        // `the gate's gap is 40 units on the left, but the way does not go
+        // through this gate: next turn ...` (since the fifty-sixth round):
+        // the way's piece, not the gap.
+        if let Some(i) = rest.find(crate::walker::GAP_NOT_THROUGH) {
+            let w = rest[i + crate::walker::GAP_NOT_THROUGH.len()..].trim_start_matches(": ");
+            return if w.is_empty() {
+                r
+            } else {
+                reading(&format!("objective: 0 units - {w}"))
+            };
+        }
         if let Some(i) = rest.find("back off ") {
             if let Some((n, _)) = units(&rest[i + "back off ".len()..]) {
                 r.back = n;
@@ -1423,6 +1434,13 @@ pub fn blocked_with_way(cue: String, aim: Option<&str>, round: Option<&str>) -> 
         // [`BlockedAgain`]): the new way asked from the feet, or none.
         (Some(r), _) if r.starts_with(NO_WAY) => r.to_string(),
         (Some(r), _) if r.starts_with(NEW_WAY) => format!("{cue} - {r}"),
+        // An open gate the way does not go through (since the fifty-sixth
+        // round, `play_door_gap_open_leaf_v1`): its gap's side, then the
+        // way's piece.
+        (Some(r), w) if r.ends_with(crate::walker::GAP_NOT_THROUGH) => match w {
+            Some(w) => format!("{cue} - {r}: {w}"),
+            None => format!("{cue} - {r}"),
+        },
         (Some(r), w) => {
             let first = if r.starts_with("on the") {
                 format!("go round {r}")
@@ -2036,6 +2054,7 @@ mod tests {
             left: Some(true),
             turn: 0.0,
             aside: 0.0,
+            not_through: false,
         };
         let k = side(left, 315.0);
         assert_eq!(kept_words(&k, Some(320.0)), "on the left");
@@ -2056,6 +2075,7 @@ mod tests {
             left: None,
             turn: 0.0,
             aside: 0.0,
+            not_through: false,
         };
         let k = side(back, 0.0);
         assert_eq!(kept_words(&k, Some(10.0)), "back off 100 units");
@@ -2088,6 +2108,7 @@ mod tests {
                     left: None,
                     turn: 90.0,
                     aside: 0.0,
+                    not_through: false,
                 }
             } else {
                 GoRound {
@@ -2095,6 +2116,7 @@ mod tests {
                     left: None,
                     turn: 0.0,
                     aside: 0.0,
+                    not_through: false,
                 }
             })
         };
@@ -2279,6 +2301,7 @@ mod tests {
                 left: Some(prefer != Some(false)),
                 turn: 0.0,
                 aside: 0.0,
+                not_through: false,
             })
         };
         let mut kept = GoRoundState::default();
@@ -2600,6 +2623,7 @@ mod tests {
                 refused: Some(([300.0, 0.0, 0.0], None, None)),
                 wall: None,
                 room: Some(room),
+                rewalk: None,
             };
             route_line_door(
                 feet,

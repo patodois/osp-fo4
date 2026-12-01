@@ -1946,6 +1946,11 @@ mod enabled {
         /// The drop words about the shown way's next turn
         /// (`fo4_play::words::EdgeCache`, since the forty-eighth round).
         edges: fo4_play::words::EdgeCache,
+        /// `--play-turn-passed` (`play_turn_passed_cut_v1`, since the
+        /// fifty-sixth round): the shown way's next turn and the feet where
+        /// a cut there was last tried and not walked (not tried again
+        /// until either changes).
+        passed: Option<([f64; 3], [f64; 3])>,
         /// A later start's opening (`fo4_play::words::Opening`, since the
         /// forty-eighth round): armed once the run is at `--play-from`'s
         /// second.
@@ -2383,6 +2388,7 @@ mod enabled {
                 refused: Some((h.at, None, None)),
                 wall: None,
                 room: h.side.or(Some(fo4_play::walker::Room::Neither)),
+                rewalk: None,
             }),
             _ => {
                 *said = None;
@@ -3921,6 +3927,7 @@ mod enabled {
                         blocked_again,
                         again_asked,
                         edges,
+                        passed,
                         opening,
                         guide,
                     } = &mut *a;
@@ -4741,6 +4748,33 @@ mod enabled {
                                     };
                                     r.ask(q.clone());
                                     *asked = Some(q);
+                                }
+                            }
+                            // A next turn the person walked past is cut
+                            // when a copy walks on to the turn after it
+                            // (`play_turn_passed_cut_v1`, since the
+                            // fifty-sixth round); the shown way's check
+                            // stays as it was.
+                            if let (Some(h), Some((q, Ok(w)))) = (heading, way.as_mut()) {
+                                let next = fo4_play::route::next_turn(&w.points, feet);
+                                let tried = passed.is_some_and(|(at, f)| {
+                                    next.is_some_and(|n| n.at == at) && ground(f, feet) < 16.0
+                                });
+                                if q.space == space && !tried {
+                                    match self.walker.cut_passed_turn(&w.points, feet, h) {
+                                        Some(cut) => {
+                                            println!(
+                                                "play: objective route at {:.3} s of the run: the next turn walked past at {:.0},{:.0}: the way cut to the turn after it",
+                                                run.now(),
+                                                feet[0],
+                                                feet[1]
+                                            );
+                                            w.points = cut;
+                                            *way_walk = None;
+                                            *passed = None;
+                                        }
+                                        None => *passed = next.map(|n| (n.at, feet)),
+                                    }
                                 }
                             }
                             let answer = way.as_ref().filter(|(q, _)| {
@@ -6004,6 +6038,7 @@ mod enabled {
                 refused: Some(([300.0, 0.0, 0.0], None, None)),
                 wall: None,
                 room: Some(Room::Left),
+                rewalk: None,
             };
             let to = [400.0, 600.0, 0.0];
             let door = route_line_door(
@@ -6087,6 +6122,7 @@ mod enabled {
                 refused: Some((at, None, None)),
                 wall: None,
                 room: Some(Room::Left),
+                rewalk: None,
             };
             let say = |feet: [f64; 3], c: &WayCheck| {
                 route_line_door(feet, Some(0.0), &Aim::Target(to), Some(&w), Some(c), false)
@@ -6708,6 +6744,7 @@ mod enabled {
                 refused: Some(([186.0, 0.0, 0.0], None, None)),
                 wall: None,
                 room: Some(Room::Right),
+                rewalk: None,
             };
             let mut said = None;
             // The shown way's own check holds: said as it is, and kept.
@@ -6726,6 +6763,7 @@ mod enabled {
                 refused: None,
                 wall: None,
                 room: None,
+                rewalk: None,
             };
             let k = hold_kept(
                 &mut said,
@@ -6830,6 +6868,7 @@ mod enabled {
                 refused: None,
                 wall: None,
                 room: None,
+                rewalk: None,
             };
             assert_eq!(
                 line(part.clone()),
@@ -7013,6 +7052,7 @@ mod enabled {
                         left: Some(left),
                         turn: 0.0,
                         aside: 0.0,
+                        not_through: false,
                     })
                 }
             };
@@ -7131,6 +7171,7 @@ mod enabled {
                 refused: Some(([0.0, 100.0, 0.0], None, None)),
                 wall: None,
                 room: Some(Room::Right),
+                rewalk: None,
             };
             let line = |feet: [f64; 3], heading: f64| {
                 route_line_checked(feet, Some(heading), &Aim::Target(to), Some(&w), Some(&hold))
