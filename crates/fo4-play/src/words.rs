@@ -1166,6 +1166,12 @@ pub struct Edges {
     /// (the turn folded over corners that go round a drop): the line names
     /// the way's next corner as it is instead ([`route_line_opening`]).
     pub on: bool,
+    /// A turn [`cue_side`] names `to the left` or `to the right` from the
+    /// facing: the walk a quarter turn that way from the facing, as the
+    /// words say it, falls within the turn's distance (at most
+    /// [`EDGE_LOOK_ON`]; since the fifty-third round, for
+    /// [`with_edges_at`]; no words of its own).
+    pub quarter: bool,
 }
 
 /// How far (units) and how many degrees off the turn's bearing the walks
@@ -1223,6 +1229,11 @@ pub fn edges(
         // for a turn within EDGE_PAST_NEAR (since the fiftieth round).
         past: !last && falls(to, b, past_look(d)),
         on: falls(feet, b, d.min(EDGE_LOOK_ON)),
+        quarter: heading.is_some_and(|h| {
+            let rel = (b - h + 180.0).rem_euclid(360.0) - 180.0;
+            (45.0..135.0).contains(&rel.abs())
+                && falls(feet, h + 90.0 * rel.signum(), d.min(EDGE_LOOK_ON))
+        }),
     }
 }
 
@@ -1286,6 +1297,56 @@ impl EdgeCache {
     pub fn clear(&mut self) {
         self.kept.clear();
     }
+}
+
+/// How many degrees off the facing a turn named with drop words
+/// ([`Edges`]), or whose quarter turn as the words say it falls
+/// ([`Edges::quarter`]), is still said `ahead, bear left` (`right`)
+/// instead of `to the left` (viewer policy since the fifty-third round:
+/// the sloppy person led over the large wooden deck read `drop ahead,
+/// next turn 525 units to the right` for a turn 49 degrees to the right,
+/// turned a quarter turn and walked off the deck's side; on the fork's
+/// way over the same deck it read `next turn 780 units to the right`, no
+/// drop said, and did the same). Otherwise the side words are
+/// [`cue_side`]'s.
+pub const DROP_BEAR_WITHIN: f64 = 60.0;
+
+/// [`with_edges`] with the turn at `to` from `feet` facing `heading`: when
+/// the edges say a drop or the words' quarter turn falls
+/// ([`Edges::quarter`]), a turn within [`DROP_BEAR_WITHIN`] degrees of the
+/// facing (and past [`CUE_STRAIGHT`]) that the line names `to the left`
+/// or `to the right` is named `ahead, bear left` (`right`) instead.
+pub fn with_edges_at(
+    line: &str,
+    e: Edges,
+    feet: [f64; 3],
+    heading: Option<f64>,
+    to: [f64; 3],
+) -> String {
+    let drop = e.ahead || e.left || e.right || e.past || e.quarter;
+    let rel = heading.and_then(|h| {
+        let (dx, dy) = (to[0] - feet[0], to[1] - feet[1]);
+        (dx.hypot(dy) >= 1.0)
+            .then(|| ((dy.atan2(dx).to_degrees() - h + 180.0).rem_euclid(360.0)) - 180.0)
+    });
+    let line = match (drop, rel, line.find("next turn ")) {
+        (true, Some(r), Some(i)) if r.abs() > CUE_STRAIGHT && r.abs() <= DROP_BEAR_WITHIN => {
+            let (from, into) = if r > 0.0 {
+                (" units to the left", " units ahead, bear left")
+            } else {
+                (" units to the right", " units ahead, bear right")
+            };
+            match line[i..].find(" units ") {
+                Some(u) if line[i + u..].starts_with(from) => {
+                    let at = i + u;
+                    format!("{}{into}{}", &line[..at], &line[at + from.len()..])
+                }
+                _ => line.to_string(),
+            }
+        }
+        _ => line.to_string(),
+    };
+    with_edges(&line, e)
 }
 
 /// The objective aid's line with its drop words ([`Edges`]): `drop
@@ -1630,8 +1691,8 @@ pub fn route_line_opening(
     if opening && line.contains("turn back, next turn ") {
         let l = route_line_door(feet, about, aim, way, check, door);
         if l.contains("next turn ") && !l.contains("turn back, ") {
-            let l = match turn(false).and_then(|t| drops(about, t.at, t.last)) {
-                Some(e) => with_edges(&l, e),
+            let l = match turn(false).and_then(|t| drops(about, t.at, t.last).map(|e| (e, t.at))) {
+                Some((e, at)) => with_edges_at(&l, e, feet, about, at),
                 None => l,
             };
             let at = l.find(" - ").map_or(0, |k| k + " - ".len());
@@ -1648,13 +1709,13 @@ pub fn route_line_opening(
             Some(r) => {
                 let l = route_line_door_pick(feet, heading, aim, way, check, door, true);
                 match drops(heading, r.at, r.last) {
-                    Some(e) => with_edges(&l, e),
+                    Some(e) => with_edges_at(&l, e, feet, heading, r.at),
                     None => l,
                 }
             }
-            None => with_edges(&line, e),
+            None => with_edges_at(&line, e, feet, heading, t.at),
         },
-        Some(e) => with_edges(&line, e),
+        Some(e) => with_edges_at(&line, e, feet, heading, t.at),
         None => line,
     }
 }
@@ -1723,6 +1784,79 @@ mod tests {
         assert_eq!((r.turn, r.walk, r.side), (-READ_SIDE, 515.0, Some(false)));
         let r = reading("no way from here - go back 520 units");
         assert_eq!((r.turn, r.walk, r.turn_back), (READ_BACK, 520.0, true));
+    }
+
+    /// Near a drop a turn 49 degrees to the right is said `ahead, bear
+    /// right`, not `to the right` (since the fifty-third round: the sloppy
+    /// person turned a quarter turn for it and walked off the large wooden
+    /// deck's side); without drop words, or past 60 degrees, as before.
+    #[test]
+    fn near_a_drop_a_turn_under_sixty_degrees_is_said_bear() {
+        let feet = [0.0, 0.0, 0.0];
+        // Facing +Y (90 degrees); the turn 49 degrees to the right.
+        let a = (90.0f64 - 49.0).to_radians();
+        let to = [525.0 * a.cos(), 525.0 * a.sin(), 0.0];
+        let side = cue_side(feet, Some(90.0), to);
+        assert_eq!(side, "to the right");
+        let line = format!("guide: 806 units - next turn 525 units {side} (way 806, checked)");
+        let drop = Edges {
+            ahead: true,
+            ..Edges::default()
+        };
+        let said = with_edges_at(&line, drop, feet, Some(90.0), to);
+        assert_eq!(
+            said,
+            "guide: 806 units - drop ahead, next turn 525 units ahead, bear right (way 806, checked)"
+        );
+        let r = reading(&said);
+        assert_eq!(r.turn, -READ_BEAR);
+        // No drop: the side words stay.
+        assert_eq!(
+            with_edges_at(&line, Edges::default(), feet, Some(90.0), to),
+            line
+        );
+        // Past 60 degrees: the side words stay, with the drop words.
+        let b = (90.0f64 - 70.0).to_radians();
+        let far = [525.0 * b.cos(), 525.0 * b.sin(), 0.0];
+        assert_eq!(
+            with_edges_at(&line, drop, feet, Some(90.0), far),
+            "guide: 806 units - drop ahead, next turn 525 units to the right (way 806, checked)"
+        );
+        // No drop words, but the quarter turn the words say falls.
+        let quarter = Edges {
+            quarter: true,
+            ..Edges::default()
+        };
+        assert_eq!(
+            with_edges_at(&line, quarter, feet, Some(90.0), to),
+            "guide: 806 units - next turn 525 units ahead, bear right (way 806, checked)"
+        );
+        // Read from the falls: a quarter turn right of the facing (0
+        // degrees) falls, the turn's own bearing (41) does not.
+        let falls = |_: [f64; 3], h: f64, _: f64| h.rem_euclid(360.0) < 10.0;
+        let e = edges(feet, Some(90.0), to, false, falls);
+        assert!(e.quarter && !e.left && !e.right && !e.ahead, "{e:?}");
+        let e = edges(
+            feet,
+            Some(90.0),
+            to,
+            false,
+            |_: [f64; 3], _: f64, _: f64| false,
+        );
+        assert!(!e.quarter);
+        // To the left, with a drop on its left.
+        let c = (90.0f64 + 50.0).to_radians();
+        let left = [300.0 * c.cos(), 300.0 * c.sin(), 0.0];
+        let l =
+            "objective: 900 units - next turn 300 units to the left, then turn right (way 1200)";
+        let e = Edges {
+            left: true,
+            ..Edges::default()
+        };
+        assert_eq!(
+            with_edges_at(l, e, feet, Some(90.0), left),
+            "objective: 900 units - next turn 300 units ahead, bear left, drop on the left, then turn right (way 1200)"
+        );
     }
 
     #[test]
@@ -2222,7 +2356,8 @@ mod tests {
                 left: true,
                 right: false,
                 past: false,
-                on: false
+                on: false,
+                quarter: false
             }
         );
         let line = route_line(
