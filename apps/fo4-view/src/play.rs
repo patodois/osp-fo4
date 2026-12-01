@@ -4558,8 +4558,12 @@ mod enabled {
                                 if blocked_again.again.is_none() {
                                     *again_asked = None;
                                 }
+                                // The person's holds only: not those of a
+                                // later start's recorded seek.
                                 let again = blocked_again.met(
-                                    seen_held.map(|h| (h.since, h.at)),
+                                    seen_held
+                                        .filter(|_| from_at.is_none_or(|at| seen_t >= at))
+                                        .map(|h| (h.since, h.at)),
                                     seen_t,
                                     crate::hud::HELD_SECONDS,
                                     asked.as_ref().map(|q| q.from),
