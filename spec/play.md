@@ -3622,6 +3622,63 @@ it.
 no hold, and the way turns 76 degrees to the right at its end: `then turn right` is the word for a turn over 45
 (`words::turn_after`). Nothing changed for it.
 
+### The shut gate's leaf where it is drawn, the walking world drawn over the picture and an open gate's gap (the round-55 step)
+
+**Which explanation held at the first gate.** The 52nd G's person twice reached the house behind the first garden
+gate with its leaf drawn shut. The record replays its track byte for byte; read in the door's own frame (its posts at
+61 to 73 units either side of its middle), the walker at both W holds slid along the held box's face 22 units off the
+gate's line (the box's 6 units of half thickness and the walker's radius of 16), from 18 units before one post to 31
+units past the other post's outer face, and never crossed the line inside the gap; the person stood past the end of
+the gate, where the fence beside it is drawn with a panel lying on the ground and where the walker had crossed the
+line twice before with the box standing. Of the three explanations the third held: the person slid past an end. The
+door probe (`crates/fo4-play/examples/door_probe.rs`, for notes) read every skinned door of the town (13, all of one
+model): the drawn leaf at rest spans 60.5 units either side of the middle (posts to posts), its collision part as
+stored 61.2 and 62.1 (thinner: 1.6 units of half thickness against 5.8 drawn), the box of the object bounds 73 (posts
+included); open, the drawn leaf and the collision part share hinge, swing and length within 3 units. What was not
+the drawn leaf: while the gate was shut, its collision in the open pose stood in the yard as well, where nothing is
+drawn (a walk across that place, the gate shut, stopped at 4 of 13 doors from one side and 13 of 13 from the other).
+
+**The shut leaf is the leaf as stored.** Under `--play-door-shut-leaf` (`play_door_shut_leaf_collision_v1`, in the play
+preset; needs `--play-door-skin-posed`) a door whose sequence named Open moves only skinned shapes is held, while the
+held doors' reading holds it, by its model's moving collision parts as stored (`world::Built::open_leaves`, the parts
+appended to the live world's dormant piece in place of the box) and its parts in the open pose leave the walking world
+meanwhile (`live::Live::with_open_leaves`). Walked square at each of the 13 doors (door probe, `verify/item1` of the
+round's bundle): shut, at the leaf's middle and 12 units in from each end, from both sides, every walk stops (78 of
+78, before and after); open, through the gap's middle from both sides, every walk passes (26 of 26); shut, across
+where the leaf stands when open, 25 of 26 pass after against 9 of 26 before (the one left is another reference's
+collision). Test `live::tests::a_shut_skinned_leaf_spans_its_gap_and_its_open_pose_is_out`.
+
+**The walking world drawn over the picture.** A debug tool, off by default and never in the play preset:
+`fo4-view --debug-walk-lines` draws the walking world's solid shapes within 400 units of the walker's feet as lines
+over the picture (green the world as loaded, orange the pieces the run shows or hides), read on the run's thread when
+the feet move 16 units or the walking world changes (`fo4_play::lines::near`: triangles by their edges, hulls by their
+footprint between their lowest and highest point, spheres and capsules by eight-sided rings; terrain left out; at most
+60,000 segments) and drawn by a camera of its own after the scene. Without the switch nothing is read or drawn. Test
+`lines::tests::the_shapes_near_a_point_are_their_edges`.
+
+**An open gate's gap.** The 52nd G's person, the second gate open, held W against its hinge post and read `blocked -
+ahead (a door) - go round: next turn 310 units behind you` (the objective lay behind; no way round led back to the
+way). Under `--play-door-gap-aside` (`play_door_gap_aside_v1`, viewer words, in the play preset; needs
+`--play-door-shut-leaf`), with such a door standing open, a hold at its open leaf or a post, the feet within 40 units
+and a radius of the gap's line (the farthest two points of the leaf as stored seen from above) and facing within 60
+degrees of across it, is answered first by the step along the line to the gap's middle, when a copy of the walker
+walks it and on across (`step 60 units aside on the right, through the gate`, the units rounded up to tens;
+`walker::Walker::gap_aside`); and a way of the objective aid that crosses an open gap's line between its ends gets a
+corner at the gap's middle (`Walker::way_through_gaps`, in `Walker::settle_way`). Test
+`walker::tests::a_hold_at_an_open_leaf_beside_a_free_gap_steps_aside_into_it`. The 52nd G's record with the round's
+preset: the person's earlier W against the shut leaf now ends 11 units nearer the gap's middle (the leaf as stored is
+thinner than the box), and the W at 2745 s slides along the open leaf and through the gap; no hold there.
+
+**The fork's first leg, measured again.** No rule for the first leg changed this round. The sloppy person's ten walks
+of each start on this round's build and preset give round 54's walks seed for seed: fork 10 of 10, median 224.7 s,
+`turn back` 27 times, 2 falls (target 214.0 s, 16, 1: not met); lift 10 of 10, median 119.4 s, 2 falls (target met).
+At seed 3 round 51 refused the first leg at 3213.3 s, slid off 35 units on, and showed a newer way with `held 31
+units ahead, pass it on the right`; since round 53 that leg is walked again bent, passes and is shown straight (`next
+turn 583 units ahead, bear right`), and the walk later reads `turn back` eight times round one turn of the town. Seed
+5 parts the same way at a slide 796 units on; seeds 2 and 10 where the shown way is kept over a newer answer. The
+52nd L's words along its record are the same row for row with the round's switches on (202 rows: the north opening
+and the footbridge).
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;

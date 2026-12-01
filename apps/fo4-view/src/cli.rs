@@ -2053,7 +2053,7 @@ mod tests {
     #[cfg(feature = "script-event")]
     #[test]
     fn the_walk_lines_are_a_debug_switch_off_by_default() {
-        let base = "m d C --under-hypotheses --walk --eye 1,2,3 --look 4,5,6 --play-run s.txt --play-out o --play-keys";
+        let base = "m d C --under-hypotheses --walk --eye 1,2,3 --look 4,5,6 --play-run s.txt --play-out o --play-stand 0.1 --play-reach 150 --play-keys";
         let lines = |extra: &str| match parse(&args(&format!("{base} {extra}"))) {
             Ok(Command::Window {
                 play: Some(Play { walk_lines, .. }),

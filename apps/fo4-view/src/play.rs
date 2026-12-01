@@ -782,6 +782,11 @@ mod enabled {
                             with_timeline,
                         )
                         .map_err(|e| e.to_string());
+                        // Said at once: a window waiting on a shot due
+                        // would otherwise never say it.
+                        if let Err(e) = &r {
+                            eprintln!("play: the scripted run stopped: {e}");
+                        }
                         if let Ok(mut s) = sn.lock() {
                             s.done = Some(r.as_ref().map(|_| ()).map_err(Clone::clone));
                         }

@@ -2299,7 +2299,7 @@ fn walk_lines_mesh(segments: &[fo4_play::lines::Segment]) -> Mesh {
 #[allow(clippy::type_complexity)]
 fn walk_lines_update(
     playing: Res<Playing>,
-    mut shown: Local<(u64, Option<Handle<Mesh>>)>,
+    mut shown: Local<(u64, Option<Handle<Mesh>>, bool)>,
     mut commands: Commands,
     fly: Query<(&Transform, &Projection), (With<FlyCamera>, Without<WalkLinesCamera>)>,
     mut cams: Query<(&mut Transform, &mut Projection), With<WalkLinesCamera>>,
@@ -2314,7 +2314,10 @@ fn walk_lines_update(
             *t = *ft;
             *p = fp.clone();
         }
+        // Spawned once (the query sees it from the next frame on).
+        None if shown.2 => {}
         None => {
+            shown.2 = true;
             commands.spawn((
                 Camera3d::default(),
                 Camera {

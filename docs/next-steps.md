@@ -498,6 +498,20 @@ window's memory (peak 5154 MB at the fork's later start, 5306 MB with round 42's
 while the small allocations grow with the run's seconds: not bounded), the lower end of the first lift ride, a
 person to play the fork's return along the roads, and round 41's leftovers.
 
+Fifty-fifth-round fixes (the fifty-second sessions; `spec/play.md`, the round-55 step): at the first garden gate the
+52nd G's person slid along the shut leaf's face 22 units off its line and past the end of the gate, where the fence
+beside it lies on the ground; the walking world's shut leaf did cover the drawn leaf post to post at all 13 skinned
+doors of the town (door probe), but the leaf's open pose stood in the yard while the gate was shut. Under
+`--play-door-shut-leaf` (`play_door_shut_leaf_collision_v1`, in the play preset) such a door held shut stops the
+walker by its moving collision parts as stored and its open pose leaves the walking world meanwhile: walked square at
+every door, 78 of 78 walks at the shut leaf stop, 26 of 26 through the open gap pass, and 25 of 26 across the open
+leaf's place pass with the gate shut (9 of 26 before). `fo4-view --debug-walk-lines` (a debug tool, off by default,
+never in the play preset) draws the walking world's shapes within 400 units of the walker over the picture. Under
+`--play-door-gap-aside` (`play_door_gap_aside_v1`, viewer words, in the play preset) a hold at an open gate's leaf or
+post facing across its gap is told the few units to the gap's middle, and a way across an open gap crosses at its
+middle; replayed with the new preset, the 52nd G's person goes through the second gate where the session was held at
+its hinge post. The fork's first leg was not changed: on this build the sloppy walks give round 54's numbers seed for seed (fork 10 of 10, median 224.7 s, `turn back` 27 times, 2 falls; lift 10 of 10, 119.4 s, 2 falls), the fork's target (214.0 s, 16, 1) still not met; seeds 3 and 5 stand against it at a first leg that slid off (35 and 796 units on) and was walked again bent, seeds 2 and 10 where the shown way was kept over a newer answer. The 52nd's four records replay as played (6 of 7 files byte for byte, `play.txt` without timings); with the round's preset L, B and F keep their timeline and track byte for byte and G its 279 stages, its track parting at 2379.9 s at the first gate's thinner shut leaf. The window's footprint at the fork's ready was 4363 MB, its peak 4513 MB. Next: a first leg that slides off near the feet told as the bend it was walked with (seeds 3 and 5), the shown way kept at seeds 2 and 10, a person to try both gates, and round 54's leftovers.
+
 Fifty-fourth-round fixes (the fifty-first sessions; `spec/play.md`, the round-54 step): a door whose model's sequence
 named Open moves only skinned shapes (the garden gate, 13 such doors in the town's squares) is drawn posed under
 `--play-door-skin-posed` (`play_door_skin_posed_v1`, in the play preset): its skinned shapes drawn with the load on
