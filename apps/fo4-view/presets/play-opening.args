@@ -96,6 +96,11 @@
 # the turn through it, as the walker's keys walk it
 # (play_door_gap_bearing_v1).
 --play-door-gap-bearing
+# That step is said only when a person keying its words as they read them
+# (a quarter turn for sharp, the forward key held for the units' time) gets
+# through, and a gap the way does not go through only when such a person
+# gets to it (play_door_gap_keyed_v1).
+--play-door-gap-keyed
 # A hold by a part of such a door held shut that the person's activation
 # opens is told to open it with the prompt's key, and whether the way goes
 # through it (play_door_shut_open_said_v1).
@@ -188,6 +193,10 @@
 # 600 units of the turn, is said with that turn however far the feet are
 # (play_narrow_after_turn_leg_v1).
 --play-narrow-next-leg
+# The drop words about the next turn and the way's end are read from the
+# walk the line's own side words say, as far as a person overshoots
+# (play_drop_literal_walk_v1).
+--play-drop-literal
 # At the target, the aid names what the quest's next stages not done wait
 # for, from the stage-setter table (play_objective_waits_setters_v1).
 --play-objective-waits

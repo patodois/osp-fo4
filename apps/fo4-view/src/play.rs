@@ -4906,6 +4906,9 @@ mod enabled {
                             let opening = from_at.is_some_and(|at| seen_t >= at)
                                 && opening.stands(feet, heading);
                             let walker = &self.walker;
+                            // `play_drop_literal_walk_v1` (since the
+                            // fifty-ninth round).
+                            edges.set_literal(walker.options().drop_literal);
                             let now = run.now();
                             let changed = *way_changed;
                             aim.map(|x| {

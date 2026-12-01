@@ -692,6 +692,29 @@ impl Follow {
                 let round = self
                     .walker
                     .go_round_with(feet, fw, None, way.as_deref(), false);
+                // Since the fifty-ninth round (for the notes,
+                // `FO4_ROUTE_WALK_GATE_KEYED=1`): a person keying the gate's
+                // words as they read them (`Walker::gate_keyed`).
+                if std::env::var("FO4_ROUTE_WALK_GATE_KEYED").is_ok_and(|v| v == "1") {
+                    if let Some(g) = round.as_ref() {
+                        let words = g.words();
+                        if let Some(k) = self.walker.gate_keyed(Some(h), feet, head, &words) {
+                            let _ = writeln!(
+                                self.lines.borrow_mut(),
+                                "{t:.3}\tgate keyed: {words} | feet {:.0},{:.0} facing {head:.0} | moved {:.0?} | end along {:.0} across {:.0} | crossed {} reached {} fell {} | {}",
+                                feet[0],
+                                feet[1],
+                                k.moved,
+                                k.along,
+                                k.across,
+                                k.crossed,
+                                k.reached,
+                                k.fell,
+                                if k.pass { "passes" } else { "fails" }
+                            );
+                        }
+                    }
+                }
                 let by = self
                     .walker
                     .held_reference()
@@ -1187,6 +1210,8 @@ impl Follow {
                 let no_edges = self.no_edges;
                 let walker = &self.walker;
                 let cache = &mut self.edge_cache;
+                // As the window since the fifty-ninth round.
+                cache.set_literal(walker.options().drop_literal);
                 let l = fo4_play::words::route_line_opening(
                     feet,
                     heading,

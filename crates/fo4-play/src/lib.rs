@@ -318,6 +318,9 @@ pub mod rules {
     /// the gap's middle, then the turn through it, as the walker's keys
     /// walk it (viewer words; `--play-door-gap-bearing`).
     pub const DOOR_GAP_BEARING: &str = "play_door_gap_bearing_v1";
+    /// An open gate's step said only when a person keying its words as
+    /// they read them gets through (viewer words; `--play-door-gap-keyed`).
+    pub const DOOR_GAP_KEYED: &str = "play_door_gap_keyed_v1";
     /// Under `DOOR_GAP_ASIDE`: a hold by a part of such a door held shut
     /// that the person's activation opens is told to open it, and whether
     /// the way goes through it (viewer words; `--play-door-shut-open`).
@@ -335,6 +338,10 @@ pub mod rules {
     /// a reach of the turn, said with that turn however far the feet are
     /// (viewer words; `--play-narrow-next-leg`).
     pub const NARROW_NEXT_LEG: &str = "play_narrow_after_turn_leg_v1";
+    /// The drop words about a next turn and the way's end read from the
+    /// walk the line's own side words say, as far as a person overshoots
+    /// (viewer words; `--play-drop-literal`).
+    pub const DROP_LITERAL: &str = "play_drop_literal_walk_v1";
     /// The worldspace's persistent references (those of its cells'
     /// persistent groups) whose stored position lies in a grid square the
     /// walking world loads join that build's scene before its collision
@@ -354,7 +361,7 @@ pub mod rules {
     /// terrain) is not taken: the walker stands, held (`--play-land-edge`).
     pub const LAND_EDGE: &str = "play_walk_held_at_land_edge_v1";
     /// Every rule above.
-    pub const ALL: [&str; 57] = [
+    pub const ALL: [&str; 59] = [
         PLAYER_FEET,
         RUN_CLOCK,
         ACTIVATE_RAY,
@@ -394,10 +401,12 @@ pub mod rules {
         DOOR_GAP_ASIDE,
         DOOR_GAP_OPEN_LEAF,
         DOOR_GAP_BEARING,
+        DOOR_GAP_KEYED,
         DOOR_SHUT_OPEN,
         WAY_CHANGED,
         LONG_LEG_BEARING,
         NARROW_NEXT_LEG,
+        DROP_LITERAL,
         TURN_PASSED_CUT,
         WORLD_PERSISTENT_COLLISION,
         LIGHT_MOVABLE_PASSED,

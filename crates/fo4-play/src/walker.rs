@@ -200,6 +200,14 @@ pub struct Options {
     /// ([`Walker::gap_aside`], [`GateStep`];
     /// `play_door_gap_bearing_v1`, `--play-door-gap-bearing`).
     pub door_gap_bearing: bool,
+    /// With `door_gap_bearing`: the gap's step said only when a person
+    /// keying its words as they read them gets through
+    /// ([`Walker::gate_keyed`]: a quarter turn for `sharp`, the forward key
+    /// held for the units' time), turned in quarters and bears only, and
+    /// the gap the way does not go through said only when the person
+    /// keying its words gets to it ([`Walker::gap_bearing`];
+    /// `play_door_gap_keyed_v1`, `--play-door-gap-keyed`).
+    pub door_gap_keyed: bool,
     /// With `door_shut_leaf`: a hold by a part of such a door held shut
     /// that the person's activation opens is told to open it (the
     /// prompt's key), and that the way does not go through when it does
@@ -222,6 +230,12 @@ pub struct Options {
     /// turn ([`crate::words::narrow_next_leg`];
     /// `play_narrow_after_turn_leg_v1`, `--play-narrow-next-leg`).
     pub narrow_next_leg: bool,
+    /// The drop words read from the person's own walk: the turn the side
+    /// words say (`bear` or a quarter turn) walked as far as a person
+    /// overshoots a turn ([`crate::words::edges_with`],
+    /// [`crate::words::Literal`]; `play_drop_literal_walk_v1`,
+    /// `--play-drop-literal`).
+    pub drop_literal: bool,
     /// The way's next turn passed: a turn behind the facing near the feet
     /// gives way to the turn after it when a copy walks straight there
     /// ([`Walker::cut_passed_turn`]; `play_turn_passed_cut_v1`,
@@ -311,10 +325,12 @@ impl Default for Options {
             door_gap: false,
             door_gap_leaf: false,
             door_gap_bearing: false,
+            door_gap_keyed: false,
             door_shut_open: false,
             way_changed: false,
             long_leg_bearing: false,
             narrow_next_leg: false,
+            drop_literal: false,
             turn_passed: false,
             door_toggle: false,
             door_toggle_blocked: false,
@@ -641,6 +657,30 @@ pub struct GateStep {
     pub open: bool,
     /// The facing the step was found and checked from.
     pub from: f64,
+    /// Turns said as a person keys them (`play_door_gap_keyed_v1`,
+    /// [`keyed_turn_class`]: no `turn sharp`).
+    pub keyed: bool,
+}
+
+/// Where a person keying a gate's words ends ([`Walker::gate_keyed`]):
+/// whether it passes, whether the words lead through the gate (else only
+/// to its gap), whether the keys crossed the gap's line between its ends,
+/// came to the gap, fell; the feet at the end and in the gap's frame
+/// (along its line from the middle, across it), and the units on the
+/// ground each forward or back hold moved the feet.
+#[derive(Debug, Clone, PartialEq)]
+pub struct GateKeyed {
+    pub pass: bool,
+    pub through: bool,
+    pub crossed: bool,
+    /// The keys crossed before the hold `through the gate`.
+    pub early: bool,
+    pub reached: bool,
+    pub fell: bool,
+    pub end: [f64; 3],
+    pub along: f64,
+    pub across: f64,
+    pub moved: Vec<f64>,
 }
 
 /// How far in front of an open gap's line (units on the ground, besides
@@ -676,6 +716,20 @@ pub fn gate_turn_class(rel: f64) -> f64 {
         180.0
     } else {
         (r / 45.0).round() * 45.0
+    }
+}
+
+/// A turn from a facing (degrees, left positive) as `play_door_gap_keyed_v1`
+/// says it: 0, 45 or 90 each side, or 180 (a person reads `turn sharp` as a
+/// quarter turn, so a turn of three eighths is said as the nearer of a
+/// quarter turn and a turn back).
+pub fn keyed_turn_class(rel: f64) -> f64 {
+    let r = (rel + 180.0).rem_euclid(360.0) - 180.0;
+    match r.abs() {
+        a if a <= 22.5 => 0.0,
+        a if a <= 67.5 => 45.0 * r.signum(),
+        a if a <= 135.0 => 90.0 * r.signum(),
+        _ => 180.0,
     }
 }
 
@@ -747,19 +801,26 @@ impl GateStep {
                 format!("{}, walk {units:.0} units", gate_turn_words(c))
             }
         };
+        let class = |r: f64| {
+            if self.keyed {
+                keyed_turn_class(r)
+            } else {
+                gate_turn_class(r)
+            }
+        };
         let mut h = heading;
         let mut parts = Vec::new();
         if let Some((ph, pw)) = self.pre {
-            let c = gate_turn_class(rel(ph, h));
+            let c = class(rel(ph, h));
             parts.push(leg(c, pw));
             h += c;
         }
         if self.walk >= 1.0 {
-            let c1 = gate_turn_class(rel(self.bearing, h));
+            let c1 = class(rel(self.bearing, h));
             parts.push(leg(c1, self.walk));
             h += c1;
         }
-        let c2 = gate_turn_class(rel(self.through, h));
+        let c2 = class(rel(self.through, h));
         parts.push(if c2 == 0.0 && !parts.is_empty() {
             "on through the gate".to_string()
         } else {
@@ -3488,6 +3549,14 @@ impl Walker {
         let pass = deg([-s * n[0], -s * n[1]]);
         let not_through = !way_crosses(way, feet, a, b);
         let middle_units = (ground2(feet, m) / 10.0).ceil() * 10.0;
+        let keyed = self.opts.door_gap_keyed;
+        let class = |r: f64| {
+            if keyed {
+                keyed_turn_class(r)
+            } else {
+                gate_turn_class(r)
+            }
+        };
         let step =
             |back: f64, pre: Option<(f64, f64)>, bearing: f64, walk: f64, turn: f64| GoRound {
                 back: 0.0,
@@ -3508,8 +3577,30 @@ impl Walker {
                     middle: deg([m[0] - feet[0], m[1] - feet[1]]),
                     open: false,
                     from: facing,
+                    keyed,
                 }),
             };
+        // `play_door_gap_keyed_v1`: the words said from the facing, keyed
+        // as a person reads them, get through the gap (or, for a gap the
+        // way does not go through, to it).
+        let keyed_ok = |g: &GoRound| -> bool {
+            let Some(gs) = g.gate else {
+                return false;
+            };
+            let words = gs.words(facing, g.not_through, g.aside);
+            let k = self.gate_keyed_at(a, b, feet, facing, &words);
+            if let (Some(t), Some(k)) = (trace.borrow_mut().as_mut(), k.as_ref()) {
+                t.push(format!(
+                    "keyed {words}: moved {:.0?} end along {:.0} across {:.0} crossed {} reached {} fell {}: {}",
+                    k.moved, k.along, k.across, k.crossed, k.reached, k.fell, k.pass
+                ));
+            }
+            k.is_some_and(|k| k.pass)
+        };
+        if keyed && not_through {
+            let g = step(0.0, None, facing, 0.0, 0.0);
+            return keyed_ok(&g).then_some(g);
+        }
         // The keys walk the legs and end past the line within the gap.
         let walks = |legs: &[(f64, f64, f64)]| -> bool {
             let got = self.keys_walk_from_limit(feet, legs, KEYS_FALL);
@@ -3578,8 +3669,13 @@ impl Walker {
             };
             // Already in front: the turn through alone.
             if along.abs() <= clear && s * across >= 0.0 && s * across <= r + farthest {
-                let c2 = gate_turn_class(rel(pass, h));
-                if walks(&legs(&[(h + c2, 1.0, s * across + r + GAP_NEAR_LINE)])) {
+                let c2 = class(rel(pass, h));
+                if keyed {
+                    let g = step(back, pre, h, 0.0, c2);
+                    if keyed_ok(&g) {
+                        return Some(g);
+                    }
+                } else if walks(&legs(&[(h + c2, 1.0, s * across + r + GAP_NEAR_LINE)])) {
                     return Some(step(back, pre, h, 0.0, c2));
                 }
             }
@@ -3587,9 +3683,11 @@ impl Walker {
                 let line = s * (r + front);
                 let to = [m[0] + n[0] * line, m[1] + n[1] * line];
                 let exact = rel(deg([to[0] - from[0], to[1] - from[1]]), h);
-                let mut turns: Vec<f64> = [0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0]
-                    .into_iter()
-                    .collect();
+                let mut turns: Vec<f64> = if keyed {
+                    vec![0.0, 45.0, -45.0, 90.0, -90.0, 180.0]
+                } else {
+                    vec![0.0, 45.0, -45.0, 90.0, -90.0, 135.0, -135.0, 180.0]
+                };
                 turns.sort_by(|x, y| rel(*x, exact).abs().total_cmp(&rel(*y, exact).abs()));
                 for c1 in turns {
                     let d = rot(fh, c1);
@@ -3612,7 +3710,28 @@ impl Walker {
                         continue;
                     }
                     let bearing = h + c1;
-                    let c2 = gate_turn_class(rel(pass, bearing));
+                    let c2 = class(rel(pass, bearing));
+                    if keyed {
+                        // The units said are the forward key's: from the
+                        // ground's own first, then fewer (a climb the
+                        // walker makes by its step carries it farther
+                        // than the key's time at the walking speed), then
+                        // a few more.
+                        let mut units = vec![walk];
+                        let mut less = walk - 10.0;
+                        while less >= GAP_WALK_LEAST {
+                            units.push(less);
+                            less -= 10.0;
+                        }
+                        units.extend([walk + 10.0, walk + 20.0]);
+                        for w in units {
+                            let g = step(back, pre, bearing, w, c1);
+                            if keyed_ok(&g) {
+                                return Some(g);
+                            }
+                        }
+                        continue;
+                    }
                     let on = s * ec + r + GAP_NEAR_LINE;
                     if walks(&legs(&[(bearing, 1.0, walk), (bearing + c2, 1.0, on)])) {
                         return Some(step(back, pre, bearing, walk, c1));
@@ -3621,6 +3740,183 @@ impl Walker {
             }
         }
         None
+    }
+
+    /// A person keying a gate's words as they read them
+    /// ([`crate::words::gate_keys`]: `sharp` a quarter turn, `bear` 40
+    /// degrees, each walk the forward key held for the time its units take
+    /// at the walking speed, `through the gate` the forward key held
+    /// [`crate::words::KEYED_THROUGH`] units' time), from the feet facing
+    /// `facing` (degrees), the walker's own ticks (measurement, and the
+    /// check of `play_door_gap_keyed_v1`); the gap is the open door's whose
+    /// part holds the walker (`held`). `None` when the hold is not at an
+    /// open gate or the words are not a gate's way.
+    pub fn gate_keyed(
+        &self,
+        held: Option<Held>,
+        feet: [f64; 3],
+        facing: f64,
+        words: &str,
+    ) -> Option<GateKeyed> {
+        let (_, a, b) = held
+            .and_then(|h| h.source)
+            .and_then(|s| self.live.open_gap(s))?;
+        self.gate_keyed_at(a, b, feet, facing, words)
+    }
+
+    /// [`Walker::gate_keyed`] for the gap from `a` to `b`: passes when the
+    /// words lead through and the keys cross the gap's line between its
+    /// ends from the feet's side while the forward key is held `through
+    /// the gate` (not before: a walk that crosses earlier has the person
+    /// turn away on the far side, as the 56th G's person did) and end a
+    /// radius past it, or when the
+    /// words lead only to the gap and the keys come within its width and a
+    /// radius and [`GAP_NEAR_LINE`] of its line (or cross it); never with a
+    /// fall of more than [`KEYS_FALL`].
+    pub fn gate_keyed_at(
+        &self,
+        a: [f64; 3],
+        b: [f64; 3],
+        feet: [f64; 3],
+        facing: f64,
+        words: &str,
+    ) -> Option<GateKeyed> {
+        let (keys, through) = crate::words::gate_keys(words)?;
+        let c = self.character.as_ref()?;
+        let r = c.params.radius;
+        let mut w = c.clone();
+        if ground2(c.feet, feet) > 1.0 || (c.feet[2] - feet[2]).abs() > 1.0 {
+            w.feet = feet;
+            w.velocity = [0.0; 3];
+            w.grounded = true;
+        }
+        let tick = self.opts.settings.tick;
+        w.settings.tick = tick;
+        let speed = if self.controls.run {
+            self.opts.params.run_speed
+        } else {
+            self.opts.params.walk_speed
+        };
+        if speed <= 0.0 || tick <= 0.0 {
+            return None;
+        }
+        let world = &self.way_space();
+        let run = self.controls.run;
+        let mut path = vec![w.feet];
+        // The hold each point of the path ends (0: the feet).
+        let mut leg_of = vec![0usize];
+        let mut through_leg = None;
+        let mut moved = Vec::new();
+        let mut aloft: Option<f64> = None;
+        let mut fell = false;
+        let mut h = facing;
+        let mut hold = |w: &mut Character, key: f64, h: f64, n: usize, path: &mut Vec<[f64; 3]>| {
+            for _ in 0..n {
+                let z0 = w.feet[2];
+                let st = w.tick(
+                    world,
+                    fo4_walk::Input {
+                        forward: key,
+                        right: 0.0,
+                        heading: h.to_radians(),
+                        run,
+                    },
+                );
+                path.push(w.feet);
+                if st.grounded {
+                    aloft = None;
+                } else if aloft.is_none() {
+                    aloft = Some(z0);
+                }
+                if aloft.is_some_and(|z| z - w.feet[2] > KEYS_FALL) {
+                    return true;
+                }
+            }
+            false
+        };
+        let ticks = |secs: f64| (secs / tick).round().clamp(1.0, 4000.0) as usize;
+        for k in keys {
+            let (key, n) = match k {
+                crate::words::GateKey::Turn(t) => {
+                    h += t;
+                    continue;
+                }
+                crate::words::GateKey::Back(u) => (-1.0, ticks(u / speed)),
+                crate::words::GateKey::Walk(u) => (1.0, ticks(u / speed)),
+                crate::words::GateKey::Through => {
+                    through_leg = Some(moved.len() + 1);
+                    (1.0, ticks(crate::words::KEYED_THROUGH / speed))
+                }
+            };
+            let from = w.feet;
+            let done = hold(&mut w, key, h, n, &mut path);
+            leg_of.resize(path.len(), moved.len() + 1);
+            moved.push(ground2(from, w.feet));
+            if done {
+                fell = true;
+                break;
+            }
+        }
+        // Come to rest: a walk that ends in the air lands or falls.
+        let mut rest = 0;
+        while !fell && !w.grounded && rest < KEYS_FALL_SETTLE {
+            fell = hold(&mut w, 0.0, h, 1, &mut path);
+            rest += 1;
+        }
+        leg_of.resize(path.len(), moved.len() + 1);
+        let u = unit2(a, b)?;
+        let n = [-u[1], u[0]];
+        let half = ground2(a, b) / 2.0;
+        let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+        let frame = |p: [f64; 3]| {
+            let d = [p[0] - m[0], p[1] - m[1]];
+            (d[0] * u[0] + d[1] * u[1], d[0] * n[0] + d[1] * n[1])
+        };
+        let (_, ac0) = frame(feet);
+        let s = if ac0.abs() > 1e-6 { ac0.signum() } else { 1.0 };
+        // The holds during which the keys cross the gap's line between its
+        // ends from the feet's side.
+        let crossings: Vec<usize> = path
+            .windows(2)
+            .zip(&leg_of[1..])
+            .filter(|(p, _)| {
+                let ((a0, c0), (a1, c1)) = (frame(p[0]), frame(p[1]));
+                if s * c0 > 0.0 && s * c1 <= 0.0 {
+                    let t = c0 / (c0 - c1);
+                    (a0 + (a1 - a0) * t).abs() <= half
+                } else {
+                    false
+                }
+            })
+            .map(|(_, l)| *l)
+            .collect();
+        let crossed = !crossings.is_empty();
+        let early = crossings.iter().any(|l| Some(*l) != through_leg);
+        let reached = crossed
+            || path.iter().any(|p| {
+                let (al, ac) = frame(*p);
+                al.abs() <= half && ac.abs() <= r + GAP_NEAR_LINE
+            });
+        let end = w.feet;
+        let (along, across) = frame(end);
+        let pass = !fell
+            && if through {
+                crossed && !early && -s * across >= r
+            } else {
+                reached
+            };
+        Some(GateKeyed {
+            pass,
+            through,
+            crossed,
+            early,
+            reached,
+            fell,
+            end,
+            along,
+            across,
+            moved,
+        })
     }
 
     /// Measurement only: what [`Walker::gap_bearing`] tried for the hold
@@ -3707,6 +4003,7 @@ impl Walker {
                 middle,
                 open: true,
                 from: facing,
+                keyed: false,
             }),
         })
     }
@@ -7756,6 +8053,58 @@ mod tests {
         let (w, feet) = open_gate(false, bearing, [1060.0, 30.0], 5, [1.0, 0.0]);
         let (at, end) = walked_as_read(&w, feet, 0.0, &again);
         assert!(in_front(at) && through(end), "{again}: {at:?} {end:?}");
+    }
+
+    /// `play_door_gap_keyed_v1`: a person keys a gate's words as they read
+    /// them (`turn sharp` a quarter turn, each walk the forward key held for
+    /// the units' time, then through). Held on the made-up gate's yard side
+    /// facing away from it, round 58's words (`turn sharp right, walk 50
+    /// units, then bear left through the gate`) keyed so leave the person
+    /// short of the gap (the 56th G's blue gate: a quarter turn for `sharp`
+    /// and a walk that went past the point the words meant); under the
+    /// switch the words said get the person keying them through, with no
+    /// `turn sharp`. A gap the way does not go through, said `ahead` from
+    /// the pocket by the hinge where the forward key moves the person a few
+    /// units (the 56th G's yellow gate), is no longer said: the hold is
+    /// answered as any other.
+    #[test]
+    fn a_gate_s_words_get_a_person_keying_them_through() {
+        let bearing = Options {
+            door_gap: true,
+            door_gap_leaf: true,
+            door_gap_bearing: true,
+            ..Options::default()
+        };
+        let keyed = Options {
+            door_gap_keyed: true,
+            ..bearing
+        };
+        let f = [0.0, -1.0];
+        let (w, feet) = open_gate(false, bearing, [1090.0, -40.0], 5, f);
+        let old = w.gap_aside(feet, f, None).expect("told the gap").words();
+        assert!(old.contains("turn sharp"), "{old}");
+        let k = w.gate_keyed(w.held, feet, -90.0, &old).expect("keyed");
+        assert!(!k.pass, "{old}: {k:?}");
+        let (w, feet) = open_gate(false, keyed, [1090.0, -40.0], 5, f);
+        let new = w.gap_aside(feet, f, None).expect("told the gap").words();
+        assert!(new.starts_with(GATE_GAP) && !new.contains("sharp"), "{new}");
+        let k = w.gate_keyed(w.held, feet, -90.0, &new).expect("keyed");
+        assert!(k.pass && k.crossed && !k.early, "{new}: {k:?}");
+        // The pocket by the hinge, a way that does not cross the gate.
+        let f = [0.0, -1.0];
+        let along = |feet: [f64; 3]| vec![feet, [1030.0, 600.0, 0.0], [1500.0, 600.0, 0.0]];
+        let (w, feet) = open_gate(false, bearing, [1030.0, 90.0], 5, f);
+        let g = w
+            .gap_aside(feet, f, Some(&along(feet)))
+            .expect("told the gap");
+        let old = g.words();
+        assert!(
+            old.starts_with("the gate's gap is 100 units ahead"),
+            "{old}"
+        );
+        assert!(!w.gate_keyed(w.held, feet, -90.0, &old).unwrap().pass);
+        let (w, feet) = open_gate(false, keyed, [1030.0, 90.0], 5, f);
+        assert!(w.gap_aside(feet, f, Some(&along(feet))).is_none());
     }
 
     /// `play_door_gap_bearing_v1`: held by the hinge post, the feet just

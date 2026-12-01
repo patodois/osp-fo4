@@ -1116,6 +1116,94 @@ pub fn cue_side(feet: [f64; 3], heading: Option<f64>, to: [f64; 3]) -> &'static 
     }
 }
 
+/// One key of a person following a gate's words as they read them
+/// ([`gate_keys`]; measurement and `play_door_gap_keyed_v1`): units held on
+/// the back key, a turn (degrees, left positive), units held on the forward
+/// key (held for the time those units take at the walking speed), and the
+/// forward key held for [`KEYED_THROUGH`] units' time `through the gate`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GateKey {
+    Back(f64),
+    Turn(f64),
+    Walk(f64),
+    Through,
+}
+
+/// How far a person turns for a gate's turn words (degrees): `bear`,
+/// `turn`, `turn sharp` (a quarter turn: the 56th G's person turned about a
+/// quarter turn for `turn sharp right`), and how long they hold the forward
+/// key for `through the gate` (units at the walking speed: the 56th G's
+/// person held it 0.4 s, 120 units at the play preset's 300 a second). A
+/// person's reading, not the game's ([`gate_keys`]).
+pub const KEYED_BEAR: f64 = 40.0;
+pub const KEYED_SIDE: f64 = 90.0;
+pub const KEYED_SHARP: f64 = 90.0;
+pub const KEYED_THROUGH: f64 = 120.0;
+
+/// A gate's words as a person keys them ([`GateKey`]), and whether the
+/// words lead through the gate (`true`: `the gap: turn right, walk 60
+/// units, then turn left through the gate`) or only to its gap (`false`:
+/// `the gate's gap is 80 units ahead, but the way does not go through this
+/// gate`). The words may stand anywhere in a held line. `None` for words
+/// that are not a gate's way (`press E to open it` among them).
+pub fn gate_keys(words: &str) -> Option<(Vec<GateKey>, bool)> {
+    let turn_of = |w: &str| -> f64 {
+        let w = w.trim();
+        let lr = if w.ends_with("left") { 1.0 } else { -1.0 };
+        if w.starts_with("turn back") {
+            READ_BACK
+        } else if w.starts_with("turn sharp ") {
+            lr * KEYED_SHARP
+        } else if w.starts_with("turn ") {
+            lr * KEYED_SIDE
+        } else if w.starts_with("bear ") {
+            lr * KEYED_BEAR
+        } else {
+            0.0
+        }
+    };
+    if let Some(i) = words.find("the gate's gap is ") {
+        let x = &words[i + "the gate's gap is ".len()..];
+        let (n, rest) = units(x)?;
+        let side = rest.trim_start();
+        let t = if side.starts_with("on the left") {
+            KEYED_SIDE
+        } else if side.starts_with("on the right") {
+            -KEYED_SIDE
+        } else if side.starts_with("behind") {
+            READ_BACK
+        } else {
+            0.0
+        };
+        return Some((vec![GateKey::Turn(t), GateKey::Walk(n)], false));
+    }
+    let i = words.find(crate::walker::GATE_GAP)?;
+    let mut x = &words[i + crate::walker::GATE_GAP.len()..];
+    let mut keys = Vec::new();
+    if let Some(b) = x.strip_prefix("back off ") {
+        let (n, rest) = units(b)?;
+        keys.push(GateKey::Back(n));
+        x = rest.trim_start_matches(", ");
+    }
+    for part in x.split(", then ") {
+        if let Some(j) = part.find(" through the gate") {
+            let w = &part[..j];
+            keys.push(GateKey::Turn(if w.trim() == "on" {
+                0.0
+            } else {
+                turn_of(w)
+            }));
+            keys.push(GateKey::Through);
+            return Some((keys, true));
+        }
+        let j = part.find("walk ")?;
+        let (n, _) = units(&part[j + "walk ".len()..])?;
+        keys.push(GateKey::Turn(turn_of(part[..j].trim_end_matches(", "))));
+        keys.push(GateKey::Walk(n));
+    }
+    None
+}
+
 /// What a person who obeys the status line's words literally does with
 /// one reading of it ([`reading`]; measurement and tests only, nothing
 /// about the game: `route_walk`'s sloppy person reads the line this way
@@ -1383,6 +1471,8 @@ pub fn reading(line: &str) -> Reading {
         r.side = side;
         r.turn_back = turn == READ_BACK;
         r.walk = d;
+        // `play_drop_literal_walk_v1` (since the fifty-ninth round).
+        r.drops.past = after.contains("drop past it");
         return r;
     };
     // A changed way's lead (since the fifty-eighth round): the words after
@@ -1511,7 +1601,55 @@ pub struct Edges {
     /// [`EDGE_LOOK_ON`]; since the fifty-third round, for
     /// [`with_edges_at`]; no words of its own).
     pub quarter: bool,
+    /// Under `play_drop_literal_walk_v1` (`--play-drop-literal`, since the
+    /// fifty-ninth round; [`edges_with`]): what the person's own walk on
+    /// each of the two side words meets; all [`LiteralFall::Stays`]
+    /// otherwise.
+    pub literal: Literal,
 }
+
+/// Where the walk a person makes for side words meets a fall
+/// ([`Literal`]): nowhere within [`LITERAL_OVER`] times the turn's
+/// distance, only past the turn's distance, or within it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LiteralFall {
+    #[default]
+    Stays,
+    Past,
+    Within,
+}
+
+/// `play_drop_literal_walk_v1` (`--play-drop-literal`, since the
+/// fifty-ninth round): the walks a person makes for a next turn said
+/// `ahead, bear left` (the facing turned [`READ_BEAR`] degrees that way)
+/// and `to the left` (turned [`READ_SIDE`]), each held as far as the turn
+/// lies times [`LITERAL_OVER`] (a person overshoots a turn by up to its own
+/// distance; at most [`EDGE_LOOK_ON`]); for the way's end (`end`) the walk
+/// its own side words say ([`cue_side`]: ahead, bear, to the side, behind).
+/// The fork's sloppy person, seeds 5 and 10 of rounds 55 to 58, fell twice
+/// off the large wooden deck's north edge: told `next turn 161 units to the
+/// right` for a turn 48 degrees right, it turned a quarter turn and walked
+/// 229 units (the quarter turn's walk falls at about 200, past the 161 the
+/// [`Edges::quarter`] look covers); told `drop ahead, next turn 212 units
+/// ahead, bear left` for a turn 55 degrees left, it bore 30 degrees and
+/// fell 80 units on, where the turn's own bearing and 20 degrees either
+/// side of it stay on the deck.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Literal {
+    pub bear: LiteralFall,
+    pub side: LiteralFall,
+    pub end: LiteralFall,
+}
+
+/// How far a person may walk past a turn, as a multiple of the turn's
+/// distance ([`Literal`]; the sloppy person of `route_walk` walks a turn's
+/// distance over by 0 to 100 %).
+pub const LITERAL_OVER: f64 = 2.0;
+/// From how many degrees off the facing a turn said `ahead, bear ...` may
+/// be said `to the ...` instead, and up to how many a turn said `to the
+/// ...` may be said `ahead, bear ...` ([`Literal`]).
+pub const LITERAL_SIDE_FROM: f64 = 30.0;
+pub const LITERAL_BEAR_UPTO: f64 = 90.0;
 
 /// How far (units) and how many degrees off the turn's bearing the walks
 /// of [`Edges`] look; how far the feet move or the facing turns (units,
@@ -1551,10 +1689,69 @@ pub fn edges(
     last: bool,
     falls: impl Fn([f64; 3], f64, f64) -> bool,
 ) -> Edges {
+    edges_with(feet, heading, to, last, false, falls)
+}
+
+/// [`edges`], with [`Edges::literal`] read when `literal`
+/// (`play_drop_literal_walk_v1`): for a turn 15 to 135 degrees off the
+/// facing, the walks of `bear` and of a quarter turn toward it, each
+/// [`LITERAL_OVER`] times the turn's distance (at most [`EDGE_LOOK_ON`]),
+/// and where one falls whether it falls within the turn's distance; for the
+/// way's end (`last`), the walk its side words say.
+pub fn edges_with(
+    feet: [f64; 3],
+    heading: Option<f64>,
+    to: [f64; 3],
+    last: bool,
+    literal: bool,
+    falls: impl Fn([f64; 3], f64, f64) -> bool,
+) -> Edges {
     let d = (to[0] - feet[0]).hypot(to[1] - feet[1]);
     if d < 1.0 {
         return Edges::default();
     }
+    let mut lit = Literal::default();
+    if let (true, Some(h)) = (literal, heading) {
+        let b = (to[1] - feet[1]).atan2(to[0] - feet[0]).to_degrees();
+        let rel = (b - h + 180.0).rem_euclid(360.0) - 180.0;
+        let far = (LITERAL_OVER * d).min(EDGE_LOOK_ON);
+        let near = d.min(EDGE_LOOK_ON);
+        let fall = |turn: f64| {
+            if !falls(feet, h + turn, far) {
+                LiteralFall::Stays
+            } else if far > near && !falls(feet, h + turn, near) {
+                LiteralFall::Past
+            } else {
+                LiteralFall::Within
+            }
+        };
+        let s = rel.signum();
+        if last {
+            let turn = match rel.abs() {
+                a if a <= CUE_STRAIGHT => 0.0,
+                a if a <= 45.0 => s * READ_BEAR,
+                a if a <= 135.0 => s * READ_SIDE,
+                _ => READ_BACK,
+            };
+            lit.end = fall(turn);
+        } else if rel.abs() > CUE_STRAIGHT && rel.abs() < 135.0 {
+            lit.bear = fall(s * READ_BEAR);
+            lit.side = fall(s * READ_SIDE);
+        }
+    }
+    let mut e = edges_plain(feet, heading, to, last, d, falls);
+    e.literal = lit;
+    e
+}
+
+fn edges_plain(
+    feet: [f64; 3],
+    heading: Option<f64>,
+    to: [f64; 3],
+    last: bool,
+    d: f64,
+    falls: impl Fn([f64; 3], f64, f64) -> bool,
+) -> Edges {
     let look = d.min(EDGE_LOOK);
     let b = (to[1] - feet[1]).atan2(to[0] - feet[0]).to_degrees();
     let off = |h: f64| ((h - b + 180.0).rem_euclid(360.0) - 180.0).abs();
@@ -1573,6 +1770,7 @@ pub fn edges(
             (45.0..135.0).contains(&rel.abs())
                 && falls(feet, h + 90.0 * rel.signum(), d.min(EDGE_LOOK_ON))
         }),
+        literal: Literal::default(),
     }
 }
 
@@ -1595,6 +1793,8 @@ pub fn past_look(d: f64) -> f64 {
 #[derive(Debug, Clone, Default)]
 pub struct EdgeCache {
     kept: Vec<(EdgeAsked, Edges)>,
+    /// [`edges_with`]'s `literal` (`play_drop_literal_walk_v1`).
+    literal: bool,
 }
 
 /// What [`EdgeCache`] keeps an answer for: the feet, the facing, the turn.
@@ -1623,7 +1823,7 @@ impl EdgeCache {
         if let Some((_, e)) = self.kept.iter().find(|(k, _)| k.2 == to && fresh(k)) {
             return *e;
         }
-        let e = edges(feet, heading, to, last, falls);
+        let e = edges_with(feet, heading, to, last, self.literal, falls);
         self.kept.retain(|(k, _)| k.2 != to);
         if self.kept.len() >= 2 {
             self.kept.remove(0);
@@ -1635,6 +1835,16 @@ impl EdgeCache {
     /// Forgets the edges (no way shown).
     pub fn clear(&mut self) {
         self.kept.clear();
+    }
+
+    /// Reads [`Edges::literal`] from now on when `on`
+    /// (`play_drop_literal_walk_v1`, the walker's `drop_literal`); a
+    /// change forgets what was kept.
+    pub fn set_literal(&mut self, on: bool) {
+        if self.literal != on {
+            self.kept.clear();
+            self.literal = on;
+        }
     }
 }
 
@@ -1685,8 +1895,79 @@ pub fn with_edges_at(
         }
         _ => line.to_string(),
     };
+    let (line, e) = literal_words(&line, e, rel);
     with_edges(&line, e)
 }
+
+/// `play_drop_literal_walk_v1` ([`Literal`]): when the walk of the side
+/// words the line says for its next turn (`ahead, bear left` or `to the
+/// left`) falls and the other side words' walk does not, the other words
+/// (a turn said `to the ...` only from [`LITERAL_SIDE_FROM`] degrees off
+/// the facing, `ahead, bear ...` only up to [`LITERAL_BEAR_UPTO`]); else,
+/// when it falls only past the turn's distance, `drop past it`. For the
+/// way's end, `drop past it` when its walk falls only past its distance.
+fn literal_words(line: &str, mut e: Edges, rel: Option<f64>) -> (String, Edges) {
+    if e.literal == Literal::default() {
+        return (line.to_string(), e);
+    }
+    if !line.contains("next turn ") {
+        if e.literal.end == LiteralFall::Past {
+            e.past = true;
+        }
+        return (line.to_string(), e);
+    }
+    let (Some(r), Some(i)) = (rel, line.find("next turn ")) else {
+        return (line.to_string(), e);
+    };
+    let lr = if r > 0.0 { "left" } else { "right" };
+    let bear = format!(" units ahead, bear {lr}");
+    let side = format!(" units to the {lr}");
+    let Some(u) = line[i..].find(" units ") else {
+        return (line.to_string(), e);
+    };
+    let at = i + u;
+    let (said, mine, other, other_ok) = if line[at..].starts_with(&bear) {
+        (
+            &bear,
+            e.literal.bear,
+            e.literal.side,
+            r.abs() >= LITERAL_SIDE_FROM,
+        )
+    } else if line[at..].starts_with(&side) {
+        (
+            &side,
+            e.literal.side,
+            e.literal.bear,
+            r.abs() <= LITERAL_BEAR_UPTO,
+        )
+    } else {
+        return (line.to_string(), e);
+    };
+    if mine == LiteralFall::Stays {
+        return (line.to_string(), e);
+    }
+    if other == LiteralFall::Stays && other_ok {
+        let into = if said == &bear { &side } else { &bear };
+        let out = format!("{}{into}{}", &line[..at], &line[at + said.len()..]);
+        return (out, e);
+    }
+    if mine == LiteralFall::Past {
+        e.past = true;
+    }
+    (line.to_string(), e)
+}
+
+/// The side words of an aimed point's line ([`cue_side`]), the longest
+/// first.
+const END_SIDES: [&str; 7] = [
+    "ahead, bear left",
+    "ahead, bear right",
+    "to the left",
+    "to the right",
+    "behind you",
+    "ahead",
+    "here",
+];
 
 /// The objective aid's line with its drop words ([`Edges`]): `drop
 /// ahead, ` after the distance when the facing falls, and after the next
@@ -1694,6 +1975,19 @@ pub fn with_edges_at(
 /// `, drop past it`. A line with no `next turn` is as it was.
 pub fn with_edges(line: &str, e: Edges) -> String {
     let Some(i) = line.find("next turn ") else {
+        // The way's end (`play_drop_literal_walk_v1`, [`Literal::end`]):
+        // `N units <side>, drop past it`.
+        if e.past && e.literal.end == LiteralFall::Past {
+            let at = line.find(" - ").map_or(0, |k| k + " - ".len());
+            if let Some(u) = line[at..].find(" units ") {
+                let from = at + u + " units ".len();
+                if let Some(w) = END_SIDES.iter().find(|w| line[from..].starts_with(*w)) {
+                    let mut out = line.to_string();
+                    out.insert_str(from + w.len(), ", drop past it");
+                    return out;
+                }
+            }
+        }
         return line.to_string();
     };
     let mut out = line.to_string();
@@ -2372,6 +2666,144 @@ mod tests {
             with_edges_at(l, e, feet, Some(90.0), left),
             "objective: 900 units - next turn 300 units ahead, bear left, drop on the left, then turn right (way 1200)"
         );
+    }
+
+    /// A gate's words as a person keys them (`play_door_gap_keyed_v1`):
+    /// `turn sharp` a quarter turn, `bear` 40 degrees, each walk held for
+    /// its units, `through the gate` held for [`KEYED_THROUGH`] units; the
+    /// gap the way does not go through, its side and units only.
+    #[test]
+    fn a_gate_s_words_as_a_person_keys_them() {
+        use GateKey::*;
+        let line = "blocked - ahead (a door) - the gap: turn sharp right, walk 70 units, then bear left through the gate, then next turn 742 units to the right";
+        assert_eq!(
+            gate_keys(line),
+            Some((vec![Turn(-90.0), Walk(70.0), Turn(40.0), Through], true))
+        );
+        assert_eq!(
+            gate_keys("the gap: back off 60 units, turn left, walk 140 units, then turn right, walk 30 units, then on through the gate"),
+            Some((
+                vec![
+                    Back(60.0),
+                    Turn(90.0),
+                    Walk(140.0),
+                    Turn(-90.0),
+                    Walk(30.0),
+                    Turn(0.0),
+                    Through
+                ],
+                true
+            ))
+        );
+        assert_eq!(
+            gate_keys("the gap: walk 40 units ahead, then turn back through the gate"),
+            Some((vec![Turn(0.0), Walk(40.0), Turn(180.0), Through], true))
+        );
+        assert_eq!(
+            gate_keys("the gate's gap is 80 units ahead, but the way does not go through this gate: next turn 738 units to the left"),
+            Some((vec![Turn(0.0), Walk(80.0)], false))
+        );
+        assert_eq!(
+            gate_keys("the gate's gap is 130 units on the left, but the way does not go through this gate"),
+            Some((vec![Turn(90.0), Walk(130.0)], false))
+        );
+        assert_eq!(
+            gate_keys("blocked - ahead (a door) - press E to open it"),
+            None
+        );
+    }
+
+    /// `play_drop_literal_walk_v1`: the drop words read from the walk the
+    /// line's own side words say, as far as a person overshoots (the fork's
+    /// sloppy seeds 5 and 10 off the large wooden deck's north edge).
+    #[test]
+    fn the_drop_words_read_the_walk_the_side_words_say() {
+        let feet = [0.0; 3];
+        // Facing +Y (90 degrees); a turn 48 degrees right, 160 units on:
+        // said `to the right`.
+        let a = (90.0f64 - 48.0).to_radians();
+        let to = [160.0 * a.cos(), 160.0 * a.sin(), 0.0];
+        let side = cue_side(feet, Some(90.0), to);
+        let line = format!("objective: 900 units - next turn 160 units {side} (way 1200)");
+        assert_eq!(side, "to the right");
+        // A quarter turn right (0 degrees) falls past 200 units; nothing
+        // else falls. The quarter look covers only the turn's 160 units.
+        let quarter_past = |_: [f64; 3], h: f64, u: f64| h.rem_euclid(360.0) < 1.0 && u > 200.0;
+        let off = edges(feet, Some(90.0), to, false, quarter_past);
+        assert_eq!(off.literal, Literal::default());
+        assert_eq!(with_edges_at(&line, off, feet, Some(90.0), to), line);
+        let e = edges_with(feet, Some(90.0), to, false, true, quarter_past);
+        assert_eq!(
+            e.literal,
+            Literal {
+                bear: LiteralFall::Stays,
+                side: LiteralFall::Past,
+                end: LiteralFall::Stays,
+            }
+        );
+        let said = with_edges_at(&line, e, feet, Some(90.0), to);
+        assert_eq!(
+            said,
+            "objective: 900 units - next turn 160 units ahead, bear right (way 1200)"
+        );
+        assert_eq!(reading(&said).turn, -READ_BEAR);
+        // The bear's walk (60 degrees) falls past it too: the side words
+        // stay, with `drop past it`, which the person reads.
+        let both_past = |_: [f64; 3], h: f64, u: f64| {
+            let h = h.rem_euclid(360.0);
+            (h < 1.0 || (59.0..61.0).contains(&h)) && u > 200.0
+        };
+        let e = edges_with(feet, Some(90.0), to, false, true, both_past);
+        let said = with_edges_at(&line, e, feet, Some(90.0), to);
+        assert_eq!(
+            said,
+            "objective: 900 units - next turn 160 units to the right, drop past it (way 1200)"
+        );
+        assert!(reading(&said).drops.past);
+        // A turn 55 degrees left with the facing falling: said `ahead, bear
+        // left` near a drop; the bear's walk (120 degrees) falls within the
+        // turn's distance and a quarter turn's (180) does not: `to the left`.
+        let b = (90.0f64 + 55.0).to_radians();
+        let to = [212.0 * b.cos(), 212.0 * b.sin(), 0.0];
+        let line = format!(
+            "objective: 900 units - next turn 212 units {} (way 1200)",
+            cue_side(feet, Some(90.0), to)
+        );
+        let bear_falls = |_: [f64; 3], h: f64, _: f64| {
+            let h = h.rem_euclid(360.0);
+            (119.0..121.0).contains(&h) || (89.0..91.0).contains(&h)
+        };
+        let off = edges(feet, Some(90.0), to, false, bear_falls);
+        assert_eq!(
+            with_edges_at(&line, off, feet, Some(90.0), to),
+            "objective: 900 units - drop ahead, next turn 212 units ahead, bear left (way 1200)"
+        );
+        let e = edges_with(feet, Some(90.0), to, false, true, bear_falls);
+        assert_eq!(e.literal.bear, LiteralFall::Within);
+        assert_eq!(e.literal.side, LiteralFall::Stays);
+        assert_eq!(
+            with_edges_at(&line, e, feet, Some(90.0), to),
+            "objective: 900 units - drop ahead, next turn 212 units to the left (way 1200)"
+        );
+        // The way's end behind the person: turned about, a walk past it
+        // falls; `drop past it` after its side words, read by the person.
+        let end = [0.0, -312.0, 0.0];
+        let line = "guide: 312 units behind you (way 312, checked)";
+        let back_past = |_: [f64; 3], h: f64, u: f64| {
+            (269.0..271.0).contains(&h.rem_euclid(360.0)) && u > 400.0
+        };
+        let off = edges(feet, Some(90.0), end, true, back_past);
+        assert_eq!(with_edges_at(line, off, feet, Some(90.0), end), line);
+        let e = edges_with(feet, Some(90.0), end, true, true, back_past);
+        assert_eq!(e.literal.end, LiteralFall::Past);
+        let said = with_edges_at(line, e, feet, Some(90.0), end);
+        assert_eq!(
+            said,
+            "guide: 312 units behind you, drop past it (way 312, checked)"
+        );
+        let r = reading(&said);
+        assert!(r.drops.past);
+        assert_eq!((r.turn, r.walk), (READ_BACK, 312.0));
     }
 
     #[test]
@@ -3075,7 +3507,8 @@ mod tests {
                 right: false,
                 past: false,
                 on: false,
-                quarter: false
+                quarter: false,
+                literal: Literal::default(),
             }
         );
         let line = route_line(
