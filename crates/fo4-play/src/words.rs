@@ -1473,9 +1473,16 @@ pub fn blocked_again_words(line: Option<&str>, back: f64) -> String {
     }
 }
 
-/// `no way from here - go back N units` (N at least the back key's step).
+/// `no way from here - go back N units`: N at least [`BLOCKED_AGAIN_NEAR`]
+/// (past it a hold is a block of its own, and the window's way is asked
+/// again from there; the 50th L's way shown had been asked a few steps
+/// back, and `go back 60 units` led the headless sloppy person into the
+/// same hold).
 pub fn no_way_words(back: f64) -> String {
-    format!("{NO_WAY} - go back {:.0} units", back.max(60.0))
+    format!(
+        "{NO_WAY} - go back {:.0} units",
+        back.max(BLOCKED_AGAIN_NEAR)
+    )
 }
 
 /// The first instruction of the objective aid's words (after the
@@ -1704,7 +1711,7 @@ mod tests {
         assert_eq!(none, "no way from here - go back 520 units");
         assert_eq!(
             blocked_again_words(None, 12.0),
-            "no way from here - go back 60 units"
+            "no way from here - go back 300 units"
         );
         assert_eq!(
             blocked_with_way("blocked - ahead".into(), Some(held), Some(&none)),
