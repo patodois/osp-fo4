@@ -2278,13 +2278,19 @@ mod enabled {
     }
 
     /// A request's places to leave out: the session's refused places of
-    /// `space` (`fo4_play::route::Refused`) and the request's own.
+    /// `space` (`fo4_play::route::Refused`), the doors the window draws as
+    /// stored whatever their state (`still`: where their moving parts
+    /// stand, `fo4_play::live::Live::drawn_still`; since the fifty-third
+    /// round, so that the way does not count on a gate the person sees
+    /// shut) and the request's own.
     pub fn with_session(
         refused: &fo4_play::route::Refused,
         space: &FormKey,
+        still: &[[f64; 3]],
         own: &[[f64; 3]],
     ) -> Vec<[f64; 3]> {
         let mut v = refused.of(space);
+        v.extend_from_slice(still);
         v.extend_from_slice(own);
         v
     }
@@ -3309,10 +3315,10 @@ mod enabled {
                     (
                         format!("{label} at {:.0} units", h.distance),
                         *usable,
-                        Some(prompt_cued(
-                            prompt,
-                            unheld_door || crate::load::not_drawn(&k),
-                        )),
+                        prompt_offered(
+                            prompt_cued(prompt, unheld_door || crate::load::not_drawn(&k)),
+                            self.walker.live().drawn_still().contains_key(&n),
+                        ),
                     )
                 }
                 None => (
@@ -3362,6 +3368,17 @@ mod enabled {
             (None, Some(k)) => String::from_utf8_lossy(&k).into_owned(),
             (None, None) => "door".to_string(),
         }
+    }
+
+    /// The prompt offered for the reference the crosshair meets: none for
+    /// a door the window draws as stored whatever its state (`still`: its
+    /// sequence named Open moves only skinned shapes, which the window's
+    /// door drawing does not pose; `fo4_play::live::Live::drawn_still`).
+    /// Viewer policy since the fifty-third round: the 50th L's person
+    /// read `close` and `open` at a garden gate that never moved on the
+    /// screen. What E does is unchanged.
+    pub fn prompt_offered(prompt: String, still: bool) -> Option<String> {
+        (!still).then_some(prompt)
     }
 
     /// The prompt with the cue for a target the window does not draw
@@ -3753,6 +3770,9 @@ mod enabled {
             // A later start's second (`--play-from` with
             // `--play-keys-after`): the opening's hand-over.
             let from_at = self.seek.as_ref().map(|s| s.until);
+            // The doors drawn as stored whatever their state: no way
+            // through them (since the fifty-third round).
+            let still: Vec<[f64; 3]> = self.walker.live().drawn_still().values().copied().collect();
             let Some(a) = self.aim.as_mut() else {
                 return;
             };
@@ -4279,7 +4299,9 @@ mod enabled {
                                             }
                                             *retries += 1;
                                             let q = fo4_play::route::Ask {
-                                                avoid: with_session(refused, &ask.space, avoid),
+                                                avoid: with_session(
+                                                    refused, &ask.space, &still, avoid,
+                                                ),
                                                 ..ask
                                             };
                                             r.ask(q.clone());
@@ -4533,7 +4555,9 @@ mod enabled {
                                             }
                                             *retries += 1;
                                             let q = fo4_play::route::Ask {
-                                                avoid: with_session(refused, &ask.space, avoid),
+                                                avoid: with_session(
+                                                    refused, &ask.space, &still, avoid,
+                                                ),
                                                 ..ask
                                             };
                                             r.ask(q.clone());
@@ -4617,7 +4641,7 @@ mod enabled {
                                         space: space.clone(),
                                         from: feet,
                                         to,
-                                        avoid: with_session(refused, &space, avoid),
+                                        avoid: with_session(refused, &space, &still, avoid),
                                         wet: if *dry {
                                             fo4_play::route::WATER_WEIGHT
                                         } else {
@@ -6680,10 +6704,16 @@ mod enabled {
             assert!(r.remember(&a, [10.0, 0.0, 0.0]));
             assert!(r.remember(&b, [99.0, 0.0, 0.0]));
             assert_eq!(
-                with_session(&r, &a, &[[5.0, 5.0, 0.0]]),
+                with_session(&r, &a, &[], &[[5.0, 5.0, 0.0]]),
                 vec![[10.0, 0.0, 0.0], [5.0, 5.0, 0.0]]
             );
-            assert_eq!(with_session(&r, &b, &[]), vec![[99.0, 0.0, 0.0]]);
+            assert_eq!(with_session(&r, &b, &[], &[]), vec![[99.0, 0.0, 0.0]]);
+            // A door drawn as stored whatever its state is left out of
+            // every request (since the fifty-third round).
+            assert_eq!(
+                with_session(&r, &a, &[[40.0, 0.0, 0.0]], &[[5.0, 5.0, 0.0]]),
+                vec![[10.0, 0.0, 0.0], [40.0, 0.0, 0.0], [5.0, 5.0, 0.0]]
+            );
         }
 
         /// The way's check against the walking world is said in its
@@ -7124,6 +7154,12 @@ mod enabled {
             );
             assert_eq!(prompt_posed(Some(*b"FURN"), None, false), "use");
             assert_eq!(prompt_cued("use Lamp".into(), true), "use Lamp (not drawn)");
+            // A door drawn as stored whatever its state: no prompt.
+            assert_eq!(prompt_offered("close Gate".into(), true), None);
+            assert_eq!(
+                prompt_offered("close Gate".into(), false).as_deref(),
+                Some("close Gate")
+            );
             assert_eq!(
                 prompt_blocked(Some(*b"DOOR"), Some("Front Door")),
                 "Front Door"

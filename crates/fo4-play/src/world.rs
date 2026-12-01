@@ -343,6 +343,10 @@ pub struct Built {
     /// With [`Options::door_open`]: the doors whose collision stands in
     /// `world` in its open pose (normalised keys).
     pub open_pose: std::collections::BTreeSet<FormKey>,
+    /// Of `open_pose`, the doors whose model's sequence named Open moves
+    /// no drawn shape without a skin, with where their moving parts stand
+    /// as stored ([`crate::elevator::OpenDoor::drawn_still`]).
+    pub drawn_still: BTreeMap<FormKey, [f64; 3]>,
     /// With [`Options::stored_open`]: of `held`, the doors whose reference
     /// stores `ONAM` (normalised keys), open for the held doors' reading
     /// from load (`play_door_stored_open_v1`).
@@ -957,6 +961,7 @@ fn build_with<'s>(
     // (`play_door_collision_open_pose_v1`), after the boxes: a door keeps
     // its object bounds for the activation and the held doors.
     let mut open_pose = std::collections::BTreeSet::new();
+    let mut drawn_still = BTreeMap::new();
     if o.door_open {
         let placed: std::collections::BTreeSet<FormKey> = refs.iter().flatten().map(norm).collect();
         for i in &scene.instances {
@@ -980,6 +985,11 @@ fn build_with<'s>(
                         refs[s as usize] = Some(k.clone());
                     }
                     open_pose.insert(k.clone());
+                    // Not counted in the report: the run's outputs stay
+                    // as before (only the window and the aid read it).
+                    if let Some(at) = open.drawn_still {
+                        drawn_still.insert(k.clone(), at);
+                    }
                     bump(&mut counts, "doors in their open pose in the walking world");
                 }
                 Ok(None) => bump(
@@ -1181,6 +1191,7 @@ fn build_with<'s>(
         held,
         closed_at_load,
         open_pose,
+        drawn_still,
         stored_open,
         light_passed,
         land,

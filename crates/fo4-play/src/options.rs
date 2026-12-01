@@ -761,6 +761,7 @@ impl Play {
             held,
             closed_at_load,
             open_pose,
+            drawn_still,
             stored_open,
             light_passed,
             land,
@@ -898,6 +899,7 @@ impl Play {
                     .with_held_doors(held)
                     .with_closed_at_load(closed_at_load)
                     .with_open_pose(open_pose)
+                    .with_drawn_still(drawn_still)
                     .with_stored_open(stored_open)
                     .with_leaves(leaves);
                 walker::Walker::new(fo4_walk::World::new(), Vec::new(), script, opts)?

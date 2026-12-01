@@ -424,6 +424,99 @@ pub fn chain_pose(
     }))
 }
 
+/// What a block of a model is for [`rigid_shape_under`]: a node with its
+/// name and children, a drawn shape (skinned or not), or anything else.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DrawnBlock {
+    Node {
+        name: Option<String>,
+        children: Vec<usize>,
+    },
+    Shape {
+        skinned: bool,
+    },
+    Other,
+}
+
+/// Whether a shape with no skin lies at or below a node named in `moved`
+/// in the tree of `blocks` from `roots` (each block visited once): what a
+/// drawing that moves rigid shapes along their node chains only can show
+/// moving. A skinned shape follows its bones, wherever it hangs, and is
+/// not counted.
+pub fn rigid_shape_under(
+    blocks: &[DrawnBlock],
+    roots: &[usize],
+    moved: &std::collections::BTreeSet<String>,
+) -> bool {
+    let mut seen = vec![false; blocks.len()];
+    let mut stack: Vec<(usize, bool)> = roots.iter().map(|r| (*r, false)).collect();
+    while let Some((i, under)) = stack.pop() {
+        let Some(b) = blocks.get(i) else { continue };
+        if std::mem::replace(&mut seen[i], true) {
+            continue;
+        }
+        match b {
+            DrawnBlock::Node { name, children } => {
+                let under = under || name.as_ref().is_some_and(|n| moved.contains(n));
+                stack.extend(children.iter().map(|c| (*c, under)));
+            }
+            DrawnBlock::Shape { skinned: false } if under => return true,
+            _ => {}
+        }
+    }
+    false
+}
+
+/// For the sequence named `name` of model `n` (a door's `Open`): `None`
+/// when the model has no such sequence or it sets no node through a
+/// transform interpolator; else whether a shape with no skin hangs at or
+/// below a node it sets ([`rigid_shape_under`]). `Some(false)`: the
+/// sequence moves only nodes whose drawn shapes are skinned to them (a
+/// drawing that poses rigid shapes only cannot show it moving).
+pub fn moves_rigid_shape(n: &Nif<'_>, name: &str) -> Option<bool> {
+    let s = sequences(n).into_iter().find(|s| s.name == name)?;
+    let moved: std::collections::BTreeSet<String> = s
+        .blocks
+        .iter()
+        .filter(|(_, ip)| ip.is_some_and(|i| type_of(n, i) == "NiTransformInterpolator"))
+        .map(|(x, _)| x.clone())
+        .collect();
+    if moved.is_empty() {
+        return None;
+    }
+    let blocks: Vec<DrawnBlock> = n
+        .blocks
+        .iter()
+        .map(|b| match b.decoded.as_ref() {
+            Some(Data::Node { fields, children }) => DrawnBlock::Node {
+                name: fields
+                    .iter()
+                    .find(|x| x.name == "Name")
+                    .and_then(|x| text(n, &x.value)),
+                children: children
+                    .iter()
+                    .filter(|c| **c >= 0)
+                    .map(|c| *c as usize)
+                    .collect(),
+            },
+            Some(Data::Mesh(m)) => DrawnBlock::Shape {
+                skinned: m
+                    .fields
+                    .iter()
+                    .any(|f| f.name == "Skin" && matches!(f.value, Value::Ref(r) if r >= 0)),
+            },
+            _ => DrawnBlock::Other,
+        })
+        .collect();
+    let roots: Vec<usize> = n
+        .roots
+        .iter()
+        .filter(|r| **r >= 0)
+        .map(|r| *r as usize)
+        .collect();
+    Some(rigid_shape_under(&blocks, &roots, &moved))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -657,5 +750,41 @@ mod tests {
             .unwrap();
         let q = c.posed.apply([0.; 3]);
         assert!((q[0] - 17.).abs() < 1e-6, "{q:?}");
+    }
+
+    /// A door model whose one drawn shape is skinned to the node its Open
+    /// sequence sets (the shape hangs from the root) has no rigid shape
+    /// that sequence moves; a leaf drawn as a rigid shape under that node
+    /// has one (since the fifty-third round, for the window's held doors).
+    #[test]
+    fn a_sequence_moving_only_skinned_shapes_moves_no_rigid_shape() {
+        let node = |name: &str, children: &[usize]| DrawnBlock::Node {
+            name: Some(name.to_string()),
+            children: children.to_vec(),
+        };
+        let moved: std::collections::BTreeSet<String> = ["leaf".to_string()].into();
+        // root -> [frame -> [leaf -> []], skinned shape]
+        let skinned = vec![
+            node("root", &[1, 3]),
+            node("frame", &[2]),
+            node("leaf", &[]),
+            DrawnBlock::Shape { skinned: true },
+        ];
+        assert!(!rigid_shape_under(&skinned, &[0], &moved));
+        // The same with a rigid shape under the leaf's node.
+        let mut rigid = skinned.clone();
+        rigid[2] = node("leaf", &[4]);
+        rigid.push(DrawnBlock::Shape { skinned: false });
+        assert!(rigid_shape_under(&rigid, &[0], &moved));
+        // A rigid shape outside the moved nodes does not count.
+        let mut beside = skinned.clone();
+        beside[1] = node("frame", &[2, 4]);
+        beside.push(DrawnBlock::Shape { skinned: false });
+        assert!(!rigid_shape_under(&beside, &[0], &moved));
+        // A skinned shape under the moved node does not count either, and
+        // a cycle ends.
+        let mut cyc = skinned.clone();
+        cyc[2] = node("leaf", &[3, 0]);
+        assert!(!rigid_shape_under(&cyc, &[0], &moved));
     }
 }

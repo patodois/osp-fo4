@@ -156,6 +156,9 @@ struct Follow {
     /// The session's refused places, the hold said, whether the shown
     /// way's check was refused, the hold words said last.
     refused: route::Refused,
+    /// The doors drawn as stored whatever their state already written
+    /// (`still:` lines, since the fifty-third round).
+    still_said: std::collections::BTreeSet<fo4_plugin::FormKey>,
     hold_said: Option<route::HoldSaid>,
     tally: route::HeldTally,
     shown_refused: bool,
@@ -1479,8 +1482,24 @@ impl Follow {
         let b = Budget::new(run.store.limits.max_memory);
         let mut retries = 0;
         let mut tried = Vec::new();
+        // As the window since the fifty-third round: the doors it draws as
+        // stored whatever their state are left out too.
+        let still: Vec<[f64; 3]> = self.walker.live().drawn_still().values().copied().collect();
+        for (k, at) in self.walker.live().drawn_still() {
+            if self.still_said.insert(k.clone()) {
+                let _ = writeln!(
+                    out,
+                    "{t:.3}\tstill: door {} drawn as stored whatever its state, left out of the ways at {:.0},{:.0},{:.0}",
+                    fo4_scene::timeline::key_text(k),
+                    at[0],
+                    at[1],
+                    at[2]
+                );
+            }
+        }
         for _ in 0..=4 {
             let mut avoid = session.clone();
+            avoid.extend_from_slice(&still);
             avoid.extend_from_slice(&self.avoid);
             let ask = route::Ask {
                 space: space.clone(),
@@ -2251,6 +2270,7 @@ fn run() -> Result<(), E> {
         narrows: Vec::new(),
         narrow_half: Vec::new(),
         refused: route::Refused::default(),
+        still_said: Default::default(),
         hold_said: None,
         tally: route::HeldTally::default(),
         shown_refused: false,

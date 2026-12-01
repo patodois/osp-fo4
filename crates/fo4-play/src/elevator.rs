@@ -586,6 +586,13 @@ pub struct OpenDoor {
     /// Each moving part as stored, with the rigid motions each sequence
     /// gives it by name (for reports).
     pub parts: Vec<(World, BTreeMap<String, MotionTrack>)>,
+    /// Where the moving parts stand as stored (the middle of their box),
+    /// when the model's [`OPEN_SEQUENCE`] moves no drawn shape without a
+    /// skin (`fo4_scene::sequence::moves_rigid_shape`): a window that
+    /// poses rigid shapes only draws such a door as stored whatever its
+    /// state (a viewer's limit since the fifty-third round, for the
+    /// window's prompt and the objective aid's way).
+    pub drawn_still: Option<[f64; 3]>,
 }
 
 /// The name of the door sequence whose last key is the open pose (as
@@ -624,21 +631,36 @@ pub fn open_door_collision(
     let Some(id) = model_asset(loader, inst, &model_path(&model)) else {
         return Ok(None);
     };
-    let (parts, still, _) = loader
-        .assets
-        .with_decoded(id, &b.child(), |d| rigid_parts(d, &ec, &ew, frame, b))?;
+    let ((parts, still, _), rigid_moved) = loader.assets.with_decoded(id, &b.child(), |d| {
+        let rigid_moved = match &d {
+            DecodedAsset::Model(n) => fo4_scene::sequence::moves_rigid_shape(n, OPEN_SEQUENCE),
+            _ => None,
+        };
+        Ok((rigid_parts(d, &ec, &ew, frame, b)?, rigid_moved))
+    })?;
     let Some((world, opened)) = open_pose(&ew, &still, &parts, b)? else {
         return Ok(None);
     };
     let mut moving = Vec::new();
+    let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     for (_, srcs, tracks) in &parts {
-        moving.push((ew.copy_sources(srcs, [0.0; 3], b)?, tracks.clone()));
+        let w = ew.copy_sources(srcs, [0.0; 3], b)?;
+        if let Some(a) = w.bounds {
+            for i in 0..3 {
+                lo[i] = lo[i].min(a.min[i]);
+                hi[i] = hi[i].max(a.max[i]);
+            }
+        }
+        moving.push((w, tracks.clone()));
     }
+    let drawn_still = (rigid_moved == Some(false) && lo[0] <= hi[0])
+        .then(|| std::array::from_fn(|i| (lo[i] + hi[i]) / 2.0));
     Ok(Some(OpenDoor {
         world,
         moving: parts.len(),
         opened,
         parts: moving,
+        drawn_still,
     }))
 }
 

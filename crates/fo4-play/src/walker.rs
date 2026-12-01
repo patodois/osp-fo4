@@ -4850,6 +4850,7 @@ impl Walker {
                         &self.opens,
                     ))
                     .with_open_pose(std::mem::take(&mut built.open_pose))
+                    .with_drawn_still(std::mem::take(&mut built.drawn_still))
                     .with_stored_open(std::mem::take(&mut built.stored_open))
                     .with_leaves(std::mem::take(&mut built.leaves))
             }),

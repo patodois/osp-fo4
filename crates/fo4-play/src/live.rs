@@ -413,6 +413,11 @@ pub struct Live {
     /// The doors whose collision stands in their open pose
     /// ([`crate::rules::DOOR_OPEN_COLLISION`], [`Live::with_open_pose`]).
     open_pose: std::collections::BTreeSet<FormKey>,
+    /// Of `open_pose`, the doors whose drawing a window posing rigid
+    /// shapes only cannot move, with where their moving parts stand as
+    /// stored ([`crate::elevator::OpenDoor::drawn_still`],
+    /// [`Live::with_drawn_still`]).
+    drawn_still: BTreeMap<FormKey, [f64; 3]>,
     /// The held doors whose reference stores `ONAM`, open for the held
     /// doors' reading from load ([`crate::rules::DOOR_STORED_OPEN`],
     /// [`Live::with_stored_open`]).
@@ -449,6 +454,7 @@ impl Live {
             holding: Default::default(),
             closed_at_load: Default::default(),
             open_pose: Default::default(),
+            drawn_still: BTreeMap::new(),
             stored_open: Default::default(),
             leaves: BTreeMap::new(),
             leaves_let: Default::default(),
@@ -534,6 +540,19 @@ impl Live {
     /// The doors standing in their open pose ([`Live::with_open_pose`]).
     pub fn open_pose(&self) -> &std::collections::BTreeSet<FormKey> {
         &self.open_pose
+    }
+
+    /// The doors whose drawing a window posing rigid shapes only cannot
+    /// move ([`crate::world::Built::drawn_still`], since the fifty-third
+    /// round): by door, where its moving parts stand as stored.
+    pub fn with_drawn_still(mut self, doors: BTreeMap<FormKey, [f64; 3]>) -> Live {
+        self.drawn_still = doors;
+        self
+    }
+
+    /// The doors of [`Live::with_drawn_still`].
+    pub fn drawn_still(&self) -> &BTreeMap<FormKey, [f64; 3]> {
+        &self.drawn_still
     }
 
     /// The held doors open from load because their reference stores `ONAM`
