@@ -747,13 +747,16 @@ pub const TURN_OWN_OFF: f64 = 96.0;
 /// left` or `turn right` past [`TURN_SAID`], `sharp left` or `sharp right`
 /// past [`TURN_SHARP`], `turn back` past [`TURN_BACK`]; `None` for a
 /// gentler turn or the way's end. A turn the walk from the feet makes
-/// gentler than [`TURN_SAID`] is still `turn left` or `turn right` when the
-/// feet stand more than [`TURN_OWN_OFF`] units off the way and the way's
-/// own legs turn past it to the same side there (viewer policy since the
+/// gentler than [`TURN_SAID`] is `bear left` or `bear right` when the feet
+/// stand more than [`TURN_OWN_OFF`] units off the way and the way's own
+/// legs turn past it to the same side there: the way still turns there,
+/// and from the feet the person turns less (viewer policy since the
 /// fifty-first round: after a step aside at a wall the 49th B stood 12
 /// units off where the 48th had and 179 off the way, the walk from the
 /// feet turned 44 degrees where the way turns 59, and `then turn right`
-/// went).
+/// went with nothing in its place; saying `turn right` there made the
+/// sloppy person's lift walk 16 s slower at the median, turning a whole
+/// side where the way turns less).
 pub fn turn_after(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> Option<&'static str> {
     let i = points.iter().position(|p| *p == at)?;
     let next = points.get(i + 1)?;
@@ -768,7 +771,7 @@ pub fn turn_after(points: &[[f64; 3]], feet: [f64; 3], at: [f64; 3]) -> Option<&
         .filter(|_| crate::route::off_way(points, feet) > TURN_OWN_OFF);
     if turn.abs() <= TURN_SAID {
         if let Some(o) = own {
-            return Some(if o > 0.0 { "turn left" } else { "turn right" });
+            return Some(if o > 0.0 { "bear left" } else { "bear right" });
         }
     }
     match turn {
@@ -2478,7 +2481,7 @@ mod tests {
     /// The 49th B stood 12 units off the 48th's place after a step aside
     /// at a wall (fifty-first round): the walk from the feet turned 44
     /// degrees at the corner, the way's own legs 59, and `then turn right`
-    /// went; the way's own turn says it. A gentle turn of the way stays
+    /// went; the way's own turn is said as `bear right`. A gentle turn of the way stays
     /// unsaid, and the way's turn never says the other side.
     #[test]
     fn a_turn_of_the_way_is_said_when_the_walk_from_the_feet_turns_less() {
@@ -2493,7 +2496,7 @@ mod tests {
         // the walk to the turn runs due south and turns 44 degrees.
         assert_eq!(
             turn_after(&way, [158.0, 103.0, 0.0], at),
-            Some("turn right")
+            Some("bear right")
         );
         assert_eq!(
             turn_after(&way, [146.0, 102.0, 0.0], at),
@@ -2513,7 +2516,7 @@ mod tests {
         assert_eq!(turn_after(&gentle, [0.0, 100.0, 0.0], gentle[1]), None);
         // From far to the side the walk turns the other way: as before.
         let wide = turn_after(&way, [2000.0, -300.0, 0.0], at);
-        assert_ne!(wide, Some("turn right"), "{wide:?}");
+        assert!(!wide.is_some_and(|w| w.ends_with("right")), "{wide:?}");
     }
 
     /// The fifty-first round: past a turn just farther than EDGE_PAST_NEAR
