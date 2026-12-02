@@ -152,6 +152,13 @@ struct Follow {
     round40: bool,
     record: bool,
     line: String,
+    /// `FO4_ROUTE_WALK_SHUT_KEYED=SECONDS` (since the sixtieth round, with
+    /// `FO4_ROUTE_WALK_RECORD=1`): the record's input ends at that second;
+    /// the person then holds W into what is ahead and, once held by a shut
+    /// gate whose line says `press E to open it`, keys E and W for
+    /// `words::KEYED_THROUGH` units' time, and the run says where the feet
+    /// end against the gate's line (`shut keyed:` rows).
+    shut_keyed: Option<ShutKeyed>,
     /// The next turn's place the record's line named last (`turn:` rows).
     turn_said: Option<[f64; 3]>,
     /// The shown way's water crossings (`route::Way::crossings`) and
@@ -253,6 +260,16 @@ enum Step {
     /// The forward key, this many seconds in presses; then turn so many
     /// degrees.
     Walk(f64, f64),
+}
+
+/// The shut-gate keyed check's state ([`Follow::shut_keyed`]).
+struct ShutKeyed {
+    at: f64,
+    phase: u8,
+    /// The gate's line (its gap's ends), the feet's side of it and the
+    /// door, once held.
+    gap: Option<([f64; 3], [f64; 3], f64, fo4_plugin::FormKey)>,
+    next: f64,
 }
 
 impl Sloppy {
@@ -562,6 +579,9 @@ impl Follow {
         if t < self.after || self.arrived {
             return;
         }
+        if self.record && self.shut_keyed.is_some() {
+            self.shut_step(feet, t);
+        }
         // The guided way's point now (since the forty-ninth round).
         if let Some(g) = self.guide.as_mut() {
             if let Some(p) = g.aim(feet) {
@@ -709,6 +729,26 @@ impl Follow {
                                 k.across,
                                 k.crossed,
                                 k.reached,
+                                k.fell,
+                                if k.pass { "passes" } else { "fails" }
+                            );
+                        }
+                    }
+                }
+                // Since the sixtieth round (for the notes,
+                // `FO4_ROUTE_WALK_KEY_WORDS=WORDS;WORDS`): other words keyed
+                // at the same hold, as a person reads them.
+                if let Ok(v) = std::env::var("FO4_ROUTE_WALK_KEY_WORDS") {
+                    for words in v.split(';').filter(|w| !w.is_empty()) {
+                        if let Some(k) = self.walker.gate_keyed(Some(h), feet, head, words) {
+                            let _ = writeln!(
+                                self.lines.borrow_mut(),
+                                "{t:.3}\tkeyed words: {words} | feet {:.0},{:.0} facing {head:.0} | moved {:.0?} | end along {:.0} across {:.0} | fell {} | {}",
+                                feet[0],
+                                feet[1],
+                                k.moved,
+                                k.along,
+                                k.across,
                                 k.fell,
                                 if k.pass { "passes" } else { "fails" }
                             );
@@ -1136,6 +1176,129 @@ impl Follow {
             t,
             command: Command::Key(fo4_play::input::Key::Forward, true),
         });
+    }
+
+    /// One step of the shut-gate keyed check ([`Follow::shut_keyed`]).
+    fn shut_step(&mut self, feet: [f64; 3], t: f64) {
+        use fo4_play::input::{Command, Event, Key};
+        let Some(mut k) = self.shut_keyed.take() else {
+            return;
+        };
+        let head = self.walker.log.borrow().looks.last().map_or(0.0, |l| l.1);
+        let say = |lines: &Rc<RefCell<String>>, text: String| {
+            let _ = writeln!(lines.borrow_mut(), "{t:.3}\tshut keyed: {text}");
+        };
+        match k.phase {
+            0 if t >= k.at => {
+                self.walker.push_command(Event {
+                    t,
+                    command: Command::Key(Key::Forward, true),
+                });
+                say(
+                    &self.lines,
+                    format!(
+                        "W held from feet {:.0},{:.0} facing {head:.0}",
+                        feet[0], feet[1]
+                    ),
+                );
+                k.phase = 1;
+            }
+            1 => {
+                let held = self.walker.held();
+                let shut = held.and_then(|h| {
+                    let src = h.source?;
+                    let (door, a, b) = self.walker.live().shut_gap(src)?;
+                    (t - h.since >= HELD_SECONDS).then_some((door, a, b))
+                });
+                if let Some((door, a, b)) = shut {
+                    let (sn, cs) = head.to_radians().sin_cos();
+                    let way = self.way.clone();
+                    let words = self
+                        .walker
+                        .go_round_with(feet, [cs, sn], None, way.as_deref(), false)
+                        .map_or("none".to_string(), |g| g.words());
+                    let u = [b[0] - a[0], b[1] - a[1]];
+                    let l = u[0].hypot(u[1]).max(1e-9);
+                    let n = [-u[1] / l, u[0] / l];
+                    let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+                    let across = (feet[0] - m[0]) * n[0] + (feet[1] - m[1]) * n[1];
+                    say(
+                        &self.lines,
+                        format!(
+                            "held by shut door {} at feet {:.0},{:.0} facing {head:.0}, {across:.0} units off its line; the line says: {words}",
+                            fo4_scene::timeline::key_text(&door),
+                            feet[0],
+                            feet[1]
+                        ),
+                    );
+                    if words.starts_with(walker::GATE_OPEN) {
+                        // E, then W half a second later (the gate seen
+                        // to open), held for `through the gate`'s time.
+                        for command in [Command::Key(Key::Forward, false), Command::Activate] {
+                            self.walker.push_command(Event { t, command });
+                        }
+                        k.gap = Some((a, b, across.signum(), door));
+                        k.next = t + 0.5;
+                        k.phase = 4;
+                    } else {
+                        k.phase = 9;
+                    }
+                } else if t > k.at + 5.0 {
+                    say(
+                        &self.lines,
+                        "no shut gate held within 5 s: fails".to_string(),
+                    );
+                    k.phase = 9;
+                }
+            }
+            4 if t >= k.next => {
+                self.walker.push_command(Event {
+                    t,
+                    command: Command::Key(Key::Forward, true),
+                });
+                k.next = t + fo4_play::words::KEYED_THROUGH / self.speed;
+                k.phase = 2;
+            }
+            2 if t >= k.next => {
+                self.walker.push_command(Event {
+                    t,
+                    command: Command::Key(Key::Forward, false),
+                });
+                k.next = t + 0.5;
+                k.phase = 3;
+            }
+            3 if t >= k.next => {
+                if let Some((a, b, s, door)) = k.gap.clone() {
+                    let u = [b[0] - a[0], b[1] - a[1]];
+                    let l = u[0].hypot(u[1]).max(1e-9);
+                    let (u, n) = ([u[0] / l, u[1] / l], [-u[1] / l, u[0] / l]);
+                    let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+                    let d = [feet[0] - m[0], feet[1] - m[1]];
+                    let (along, across) = (d[0] * u[0] + d[1] * u[1], d[0] * n[0] + d[1] * n[1]);
+                    let r = 18.0;
+                    let open = self
+                        .walker
+                        .held_door_states()
+                        .get(&door)
+                        .copied()
+                        .map_or("-".to_string(), |o| o.to_string());
+                    let pass = -s * across >= r && along.abs() <= l / 2.0;
+                    say(
+                        &self.lines,
+                        format!(
+                            "after E and W: feet {:.0},{:.0}, along {along:.0} across {across:.0} (began on the {} side), door held open {open}: {}",
+                            feet[0],
+                            feet[1],
+                            if s > 0.0 { "positive" } else { "negative" },
+                            if pass { "passes (far side)" } else { "fails" }
+                        ),
+                    );
+                }
+                k.phase = 9;
+            }
+            _ => {}
+        }
+        self.shut_keyed = Some(k);
     }
 
     /// The status line the window would show now, from the person's
@@ -2407,9 +2570,16 @@ fn run() -> Result<(), E> {
     let args = play.run_args(args);
     let mut script = Script::parse(&std::fs::read_to_string(input)?)?;
     let record = std::env::var("FO4_ROUTE_WALK_RECORD").is_ok_and(|v| v == "1");
-    script
-        .events
-        .retain(|e| e.t <= if record { until } else { after });
+    let shut_at: Option<f64> = std::env::var("FO4_ROUTE_WALK_SHUT_KEYED")
+        .ok()
+        .and_then(|v| v.parse().ok());
+    script.events.retain(|e| {
+        e.t <= match (record, shut_at) {
+            (true, Some(s)) => s.min(until),
+            (true, None) => until,
+            _ => after,
+        }
+    });
     script.events.push(Event {
         t: until,
         command: Command::End,
@@ -2530,6 +2700,12 @@ fn run() -> Result<(), E> {
         no_edges: std::env::var("FO4_ROUTE_WALK_NO_EDGES").is_ok_and(|v| v == "1"),
         opening: Default::default(),
         no_opening: std::env::var("FO4_ROUTE_WALK_NO_OPENING").is_ok_and(|v| v == "1"),
+        shut_keyed: shut_at.map(|at| ShutKeyed {
+            at,
+            phase: 0,
+            gap: None,
+            next: 0.0,
+        }),
     };
     let (_, counts) = fo4_play::new_game_with(args, Some(Box::new(follow)), play.run_options())?;
     for (k, v) in &counts {

@@ -307,6 +307,32 @@ pub fn kept_words(k: &GoRoundKept, heading: Option<f64>) -> String {
     }
 }
 
+/// The held cue's seconds (the window's `hud::HELD_SECONDS`): a hold
+/// stands that long before the status line says `blocked`.
+pub const HELD_CUE_SECONDS: f64 = 0.5;
+
+/// The seconds a hold has stood when the window's way round answers it
+/// ([`go_round_answered`]'s `held_seconds`) and keeps it as the last hold:
+/// the held cue's `held_seconds`, or under `play_hold_answered_before_cue_v1`
+/// (`--play-held-answer-early`, `early`; since the sixtieth round) one
+/// slice of the run (`slice`, `--play-slice`) less, not below 0. The
+/// window asks the way round only at its slices; the cue comes up on the
+/// window's own clock. The 57th G's person held W into the open yellow
+/// gate's free end: the last slice with the hold standing saw it 0.48 s
+/// old, the cue came up at half a second, the key was let go before the
+/// next slice, so the hold was never answered and the line said the way's
+/// piece alone (`go round: next turn 144 units to the left`, no side to
+/// walk round the leaf); at its face the first answer came a slice after
+/// the cue, the line saying the same until then. A viewer's policy, not
+/// the game's.
+pub fn answer_held_seconds(held_seconds: f64, slice: f64, early: bool) -> f64 {
+    if early && slice.is_finite() && slice > 0.0 {
+        (held_seconds - slice).max(0.0)
+    } else {
+        held_seconds
+    }
+}
+
 /// The hold the way round answers ([`go_round_kept`]; viewer policy since
 /// the fifty-seventh round): the hold standing (`held`), else the last hold
 /// the window was shown (`last`: the hold, the second it was last seen
@@ -1140,6 +1166,44 @@ pub const KEYED_SIDE: f64 = 90.0;
 pub const KEYED_SHARP: f64 = 90.0;
 pub const KEYED_THROUGH: f64 = 120.0;
 
+/// How far a person keying `go round on the left` steps to that side
+/// (units of the forward key after a quarter turn) before turning back to
+/// the facing and walking on [`crate::walker::GO_ROUND_ON`] units: the
+/// headless sloppy person's step aside (`route_walk`). A person's
+/// reading, not the game's ([`round_keys`]).
+pub const KEYED_ROUND_ASIDE: f64 = 200.0;
+
+/// The way round a hold as a person keys it (since the sixtieth round, the
+/// check of `play_hold_answered_before_cue_v1` at a gate the way does not
+/// go through): `[go round ]on the left` (or `right`), after `back off N
+/// units, then ` when said: the back key for N units, a quarter turn to
+/// that side, [`KEYED_ROUND_ASIDE`] units, a quarter turn back, then
+/// [`crate::walker::GO_ROUND_ON`] units on. `None` for other words.
+pub fn round_keys(words: &str) -> Option<Vec<GateKey>> {
+    let mut x = words.trim();
+    x = x.strip_prefix("go round ").unwrap_or(x);
+    let mut keys = Vec::new();
+    if let Some(b) = x.strip_prefix("back off ") {
+        let (n, rest) = units(b)?;
+        keys.push(GateKey::Back(n));
+        x = rest.trim_start().trim_start_matches(", then ").trim_start();
+    }
+    let side = if x.starts_with("on the left") {
+        KEYED_SIDE
+    } else if x.starts_with("on the right") {
+        -KEYED_SIDE
+    } else {
+        return None;
+    };
+    keys.extend([
+        GateKey::Turn(side),
+        GateKey::Walk(KEYED_ROUND_ASIDE),
+        GateKey::Turn(-side),
+        GateKey::Walk(crate::walker::GO_ROUND_ON),
+    ]);
+    Some(keys)
+}
+
 /// A gate's words as a person keys them ([`GateKey`]), and whether the
 /// words lead through the gate (`true`: `the gap: turn right, walk 60
 /// units, then turn left through the gate`) or only to its gap (`false`:
@@ -1162,6 +1226,9 @@ pub fn gate_keys(words: &str) -> Option<(Vec<GateKey>, bool)> {
             0.0
         }
     };
+    if let Some(keys) = round_keys(words) {
+        return Some((keys, false));
+    }
     if let Some(i) = words.find("the gate's gap is ") {
         let x = &words[i + "the gate's gap is ".len()..];
         let (n, rest) = units(x)?;
@@ -2420,6 +2487,77 @@ mod tests {
         );
     }
 
+    /// `play_hold_answered_before_cue_v1` (since the sixtieth round): a
+    /// hold whose last slice standing saw it 0.48 s old (the cue comes up
+    /// at half a second on the window's clock) and whose key is let go
+    /// before the next slice. With the cue's half second the slice does
+    /// not answer it and the window keeps no last hold, so nothing answers
+    /// it while its cue lingers; one slice earlier it is answered at that
+    /// slice, and the side said.
+    #[test]
+    fn a_hold_let_go_between_slices_is_answered_a_slice_early() {
+        use crate::walker::Held;
+        let h = Held {
+            since: 20.0,
+            at: [0.0; 3],
+            top: None,
+            edge: false,
+            toward: Some([1.0, 0.0]),
+            source: Some(9),
+        };
+        let probe = |_: Option<Held>, _: [f64; 3], _: [f64; 2], _: Option<bool>, _: bool| {
+            Some(crate::walker::GoRound {
+                back: 0.0,
+                left: Some(true),
+                turn: 0.0,
+                aside: 0.0,
+                not_through: false,
+                gate: None,
+            })
+        };
+        let answer = |early: bool| {
+            let at = answer_held_seconds(HELD_CUE_SECONDS, 0.25, early);
+            let reach = (at, 8.0, 60.0);
+            let mut state = GoRoundState::default();
+            // The slice at 0.48 s, the hold standing.
+            let first = go_round_answered(
+                &mut state,
+                Some(h),
+                None,
+                [0.0; 3],
+                Some(0.0),
+                20.48,
+                reach,
+                probe,
+            );
+            // The window keeps a last hold only once it stood `at`.
+            let last = (0.48 >= at).then_some((h, 20.48, [0.0; 3]));
+            // The next slice: let go, the cue lingering.
+            let next = go_round_answered(
+                &mut state,
+                None,
+                last,
+                [0.0; 3],
+                Some(0.0),
+                20.73,
+                reach,
+                probe,
+            );
+            (first, next)
+        };
+        assert_eq!(answer(false), (None, None));
+        assert_eq!(
+            answer(true),
+            (
+                Some("on the left".to_string()),
+                Some("on the left".to_string())
+            )
+        );
+        assert_eq!(answer_held_seconds(0.5, 0.25, true), 0.25);
+        assert_eq!(answer_held_seconds(0.5, 0.75, true), 0.0);
+        assert_eq!(answer_held_seconds(0.5, 0.25, false), 0.5);
+    }
+
     /// An open gate's gap said after the person turned more than
     /// [`GO_ROUND_FACING`] keeps its words, the side said from the new
     /// facing (since the fifty-seventh round; before, `on the left`).
@@ -2695,6 +2833,28 @@ mod tests {
                 true
             ))
         );
+        // The way round (since the sixtieth round).
+        assert_eq!(
+            gate_keys("on the left"),
+            Some((
+                vec![Turn(90.0), Walk(200.0), Turn(-90.0), Walk(160.0)],
+                false
+            ))
+        );
+        assert_eq!(
+            gate_keys("go round back off 60 units, then on the right"),
+            Some((
+                vec![
+                    Back(60.0),
+                    Turn(-90.0),
+                    Walk(200.0),
+                    Turn(90.0),
+                    Walk(160.0)
+                ],
+                false
+            ))
+        );
+        assert_eq!(round_keys("the gap: turn right through the gate"), None);
         assert_eq!(
             gate_keys("the gap: walk 40 units ahead, then turn back through the gate"),
             Some((vec![Turn(0.0), Walk(40.0), Turn(180.0), Through], true))

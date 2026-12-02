@@ -1787,6 +1787,7 @@ fn cpu_and_gpu_frames_agree_on_a_timeline_cast_frame() {
         skinned_models: false,
         head_conditions: false,
         ragdoll_left_out: false,
+        clip_play_clock: false,
         memory_report: None,
         ride: None,
     };

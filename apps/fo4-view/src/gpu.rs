@@ -1439,7 +1439,12 @@ const CAST_SETTLE_WAIT: f64 = 1.5;
 /// one drawn.
 #[cfg(feature = "script-event")]
 #[derive(Resource)]
-struct PendingCast(GpuScene, Option<Uploaded>, std::time::Instant);
+struct PendingCast(
+    GpuScene,
+    Option<Uploaded>,
+    std::time::Instant,
+    Option<crate::clip::CastClips>,
+);
 
 /// Uploads a pending cast a batch of textures per frame, then replaces the
 /// drawn cast by it.
@@ -1453,15 +1458,24 @@ fn spawn_cast(world: &mut World) {
     {
         return;
     }
-    let Some(PendingCast(mut scene, up, asked)) = world.remove_resource::<PendingCast>() else {
+    let Some(PendingCast(mut scene, up, asked, clips)) = world.remove_resource::<PendingCast>()
+    else {
         return;
     };
     let mut up = match up {
         Some(up) => up,
         None => match begin_upload(world, &scene) {
-            // The cast's mesh data is not read after its spawn.
+            // The cast's mesh data is not read after its spawn, but for
+            // the meshes its clips pose again (`--actor-clip-play-clock`).
             Ok(up) => Uploaded {
-                kept: Some(std::collections::BTreeSet::new()),
+                kept: Some(
+                    clips
+                        .as_ref()
+                        .map(|c| crate::clip::CastPlay::slots(c, &scene))
+                        .unwrap_or_default()
+                        .into_iter()
+                        .collect(),
+                ),
                 ..up
             },
             Err(e) => {
@@ -1473,7 +1487,7 @@ fn spawn_cast(world: &mut World) {
     if !upload_mesh_batch(world, &mut scene, &mut up, UPLOAD_BATCH_BYTES)
         || !upload_textures(world, &mut scene, &mut up)
     {
-        world.insert_resource(PendingCast(scene, Some(up), asked));
+        world.insert_resource(PendingCast(scene, Some(up), asked, clips));
         return;
     }
     let old: Vec<Entity> = world
@@ -1521,6 +1535,33 @@ fn spawn_cast(world: &mut World) {
         entities.len(),
         asked.elapsed().as_secs_f64()
     );
+    // `--actor-clip-play-clock`: this cast's clips play from now on (the
+    // cast before's stop with it).
+    match clips {
+        Some(c) => {
+            let play = crate::clip::CastPlay::new(c, &scene, &up.meshes);
+            world.insert_resource(play);
+        }
+        None => {
+            world.remove_resource::<crate::clip::CastPlay>();
+        }
+    }
+}
+
+/// Each drawn frame of the scripted play window with
+/// `--actor-clip-play-clock` (`char_graph_clip_play_clock_v1`): the drawn
+/// cast's start clips posed at the second `play_scripted` set
+/// (`crate::play::Drawn::cast_second`).
+#[cfg(feature = "script-event")]
+fn animate_cast(
+    playing: Res<Playing>,
+    play: Option<ResMut<crate::clip::CastPlay>>,
+    mut meshes: ResMut<Assets<Mesh>>,
+) {
+    let (Some(mut play), Some(second)) = (play, playing.2.cast_second) else {
+        return;
+    };
+    crate::clip::animate_cast(second, &mut play, &mut meshes);
 }
 
 /// Bevy pose of a free-fly state, through the same `look_at` as the CPU.
@@ -2221,7 +2262,8 @@ pub fn window(
         }
         if scripted {
             app.add_systems(Update, play_scripted.after(fly_camera).before(show_readout))
-                .add_systems(Update, spawn_cast.after(play_scripted));
+                .add_systems(Update, spawn_cast.after(play_scripted))
+                .add_systems(Update, animate_cast.after(spawn_cast));
         } else {
             app.add_systems(Update, play_frame.after(fly_camera).before(show_readout));
         }
@@ -2761,6 +2803,9 @@ struct PlayDrawn {
     /// The play clock at the last frame and, while it stands with nothing
     /// paused, since when (the HUD's loading line).
     clock: (f64, Option<std::time::Instant>),
+    /// The run's second the drawn cast's clips are posed at this frame
+    /// (`--actor-clip-play-clock`, [`crate::clip::cast_second`]).
+    cast_second: Option<f64>,
     /// The drawn cell's entities (and its cast's, when it leaves with
     /// it) a loaded cell replaces: drawn until the new cell's are spawned
     /// ([`spawn_window_scene`]), so the old view stays meanwhile.
@@ -4492,6 +4537,7 @@ fn play_scripted(
             if !r.keep_cast {
                 drawn.old.extend(casts.iter().map(|x| x.0));
                 commands.remove_resource::<PendingCast>();
+                commands.remove_resource::<crate::clip::CastPlay>();
                 // Another space: the cell before stays drawn past the new
                 // one's spawn, until the walker stands in it (viewer
                 // policy: the old view held, not an empty one).
@@ -4628,6 +4674,7 @@ fn play_scripted(
                 }
                 drawn.leaving_for = None;
                 commands.remove_resource::<PendingCast>();
+                commands.remove_resource::<crate::clip::CastPlay>();
                 println!(
                     "play: behind the curtain at {:.3} s of the run: {n} drawn entities of the cell before despawned as the walker's cell is asked",
                     seen.t
@@ -4706,6 +4753,12 @@ fn play_scripted(
     } else if drawn.clock.1.is_none() {
         drawn.clock.1 = Some(std::time::Instant::now());
     }
+    drawn.cast_second = Some(crate::clip::cast_second(
+        play_clock,
+        drawn.clock.1.map(|i| i.elapsed().as_secs_f64()),
+        crate::clip::CAST_LEAD_MOST,
+        go,
+    ));
     if let Some(feet) = seen.feet {
         // --play-keys: the camera looks where the person looks (the walker
         // takes the look a frame or so later).
@@ -4788,7 +4841,7 @@ fn play_scripted(
             println!("play: cast: {d}");
         }
         drawn.standins = c.standins;
-        commands.insert_resource(PendingCast(c.gpu, None, std::time::Instant::now()));
+        commands.insert_resource(PendingCast(c.gpu, None, std::time::Instant::now(), c.clips));
         if let Some(h) = drawn.held.as_mut() {
             h.3 = true;
         }

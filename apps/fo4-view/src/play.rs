@@ -1692,6 +1692,12 @@ mod enabled {
         /// the way round answers a hold whose cue lingers after the key is
         /// let go, `fo4_play::words::answered_hold`).
         pub held_last: Option<(fo4_play::walker::Held, f64, [f64; 3])>,
+        /// The seconds a hold stands before the way round answers it and
+        /// before it is kept as [`Seen::held_last`]: the held cue's half
+        /// second, or one slice less under `--play-held-answer-early`
+        /// (`fo4_play::words::answer_held_seconds`; since the sixtieth
+        /// round). `None`: the cue's.
+        pub held_answer: Option<f64>,
         /// The record type of the base of the reference whose collision
         /// holds the walker in its last hold (`--play-held-cue`; the HUD's
         /// kind word, `crate::hud::held_kind`), kept until the next hold.
@@ -1756,10 +1762,8 @@ mod enabled {
             // the fifty-eighth round): a slide's own holds beginning again
             // every few ticks no longer replace it
             // (`fo4_play::words::answered_hold`).
-            if let Some(h) = self
-                .held
-                .filter(|h| self.t - h.since >= crate::hud::HELD_SECONDS)
-            {
+            let at = self.held_answer.unwrap_or(crate::hud::HELD_SECONDS);
+            if let Some(h) = self.held.filter(|h| self.t - h.since >= at) {
                 self.held_last = Some((h, self.t, self.feet.unwrap_or(h.at)));
             }
         }
@@ -5028,7 +5032,21 @@ mod enabled {
                         feet,
                         heading,
                         seen_t,
-                        crate::hud::HELD_REACH,
+                        {
+                            // `--play-held-answer-early` (since the
+                            // sixtieth round).
+                            let (h, linger, across) = crate::hud::HELD_REACH;
+                            let o = walker.options();
+                            (
+                                fo4_play::words::answer_held_seconds(
+                                    h,
+                                    o.slice,
+                                    o.held_answer_early,
+                                ),
+                                linger,
+                                across,
+                            )
+                        },
                         |hold, f, d, prefer, no_back| {
                             let g = walker.go_round_held(
                                 hold,
@@ -5419,6 +5437,16 @@ mod enabled {
                 }
             }
         }));
+        // `--play-held-answer-early` (since the sixtieth round): the way
+        // round answered one slice before the held cue comes up.
+        if let Ok(mut s) = seen.lock() {
+            let o = walker.options();
+            s.held_answer = Some(fo4_play::words::answer_held_seconds(
+                crate::hud::HELD_SECONDS,
+                o.slice,
+                o.held_answer_early,
+            ));
+        }
         let log = walker.log.clone();
         let keys = matches!(input, crate::cli::Input::Keys(_));
         if keys {

@@ -407,6 +407,10 @@ usage:
       actor that lists its own head parts its race's parts of the types its
       list lacks (a face for a child listing only hair and a mouth; pending
       rule npc_head_parts_race_fill_kinds_v1).
+      --actor-clip-play-clock (play window's cast only, with
+      --actor-start-clip-loop) poses every actor posed by its start clip
+      again at each drawn frame at the play clock's run second, skinned
+      again and drawn (pending rule char_graph_clip_play_clock_v1).
       --actor-head-conditions (play window's cast only) draws a listed head
       part with conditions when its list holds against the stages the run
       has set by the frame's second and leaves that part alone out when it
@@ -1062,6 +1066,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     let mut skinned_models = false;
     let mut head_conditions = false;
     let mut ragdoll_left_out = false;
+    let mut clip_play_clock = false;
     let mut memory_report: Option<String> = None;
     let mut ride_model = None;
     let mut ride_sequence = None;
@@ -1225,6 +1230,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             "--skinned-models-own-nodes" => skinned_models = true,
             "--actor-head-conditions" => head_conditions = true,
             "--skinned-models-ragdoll-left-out" => ragdoll_left_out = true,
+            "--actor-clip-play-clock" => clip_play_clock = true,
             "--memory-report" => memory_report = Some(value()?.to_string()),
             "--actor-leveled-chance-none" => look_readings.chance_none = true,
             "--actor-leveled-use-all" => look_readings.use_all = true,
@@ -1349,6 +1355,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         skinned_models,
         head_conditions,
         ragdoll_left_out,
+        clip_play_clock,
         memory_report: None,
         ride: None,
     });
@@ -1357,6 +1364,9 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             "--skinned-models-ragdoll-left-out narrows --skinned-models-own-nodes: it needs it"
                 .into(),
         );
+    }
+    if clip_play_clock && (play_cast.is_none() || !pose.cycle) {
+        return Err("--actor-clip-play-clock poses the play window's cast again at the play clock as --actor-start-clip-loop folds the clip: it needs the play window's cast (--play-run with --timeline-cast) and --actor-start-clip-loop".into());
     }
     if head_conditions && play_cast.is_none() {
         return Err("--actor-head-conditions evaluates head part conditions against the play run's stages: it needs the play window's cast (--play-run with --timeline-cast)".into());
@@ -1389,6 +1399,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             skinned_models,
             head_conditions: false,
             ragdoll_left_out,
+            clip_play_clock: false,
             memory_report: memory_report.clone(),
             ride: ride_model.clone().map(|reference| fo4_scene::timeline::ride::Options {
                 reference,

@@ -64,6 +64,10 @@ pub struct Args {
     /// `--skinned-models-ragdoll-left-out` (`refr_ragdoll_pose_unread_left_out_v1`;
     /// with `--skinned-models-own-nodes`).
     pub ragdoll_left_out: bool,
+    /// `--actor-clip-play-clock` (`char_graph_clip_play_clock_v1`; the
+    /// play window's cast only, with `--actor-start-clip-loop`): the
+    /// cast's start clips posed again every drawn frame at the play clock.
+    pub clip_play_clock: bool,
     /// `--memory-report FILE`: where the frame build's memory goes
     /// (`fo4_render::memory::report`; measurement only).
     pub memory_report: Option<String>,
@@ -304,6 +308,9 @@ pub struct CastScene {
     /// (through its base), for the status line's stand-in words
     /// (`crate::hud::standin_near`; presentation, the fortieth round).
     pub standins: Vec<([f64; 3], String)>,
+    /// `--actor-clip-play-clock`: the cast's start clips and skinned
+    /// meshes, posed again at every drawn frame (`crate::clip::CastPlay`).
+    pub clips: Option<crate::clip::CastClips>,
 }
 
 /// The run's actors of `cell` at `second` of the run's own `timeline`, for
@@ -535,8 +542,11 @@ fn cast_with(
     if stop() {
         return Ok(None);
     }
+    // `--actor-clip-play-clock` (`char_graph_clip_play_clock_v1`): each
+    // pose's clip kept to be sampled again at every drawn frame.
+    let mut kept_clips = Vec::new();
     let poses = if a.pose.any() {
-        Some(tl::cast::start_poses(
+        let (p, k) = tl::cast::start_poses_kept(
             &mut cast,
             loader,
             &sources.vfs,
@@ -545,7 +555,11 @@ fn cast_with(
             s.level,
             limits,
             budget,
-        )?)
+        )?;
+        if a.clip_play_clock {
+            kept_clips = k;
+        }
+        Some(p)
     } else {
         None
     };
@@ -600,6 +614,7 @@ fn cast_with(
         ..crate::load::build_options(s.textures, s.level)
     };
     let placed = std::mem::take(&mut scene.instances);
+    let mut posed_meshes = Vec::new();
     let built = match poses {
         Some(p) => fo4_render::draw::build_with_posed_actors(
             &scene,
@@ -610,7 +625,10 @@ fn cast_with(
             options,
             budget,
         )
-        .map(|x| x.0),
+        .map(|x| {
+            posed_meshes = x.1;
+            x.0
+        }),
         None => fo4_render::draw::build_with_actors(
             &scene,
             &cast.actors,
@@ -750,11 +768,28 @@ fn cast_with(
             fo4_scene::hypotheses::ACTOR_EFFECT_STORED
         ));
     }
+    let clips = (!kept_clips.is_empty()).then(|| {
+        use fo4_scene::actor::pose::MissingBones;
+        crate::clip::CastClips {
+            second,
+            poses: kept_clips,
+            meshes: posed_meshes,
+            missing: match (a.missing_bones_at_bind, a.missing_bones_nearest) {
+                (false, _) => MissingBones::Fail,
+                (true, false) => MissingBones::Identity,
+                (true, true) => MissingBones::Nearest,
+            },
+        }
+    });
+    if let Some(c) = &clips {
+        details.push(c.line());
+    }
     Ok(Some(CastScene {
         gpu,
         line,
         details,
         standins,
+        clips,
     }))
 }
 

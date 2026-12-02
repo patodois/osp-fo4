@@ -236,6 +236,14 @@ pub struct Options {
     /// [`crate::words::Literal`]; `play_drop_literal_walk_v1`,
     /// `--play-drop-literal`).
     pub drop_literal: bool,
+    /// The window's way round asked for a hold once it has stood the held
+    /// cue's half second less one slice (`slice`), and for a hold let go
+    /// that had stood that long, so that the side to go round is found by
+    /// the slice before the cue comes up (the window's
+    /// `fo4_play::words::go_round_answered` with
+    /// [`crate::words::answer_held_seconds`]; `play_hold_answered_before_cue_v1`,
+    /// `--play-held-answer-early`).
+    pub held_answer_early: bool,
     /// The way's next turn passed: a turn behind the facing near the feet
     /// gives way to the turn after it when a copy walks straight there
     /// ([`Walker::cut_passed_turn`]; `play_turn_passed_cut_v1`,
@@ -331,6 +339,7 @@ impl Default for Options {
             long_leg_bearing: false,
             narrow_next_leg: false,
             drop_literal: false,
+            held_answer_early: false,
             turn_passed: false,
             door_toggle: false,
             door_toggle_blocked: false,
@@ -3899,8 +3908,25 @@ impl Walker {
             });
         let end = w.feet;
         let (along, across) = frame(end);
+        // The way round said at a gate (since the sixtieth round): each
+        // walk keyed gains most of its units (not held at the leaf).
+        let round = crate::words::round_keys(words).map(|k| {
+            k.iter()
+                .filter_map(|g| match g {
+                    crate::words::GateKey::Walk(u) | crate::words::GateKey::Back(u) => Some(*u),
+                    _ => None,
+                })
+                .zip(&moved)
+                .all(|(u, m)| *m >= GO_ROUND_KEYS * u)
+                && moved.len()
+                    == k.iter()
+                        .filter(|g| !matches!(g, crate::words::GateKey::Turn(_)))
+                        .count()
+        });
         let pass = !fell
-            && if through {
+            && if let Some(r) = round {
+                r
+            } else if through {
                 crossed && !early && -s * across >= r
             } else {
                 reached

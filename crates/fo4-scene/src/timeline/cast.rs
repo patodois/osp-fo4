@@ -511,16 +511,60 @@ pub fn start_poses(
     limits: &Limits,
     b: &Budget,
 ) -> Result<BTreeMap<usize, actor::pose::Skeleton>, Error> {
+    start_poses_kept(cast, loader, vfs, switches, second, level, limits, b).map(|x| x.0)
+}
+
+/// One pose of [`start_poses`] kept to be sampled again at another second
+/// (the play window's `--actor-clip-play-clock`,
+/// `char_graph_clip_play_clock_v1`): the pose's key, the clip and its
+/// generator's fields, the Havok skeleton and its file, the rig.
+#[derive(Debug, Clone)]
+pub struct PoseClip {
+    pub key: usize,
+    pub clip: std::sync::Arc<actor::clip::Clip>,
+    pub generator: fo4_havok::ClipGenerator,
+    pub skeleton: std::sync::Arc<actor::clip::HkSkeleton>,
+    pub file: String,
+    pub rig: std::sync::Arc<actor::clip::Rig>,
+}
+impl PoseClip {
+    /// The pose at the run's `second`, the clip's time folded by the
+    /// generator's mode (`char_graph::clip_time` with its cycle, the
+    /// reading of `char_graph_clip_mode_loop_v1`).
+    pub fn pose_at(&self, second: f64) -> Result<actor::pose::Skeleton, Error> {
+        let t = char_graph::clip_time(&self.generator, self.clip.duration(), second, true)
+            .map_err(|why| Error::new("ActorClipTime", &self.file, 0, "a clip time", why))?;
+        let locals = self.clip.locals(&self.skeleton, t);
+        let worlds = actor::clip::worlds(&self.skeleton, &locals, &self.file)?;
+        Ok(self.rig.pose(&worlds))
+    }
+}
+
+/// [`start_poses`], with each pose's clip kept ([`PoseClip`], one per key).
+#[allow(clippy::too_many_arguments)]
+pub fn start_poses_kept(
+    cast: &mut Cast,
+    loader: &Loader<'_>,
+    vfs: &fo4_vfs::Vfs,
+    switches: &char_graph::Switches,
+    second: f64,
+    level: RuleLevel,
+    limits: &Limits,
+    b: &Budget,
+) -> Result<(BTreeMap<usize, actor::pose::Skeleton>, Vec<PoseClip>), Error> {
     use actor::clip::{self, Clip, HkSkeleton, Rig};
+    use std::sync::Arc;
     let mut out = BTreeMap::new();
+    let mut kept: Vec<PoseClip> = Vec::new();
     if !switches.any() {
-        return Ok(out);
+        return Ok((out, kept));
     }
     let n = cast.actors.actors.len();
     cast.poses = vec![String::new(); n];
     // Per skeleton asset: the Havok skeleton beside it and the rig, or why not.
-    let mut rigs: BTreeMap<usize, Result<(String, HkSkeleton, Rig), String>> = BTreeMap::new();
-    let mut clips: BTreeMap<String, Result<Clip, String>> = BTreeMap::new();
+    type Kept = (String, Arc<HkSkeleton>, Arc<Rig>);
+    let mut rigs: BTreeMap<usize, Result<Kept, String>> = BTreeMap::new();
+    let mut clips: BTreeMap<String, Result<Arc<Clip>, String>> = BTreeMap::new();
     let mut groups: Vec<(usize, String, u64)> = Vec::new();
     for k in 0..n {
         let a = &cast.actors.actors[k];
@@ -590,7 +634,7 @@ pub fn start_poses(
                     )),
                 })
                 .map_err(|e| format!("{nif_name}: {}", e.code))?;
-            Ok((hkx, hk, rig))
+            Ok((hkx, Arc::new(hk), Arc::new(rig)))
         });
         let (hkx, hk, rig) = match rig {
             Ok(x) => (&x.0, &x.1, &x.2),
@@ -602,6 +646,7 @@ pub fn start_poses(
         let read = clips.entry(reached.clip.clone()).or_insert_with(|| {
             vfs.read(&reached.clip, &b.child())
                 .and_then(|bytes| Clip::read(&bytes, &reached.clip, &b.child()))
+                .map(Arc::new)
                 .map_err(|e| e.code.to_string())
         });
         let c = match read {
@@ -635,7 +680,17 @@ pub fn start_poses(
                 let worlds = clip::worlds(hk, &locals, hkx)?;
                 b.reserve(&mut groups, 1, "start poses", 0)?;
                 groups.push(group);
-                out.insert(usize::MAX - (groups.len() - 1), rig.pose(&worlds));
+                let key = usize::MAX - (groups.len() - 1);
+                out.insert(key, rig.pose(&worlds));
+                b.reserve(&mut kept, 1, "start poses", 0)?;
+                kept.push(PoseClip {
+                    key,
+                    clip: c.clone(),
+                    generator: reached.generator.clone(),
+                    skeleton: hk.clone(),
+                    file: hkx.clone(),
+                    rig: rig.clone(),
+                });
                 groups.len() - 1
             }
         };
@@ -671,7 +726,7 @@ pub fn start_poses(
             }
         );
     }
-    Ok(out)
+    Ok((out, kept))
 }
 
 /// The overlay's lines on the cast (presentation): each actor drawn as its

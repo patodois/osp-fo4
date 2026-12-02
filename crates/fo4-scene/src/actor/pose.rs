@@ -668,6 +668,50 @@ impl SkinnedShape {
         }
         Ok(())
     }
+    /// [`SkinnedShape::matrices`] with a missing bone read as `mode` says,
+    /// as [`bone_matrices_missing`] reads it for the stored shape (the same
+    /// bind origins, the same nearest bone); returns how many were missing.
+    pub fn matrices_with(
+        &self,
+        pose: &Skeleton,
+        file: &str,
+        mode: MissingBones,
+        out: &mut Vec<Affine>,
+    ) -> Result<usize> {
+        if mode == MissingBones::Fail {
+            return self.matrices(pose, file, out).map(|()| 0);
+        }
+        out.clear();
+        let mut gaps = Vec::new();
+        for (bone_name, to_bone) in &self.bones {
+            match pose.bones.get(bone_name) {
+                Some(world) => out.push(world.compose(to_bone)),
+                None => {
+                    gaps.push(out.len());
+                    out.push(Affine::IDENTITY);
+                }
+            }
+        }
+        if mode == MissingBones::Nearest && !gaps.is_empty() {
+            let origins: Vec<[f64; 3]> = self.bones.iter().map(|(_, t)| bind_origin(t)).collect();
+            for k in &gaps {
+                let near = (0..self.bones.len())
+                    .filter(|j| !gaps.contains(j))
+                    .min_by(|x, y| {
+                        let d = |j: usize| -> f64 {
+                            (0..3)
+                                .map(|i| (origins[j][i] - origins[*k][i]).powi(2))
+                                .sum::<f64>()
+                        };
+                        d(*x).total_cmp(&d(*y)).then(x.cmp(y))
+                    });
+                if let Some(j) = near {
+                    out[*k] = out[j];
+                }
+            }
+        }
+        Ok(gaps.len())
+    }
     /// Linearly blended positions under `matrices`, with the arithmetic of
     /// [`skin_positions`].
     pub fn positions(&self, matrices: &[Affine], out: &mut Vec<[f64; 3]>) {

@@ -342,6 +342,10 @@ pub mod rules {
     /// walk the line's own side words say, as far as a person overshoots
     /// (viewer words; `--play-drop-literal`).
     pub const DROP_LITERAL: &str = "play_drop_literal_walk_v1";
+    /// The window's way round asked for a hold one slice before the held
+    /// cue comes up, and for a hold let go that had stood that long
+    /// (viewer words; `--play-held-answer-early`).
+    pub const HELD_ANSWER_EARLY: &str = "play_hold_answered_before_cue_v1";
     /// The worldspace's persistent references (those of its cells'
     /// persistent groups) whose stored position lies in a grid square the
     /// walking world loads join that build's scene before its collision
@@ -361,7 +365,7 @@ pub mod rules {
     /// terrain) is not taken: the walker stands, held (`--play-land-edge`).
     pub const LAND_EDGE: &str = "play_walk_held_at_land_edge_v1";
     /// Every rule above.
-    pub const ALL: [&str; 59] = [
+    pub const ALL: [&str; 60] = [
         PLAYER_FEET,
         RUN_CLOCK,
         ACTIVATE_RAY,
@@ -407,6 +411,7 @@ pub mod rules {
         LONG_LEG_BEARING,
         NARROW_NEXT_LEG,
         DROP_LITERAL,
+        HELD_ANSWER_EARLY,
         TURN_PASSED_CUT,
         WORLD_PERSISTENT_COLLISION,
         LIGHT_MOVABLE_PASSED,

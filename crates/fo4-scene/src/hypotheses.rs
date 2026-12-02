@@ -454,6 +454,11 @@ pub const CHAR_GRAPH_CLIP_FOLDER: &str = "char_graph_clip_folder_order_v1";
 /// A start clip drawn at the frame's second, folded by the clip
 /// generator's mode (`crate::char_graph::clip_time`, `--actor-start-clip-loop`).
 pub const CHAR_GRAPH_CLIP_LOOP: &str = "char_graph_clip_mode_loop_v1";
+/// In the play window, a posed actor's start clip sampled again at every
+/// drawn frame at the play clock's run second, from the run's second 0 for
+/// every actor, between the cast's builds (the viewer's
+/// `--actor-clip-play-clock`, `crate::timeline::cast::PoseClip`).
+pub const CHAR_GRAPH_CLIP_PLAY_CLOCK: &str = "char_graph_clip_play_clock_v1";
 /// A dead actor (the run's `death` event lines) not drawn from its death
 /// on (`crate::timeline::Dead::LeftOut`, `--timeline-dead-left-out`).
 pub const TIMELINE_DEAD_LEFT_OUT: &str = "timeline_dead_actor_left_out_v1";
@@ -895,6 +900,7 @@ mod tests {
             MODEL_OWN_NODES_EVERY,
             CHAR_GRAPH_CLIP_FOLDER,
             CHAR_GRAPH_CLIP_LOOP,
+            CHAR_GRAPH_CLIP_PLAY_CLOCK,
             CHAR_GRAPH_FURNITURE,
             TIMELINE_DEAD_LEFT_OUT,
             TIMELINE_DEAD_LYING,

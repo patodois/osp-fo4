@@ -308,3 +308,296 @@ pub fn animate(
         p.largest = 0.0;
     }
 }
+
+#[cfg(feature = "script-event")]
+/// The play window's cast clips (`--actor-clip-play-clock`,
+/// `char_graph_clip_play_clock_v1`): each pose of the cast's build kept
+/// with its clip (`fo4_scene::timeline::cast::PoseClip`), the build's
+/// skinned meshes of those poses, and how a bone the skeleton lacks is
+/// skinned (as the build skinned it).
+pub struct CastClips {
+    /// The run's second the cast was built at.
+    pub second: f64,
+    pub poses: Vec<fo4_scene::timeline::cast::PoseClip>,
+    pub meshes: Vec<SkinnedMesh>,
+    pub missing: fo4_scene::actor::pose::MissingBones,
+}
+#[cfg(feature = "script-event")]
+impl CastClips {
+    /// One line for the log: poses, clips and skinned meshes kept.
+    pub fn line(&self) -> String {
+        let clips: std::collections::BTreeSet<&str> = self
+            .poses
+            .iter()
+            .map(|p| p.generator.clip.as_str())
+            .collect();
+        let vertices: usize = self.meshes.iter().map(|m| m.shape.vertices.len()).sum();
+        format!(
+            "built at {:.3} s: {} poses of {} clips posed again at the play clock ({} skinned meshes, {} vertices; {})",
+            self.second,
+            self.poses.len(),
+            clips.len(),
+            self.meshes.len(),
+            vertices,
+            fo4_scene::hypotheses::CHAR_GRAPH_CLIP_PLAY_CLOCK
+        )
+    }
+    /// The pose of every kept pose key at the run's `second`.
+    pub fn poses_at(&self, second: f64) -> fo4_core::Result<BTreeMap<usize, Skeleton>> {
+        let mut out = BTreeMap::new();
+        for p in &self.poses {
+            out.insert(p.key, p.pose_at(second)?);
+        }
+        Ok(out)
+    }
+    /// The largest distance (units, the skeleton's model space) any bone of
+    /// a pose moves between two seconds of the run, per pose key
+    /// (measurement: the joint movement between two pictures).
+    pub fn joint_movement(&self, a: f64, b: f64) -> fo4_core::Result<BTreeMap<usize, f64>> {
+        let (pa, pb) = (self.poses_at(a)?, self.poses_at(b)?);
+        Ok(pa
+            .iter()
+            .map(|(k, s)| {
+                let most = s
+                    .bones
+                    .iter()
+                    .filter_map(|(name, x)| {
+                        let y = pb.get(k)?.bones.get(name)?;
+                        Some(
+                            (0..3)
+                                .map(|i| (x.translation[i] - y.translation[i]).powi(2))
+                                .sum::<f64>()
+                                .sqrt(),
+                        )
+                    })
+                    .fold(0.0, f64::max);
+                (*k, most)
+            })
+            .collect())
+    }
+}
+
+#[cfg(feature = "script-event")]
+/// One cast mesh the window skins again: the recorded skin, its pose key
+/// and the mesh's other attributes, as uploaded.
+struct CastTarget {
+    shape: usize,
+    handle: Handle<Mesh>,
+    uvs: Vec<[f32; 2]>,
+    colors: Option<Vec<[f32; 4]>>,
+    normals: Option<Vec<[f32; 3]>>,
+    indices: Vec<u16>,
+}
+
+#[cfg(feature = "script-event")]
+/// The drawn cast's clips playing (`--actor-clip-play-clock`), inserted
+/// with each cast drawn and replaced by the next.
+#[derive(Resource)]
+pub struct CastPlay {
+    clips: CastClips,
+    targets: Vec<CastTarget>,
+    matrices: Vec<Affine>,
+    positions: Vec<[f64; 3]>,
+    /// The second last posed, so a frame at the same second does nothing.
+    last: Option<f64>,
+    /// Per report: frames posed, total and largest seconds spent.
+    frames: u64,
+    total: f64,
+    largest: f64,
+    vertices: usize,
+}
+#[cfg(feature = "script-event")]
+impl CastPlay {
+    /// The mesh slots of `scene` the clips skin again
+    /// (`GpuScene::draw_meshes` maps the draw list's meshes): their data
+    /// is kept after the upload.
+    pub fn slots(clips: &CastClips, scene: &crate::scene::GpuScene) -> Vec<usize> {
+        clips
+            .meshes
+            .iter()
+            .filter_map(|m| scene.draw_meshes.get(&m.mesh).copied())
+            .collect()
+    }
+    /// The cast's skinned meshes of `scene` and their uploaded handles.
+    pub fn new(clips: CastClips, scene: &crate::scene::GpuScene, handles: &[Handle<Mesh>]) -> Self {
+        let mut targets = Vec::new();
+        let mut vertices = 0;
+        for (k, m) in clips.meshes.iter().enumerate() {
+            let Some(&g) = scene.draw_meshes.get(&m.mesh) else {
+                continue;
+            };
+            let (Some(gpu), Some(handle)) = (scene.meshes.get(g), handles.get(g)) else {
+                continue;
+            };
+            // A mesh whose data moved into its upload is not posed again.
+            if gpu.positions.len() != m.shape.vertices.len() {
+                continue;
+            }
+            vertices += m.shape.vertices.len();
+            targets.push(CastTarget {
+                shape: k,
+                handle: handle.clone(),
+                uvs: gpu.uvs.clone(),
+                colors: gpu.colors.clone(),
+                normals: gpu.normals.clone(),
+                indices: gpu.indices.clone(),
+            });
+        }
+        println!(
+            "play: cast clips: {} skinned meshes ({vertices} vertices) of {} poses posed again at every drawn frame ({})",
+            targets.len(),
+            clips.poses.len(),
+            fo4_scene::hypotheses::CHAR_GRAPH_CLIP_PLAY_CLOCK
+        );
+        // `FO4_VIEW_CLIP_JOINTS=S1,S2,...` (measurement only): per pose,
+        // the largest bone movement between consecutive seconds given.
+        if let Ok(v) = std::env::var("FO4_VIEW_CLIP_JOINTS") {
+            let at: Vec<f64> = v.split(',').filter_map(|x| x.trim().parse().ok()).collect();
+            for w in at.windows(2) {
+                match clips.joint_movement(w[0], w[1]) {
+                    Ok(m) => {
+                        for p in &clips.poses {
+                            println!(
+                                "play: cast clips: joints of pose {} ({}, {:.3} s long) moved at most {:.2} units from {:.3} s to {:.3} s of the run",
+                                usize::MAX - p.key,
+                                p.generator.clip,
+                                p.clip.duration(),
+                                m.get(&p.key).copied().unwrap_or(0.0),
+                                w[0],
+                                w[1]
+                            );
+                        }
+                    }
+                    Err(e) => println!("play: cast clips: joints: {e}"),
+                }
+            }
+        }
+        Self {
+            clips,
+            targets,
+            matrices: Vec::new(),
+            positions: Vec::new(),
+            last: None,
+            frames: 0,
+            total: 0.0,
+            largest: 0.0,
+            vertices,
+        }
+    }
+}
+
+#[cfg(feature = "script-event")]
+/// Each drawn frame of the play window with `--actor-clip-play-clock`: the
+/// pose of every kept pose at the run's `second`, then every cast mesh of
+/// those poses skinned again and replaced (the normals as the build drew
+/// them). Errors are said once a report and leave the meshes as they are.
+pub fn animate_cast(second: f64, p: &mut CastPlay, meshes: &mut Assets<Mesh>) {
+    if p.last == Some(second) || p.targets.is_empty() {
+        return;
+    }
+    p.last = Some(second);
+    let clock = std::time::Instant::now();
+    let poses = match p.clips.poses_at(second) {
+        Ok(poses) => poses,
+        Err(e) => {
+            if p.frames == 0 {
+                eprintln!("play: cast clips at {second:.3} s: {e}");
+            }
+            return;
+        }
+    };
+    let CastPlay {
+        clips,
+        targets,
+        matrices,
+        positions,
+        ..
+    } = &mut *p;
+    for target in targets.iter() {
+        let m = &clips.meshes[target.shape];
+        let Some(pose) = poses.get(&m.skeleton) else {
+            continue;
+        };
+        if m.shape
+            .matrices_with(pose, "cast clip", clips.missing, matrices)
+            .is_err()
+        {
+            continue;
+        }
+        m.shape.positions(matrices, positions);
+        let mut mesh = Mesh::new(
+            bevy::mesh::PrimitiveTopology::TriangleList,
+            bevy::asset::RenderAssetUsages::RENDER_WORLD,
+        )
+        .with_inserted_attribute(
+            Mesh::ATTRIBUTE_POSITION,
+            positions
+                .iter()
+                .map(|v| v.map(|x| x as f32))
+                .collect::<Vec<[f32; 3]>>(),
+        )
+        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, target.uvs.clone())
+        .with_inserted_indices(bevy::mesh::Indices::U16(target.indices.clone()));
+        if let Some(c) = &target.colors {
+            mesh.insert_attribute(Mesh::ATTRIBUTE_COLOR, c.clone());
+        }
+        if let Some(n) = &target.normals {
+            mesh.insert_attribute(Mesh::ATTRIBUTE_NORMAL, n.clone());
+        }
+        if let Err(e) = meshes.insert(target.handle.id(), mesh) {
+            eprintln!("play: cast clips: {e}");
+        }
+    }
+    let spent = clock.elapsed().as_secs_f64();
+    p.frames += 1;
+    p.total += spent;
+    p.largest = p.largest.max(spent);
+    if p.frames == REPORT_FRAMES {
+        println!(
+            "play: cast clips: posing and skinning {} vertices: mean {:.3} ms, largest {:.3} ms over {} frames (at {second:.3} s of the run)",
+            p.vertices,
+            1e3 * p.total / p.frames as f64,
+            1e3 * p.largest,
+            p.frames,
+        );
+        p.frames = 0;
+        p.total = 0.0;
+        p.largest = 0.0;
+    }
+}
+
+/// The most the cast's second runs on past the play clock between two
+/// slices (seconds): one slice of the play preset's `--play-slice 0.25`
+/// (viewer policy).
+#[cfg(feature = "script-event")]
+pub const CAST_LEAD_MOST: f64 = 0.25;
+
+#[cfg(feature = "script-event")]
+/// The run's second a drawn frame poses the cast at
+/// (`--actor-clip-play-clock`): the play clock, carried on by the window's
+/// own clock while the play clock stands between two slices, by at most
+/// `slice` seconds; the play clock alone while the window does not let it
+/// run (`running` false: paused, loading, held).
+pub fn cast_second(play_clock: f64, standing_for: Option<f64>, slice: f64, running: bool) -> f64 {
+    match standing_for {
+        Some(s) if running && s.is_finite() && s > 0.0 => play_clock + s.min(slice.max(0.0)),
+        _ => play_clock,
+    }
+}
+
+#[cfg(all(test, feature = "script-event"))]
+mod tests {
+    use super::*;
+
+    /// `--actor-clip-play-clock`: between two slices the cast's second
+    /// runs on with the window's clock, by at most one slice, and stands
+    /// with the play clock while the window does not let it run.
+    #[test]
+    fn the_cast_second_runs_on_between_slices_by_one_slice_at_most() {
+        assert_eq!(cast_second(10.0, None, 0.25, true), 10.0);
+        assert_eq!(cast_second(10.0, Some(0.1), 0.25, true), 10.1);
+        assert_eq!(cast_second(10.0, Some(3.0), 0.25, true), 10.25);
+        assert_eq!(cast_second(10.0, Some(0.1), 0.25, false), 10.0);
+        assert_eq!(cast_second(10.0, Some(f64::NAN), 0.25, true), 10.0);
+    }
+}

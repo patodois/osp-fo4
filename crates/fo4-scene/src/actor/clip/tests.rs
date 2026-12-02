@@ -207,3 +207,61 @@ fn fit_scale_paths_and_rules() {
     assert!(Clip::read(b"not a container", "x.hkx", &b).is_err());
     assert!(HkSkeleton::read(b"not a container", "x.hkx", &b).is_err());
 }
+
+/// `char_graph_clip_play_clock_v1` (since the sixtieth round): a pose kept
+/// from the cast's build (`crate::timeline::cast::PoseClip`) sampled again
+/// at later seconds of the run moves the clip's bones, and a looping
+/// generator (mode 1) repeats with the clip's length; mode 0 holds at its
+/// end.
+#[test]
+fn a_kept_start_pose_plays_on_with_the_run_s_second() {
+    use crate::timeline::cast::PoseClip;
+    use std::sync::Arc;
+    let b = Budget::new(1 << 20);
+    let l = Limits::default();
+    let bytes = skeleton_nif();
+    let n = Nif::read(&bytes, "skel", Game::Fallout4, &l, &b).unwrap();
+    let s = hk_skeleton();
+    let rig = Rig::new(&n, "skel", &s, &l, &b).unwrap();
+    let generator = fo4_havok::ClipGenerator {
+        clip: "x".into(),
+        triggers: None,
+        crop_start: 0.0,
+        crop_end: 0.0,
+        start_time: 0.0,
+        playback_speed: 1.0,
+        enforced_duration: 0.0,
+        user_fraction: 0.0,
+        binding_index: -1,
+        mode: 1,
+        flags: 0,
+    };
+    let kept = PoseClip {
+        key: usize::MAX,
+        clip: Arc::new(clip()),
+        generator: generator.clone(),
+        skeleton: Arc::new(s),
+        file: "skel.hkx".into(),
+        rig: Arc::new(rig),
+    };
+    let b_at =
+        |p: &PoseClip, second: f64| p.pose_at(second).unwrap().bones[&b"BoneB"[..]].translation;
+    // The control points are f32.
+    let close = |a: [f64; 3], b: [f64; 3]| (0..3).all(|k| (a[k] - b[k]).abs() < 1e-6);
+    // A quarter turn at the start, a half turn at the clip's end.
+    assert!(close(b_at(&kept, 0.0), [0., 5., 10.]));
+    let h = 5.0 * std::f64::consts::FRAC_1_SQRT_2;
+    assert!(close(b_at(&kept, 0.5), [-h, h, 10.]));
+    // Looped: 1.5 s of the run is the clip's 0.5 s.
+    assert!(close(b_at(&kept, 1.5), b_at(&kept, 0.5)));
+    assert!(!close(b_at(&kept, 0.25), b_at(&kept, 0.5)));
+    // Mode 0 holds at the end.
+    let once = PoseClip {
+        generator: fo4_havok::ClipGenerator {
+            mode: 0,
+            ..generator
+        },
+        ..kept.clone()
+    };
+    assert!(close(b_at(&once, 1.5), [-5., 0., 10.]));
+}

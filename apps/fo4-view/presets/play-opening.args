@@ -197,6 +197,10 @@
 # walk the line's own side words say, as far as a person overshoots
 # (play_drop_literal_walk_v1).
 --play-drop-literal
+# The way round a hold is asked one slice of the run before the held cue's
+# half second, so that a hold let go between two slices is still answered
+# with the side to go round (play_hold_answered_before_cue_v1).
+--play-held-answer-early
 # At the target, the aid names what the quest's next stages not done wait
 # for, from the stage-setter table (play_objective_waits_setters_v1).
 --play-objective-waits
@@ -247,6 +251,12 @@
 --actor-clip-folder
 --actor-subgraph-flag-one
 --actor-model-graph-idle
+# Each start clip plays on with the play clock: drawn at the run's second,
+# looped by its generator's mode (char_graph_clip_mode_loop_v1), posed again
+# at every drawn frame between the cast's builds, every actor from the run's
+# second 0 (char_graph_clip_play_clock_v1). The run is unchanged.
+--actor-start-clip-loop
+--actor-clip-play-clock
 # An actor's part model's effect-shader float controller (a glow) is drawn
 # as stored instead of refusing the actor (actor_effect_controller_stored_v1):
 # the creatures at the neighbourhood objective stand drawn, not as markers.

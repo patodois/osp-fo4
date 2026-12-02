@@ -138,6 +138,8 @@ pub struct Play {
     pub narrow_next_leg: bool,
     /// `--play-drop-literal` (`play_drop_literal_walk_v1`).
     pub drop_literal: bool,
+    /// `--play-held-answer-early` (`play_hold_answered_before_cue_v1`).
+    pub held_answer_early: bool,
     /// `--play-turn-passed` (`play_turn_passed_cut_v1`).
     pub turn_passed: bool,
     /// `--play-door-toggle` (`play_door_activation_toggles_v1`).
@@ -331,6 +333,7 @@ impl Play {
             "--play-long-leg-bearing" => &mut self.long_leg_bearing,
             "--play-narrow-next-leg" => &mut self.narrow_next_leg,
             "--play-drop-literal" => &mut self.drop_literal,
+            "--play-held-answer-early" => &mut self.held_answer_early,
             "--play-turn-passed" => &mut self.turn_passed,
             "--play-door-toggle" => &mut self.door_toggle,
             "--play-door-toggle-blocked" => &mut self.door_toggle_blocked,
@@ -547,6 +550,9 @@ impl Play {
         if self.door_gap_bearing && !self.door_gap {
             return Err("--play-door-gap-bearing needs --play-door-gap-aside".into());
         }
+        if self.held_answer_early && !self.held_cue {
+            return Err("--play-held-answer-early needs --play-held-cue".into());
+        }
         if self.door_gap_keyed && !self.door_gap_bearing {
             return Err("--play-door-gap-keyed needs --play-door-gap-bearing".into());
         }
@@ -753,6 +759,7 @@ impl Play {
             long_leg_bearing: self.long_leg_bearing,
             narrow_next_leg: self.narrow_next_leg,
             drop_literal: self.drop_literal,
+            held_answer_early: self.held_answer_early,
             turn_passed: self.turn_passed,
             door_toggle: self.door_toggle,
             door_toggle_blocked: self.door_toggle_blocked,
@@ -956,6 +963,9 @@ impl Play {
         }
         if self.drop_literal {
             let _ = writeln!(report, "switch: the drop words about a next turn said bear or to the side are read from the walk the words themselves say, the facing turned {:.0} or {:.0} degrees and walked up to {:.0} times the turn's distance: when that walk falls and the other side words' walk does not, the other words are said, else when it falls only past the turn's distance, drop past it; and past the way's end the same (--play-drop-literal, {}); the run is unchanged", crate::words::READ_BEAR, crate::words::READ_SIDE, crate::words::LITERAL_OVER, crate::rules::DROP_LITERAL);
+        }
+        if self.held_answer_early {
+            let _ = writeln!(report, "switch: the window asks the way round a hold once it has stood the held cue's {:.1} s less one slice of the play clock, and for a hold let go that had stood that long, so that the side to go round is found before the cue comes up (--play-held-answer-early, {}); the run is unchanged", crate::words::HELD_CUE_SECONDS, crate::rules::HELD_ANSWER_EARLY);
         }
         if self.turn_passed {
             let _ = writeln!(report, "switch: the way's next turn lying behind the facing within {:.0} units of the feet gives way to the turn after it when a copy of the walker walks straight there from the feet (--play-turn-passed, {}); the run is unchanged", crate::route::PASSED_NEAR, crate::rules::TURN_PASSED_CUT);
