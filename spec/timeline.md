@@ -303,10 +303,47 @@ sit (the vault's console, 870 s) never ended by the run; the people in the museu
 place them, and the thirteen deaths (the first fight's six insects, the second fight's seven raiders) appear as
 `death` lines.
 
+## Walking between places (`--timeline-walk`, the sixty-first round)
+
+Until round 61 an actor the run moved (a package destination, a MoveTo target) jumped from its place before to the new
+one at the cast's next build. `fo4_scene::timeline::walk` reads the moves: an `actor` line whose place differs by a unit
+or more from the place the actor's line before gave is a change; in the same space it is a move (`Move`: second, place
+before, new place), into another space or from or to an open place it stays a jump (`Jump`). A line repeating the
+place is no change; an actor's first line is its start. The headless frames and the play window's cast (fo4-view)
+then, behind switches off by default:
+
+| Switch | Rule | Reading |
+| --- | --- | --- |
+| `--timeline-walk` (with `--timeline-cast` and `--timeline-walk-speed`) | `timeline_move_walks_navmesh_v1` | a move of a marked actor less than `WALK_LOOKBACK` (120) run seconds before the frame is walked from the place before to the new place along the way `fo4_play::route::Cache::actor_way` finds over the stored meshes (the objective aid's search with no refused places and no weights; points read again every 32 units for the meshes' height; the two places first and last), from the move's second; a place more than 128 units off the meshes, no way, or a way over 6000 units stays a jump, counted by why |
+| `--timeline-walk-speed UNITS` | `actor_walk_speed_stated_v1` | the walk's constant speed, the same for every actor |
+| `--timeline-walk-faces-way` | `timeline_actor_faces_way_v1` | while it walks the actor's placement rotation about Z turns its model's +Y along the piece of the way it is on (`walk::heading_along`), its tilts kept; once arrived it faces as the cast gives its new place |
+| `--draw-cast-walk-ground` (play window) | `play_cast_walk_on_ground_v1` | a walking actor's feet on the walking world's ground under its place on the way, as the play thread answers it (`scene::settle_z`), else at the way's height |
+
+A headless frame (`fo4-view --headless --timeline ... --timeline-walk`) stands each actor whose walk is under way at
+the frame's second at its point on the way (`timeline::walk_markers`; the overlay's `character` line says `walking N of
+M units of its way`, and a `walks at` line counts the moves looked at, the walks and the jumps by why). The play
+window builds its cast at the run's places as before and draws each walk every frame (`gpu`'s `walk_cast`, the
+instance moved and turned about the actor's place: `scene::walk_transform`); a walk starts at the move's second or,
+when the cast that carries it is first drawn later, at that second, so that the whole way is walked rather than a jump
+by the cast's build delay. `--timeline-eye X,Y,Z` (headless frames, presentation) puts the camera's eye there instead
+of above the track, looking at `--look-at`'s point.
+
+Census of one run (`walk_census`, an example of `fo4-play`, over the 58th G session's timeline at 100 units a second):
+37 changes of an actor's place, 17 walks (ways of 52 to 5,200 units, median 2,998; 0.5 to 52 s), 20 jumps: 7 into
+another space, 9 ways longer than 6,000 units (10,405 to 13,972: neighbours sent from the hill to the town), 4 with no
+stored way between the two places (all four from places about 1,500 units above the vault's floor, where a MoveTo had
+put them on arrival). Every walk's search took under 0.05 s.
+
+What it does not do: the clip stays the actor's idle start clip while it walks (`character-graph.md`, The walking
+clip); a move made before the walk before arrived starts from the place the run gave before, not from where the
+walk had reached; no actor avoids another or the player; the run's own seconds do not wait for an arrival (the run
+places the actor at the move's second, drawing only); speed, path, facing and feet are not measured from the game.
+
 ## What it does not do
 
 - Characters in the skeleton's rest pose, or with the character graph switches in the start state's clip
-  ([character-graph.md](character-graph.md)): no transition is taken, nobody walks or turns to look; a dead
+  ([character-graph.md](character-graph.md)): no transition is taken, nobody turns to look (under `--timeline-walk` a
+  moved actor glides along its way in its idle, Walking between places); a dead
   actor lies only as a placeholder and a sitter sits only where the run says it sits (no package seats anyone).
 - The player's camera is not the game's: height and direction are the caller's.
 - No sound; the line's text is shown, its audio is not played.

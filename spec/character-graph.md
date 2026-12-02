@@ -198,10 +198,32 @@ them). The cast's builds, the run and its outputs are unchanged; only the drawn 
 (the game starts an actor's graph when its 3D loads, which the run does not record), the rate (playback speed 1, the
 only one `clip_time` reads) and the loop are readings.
 
+## The walking clip (the sixty-first round: what is missing)
+
+Under `--timeline-walk` ([timeline.md](timeline.md), Walking between places) a moved actor walks its way in its idle
+start clip: no walking clip is played. Reaching one from the data alone would need, beyond what is read today:
+
+- **Which event starts the move.** Transitions are read ([havok-behavior.md](havok-behavior.md): each element's event
+  index and target state), but which of a graph's events the game raises when an actor sets off is not in the data;
+  choosing it by its name in the event table would be a guess by name, which this project does not make. Only a
+  measurement of the running game (the events an actor's graph receives as it starts walking) can name it.
+- **The transitions' conditions and words.** The condition link (+40) is followed nowhere; its classes are not read,
+  nor the four words at +56..+72 or the transition effects (blend times).
+- **The variables the engine sets.** The movement subgraph's blenders and selectors bind their weights and indices to
+  graph variables (`hkbVariableBindingSet`); the walk keeps their stored values. Which variable carries the actor's
+  speed or direction is again known only by name.
+- **Unread classes on the way.** 1,682 generator objects of other classes are not read (`hkbLayerGenerator`,
+  `BSCyclicBlendTransitionGenerator` among them); whether the movement states' chains pass through them was not
+  counted this round.
+
+Until then the idle plays during the walk (`char_graph_clip_play_clock_v1` in the window, the frame's second in a
+headless frame); nothing is guessed.
+
 ## What it does not do
 
 - No transition is ever taken: the pose is the start state's, whatever the run
-  did to the actor (dialogue, alarm, combat, walking between places).
+  did to the actor (dialogue, alarm, combat, walking between places: under
+  `--timeline-walk` the idle plays while the actor walks).
 - Variables the engine may set per actor before the first frame keep their
   stored values (a sex flag and a player flag are bound in the run's graphs).
 - One layer: of a blend, only the first child of the highest weight is drawn;

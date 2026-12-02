@@ -4039,6 +4039,28 @@ gap's end). Not changed this round.
 **The lift disk's underside (not settled, left).** One frame about half a second after the change of space in window
 replays of the 39th B (`The lower end of the first lift ride`); no window replay of that record was made this round.
 
+### The blue gate shut, keyed again (the round-61 step)
+
+**The check read where the feet end, not where they cross.** Round 60's shut-gate keyed check (`route_walk`,
+`FO4_ROUTE_WALK_SHUT_KEYED`) passed a walk only when the feet ended a radius past the gate's line and between its
+ends. A person who keys E and then W from where the line leaves them walks through at a slant, so after 120 units the
+feet end beside a post even when they went through the gap. Along the 58th G record, at the porch-side hold (the
+record's 2831.5 s, the report's 2838.0) the key meets the gate at 14 units, E opens it (the held doors' reading says
+so) and the walk crosses the line 46 units from its middle (the gap's half is 62) and ends 144 units past it, 95 along:
+round 60's reading failed it. At the driveway-side hold (record 2993.1 s, report 2999.6) the key meets the gate at 22
+units, the walk crosses 53 units from the middle and ends 115 past it, 85 along. Since round 61 the check passes a walk
+that crosses the line between the gap's ends (`words::gap_crossing`) and ends a radius past it, and says what the key
+met; both 58th holds pass. The person of the 58th G pressed E at 2992.7 s with nothing in reach, then walked into the
+shut gate; from the hold the open prompt (22 units) was in reach. The check's line that said `door held open`
+printed the held doors' reading of whether the door's box stands: it now says so. Measurement only; the run is
+unchanged.
+
+**The 57th G's hold still fails, for another reason.** At its driveway-side hold (record 2860.8 s, facing 206, 17 units
+off the line, pitch -18) the key meets nothing: the activation ray from the eye misses the shut gate, so E opens
+nothing and the walk stays held (crossed: never). The line says `press E to open it` there although no prompt shows.
+Not changed this round (time-boxed): whether the ray passes over the gate's top or between its pickets at that
+facing, and whether the line should name where to look or the reach should take the holding door, are next.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;
