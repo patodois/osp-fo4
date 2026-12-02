@@ -4009,6 +4009,36 @@ comes before (the last at 2740.384 s), and from 3206 s on the run's timeline hol
 to the deck sets no stage, starts no scene, changes no objective). The replay compares whole files, the track to its
 last row (4093.9 s): expected, not a defect.
 
+### The side round an open leaf, a shut gate keyed, people that play their clip (the round-60 step)
+
+**The way round answered a slice before the cue (the sixtieth round).** The 57th G's person, held at the open yellow
+gate's free end and face, read `go round` with the way's next turn and no side to walk round the leaf, where the hinge
+said `go round on the left`. The window's own log of that session says why: the window asks the way round only at the
+run's slices (`--play-slice 0.25`) and only for a hold half a second old (`hud::HELD_SECONDS`), while the held cue comes
+up on the window's clock. At the free end the slices saw the hold 0.23 and 0.48 s old, the key was let go before the
+next, and the window kept no last hold (`Seen::note_held` keeps only a hold half a second old), so nothing answered it
+while the cue lingered with the way's piece alone; at the face the first answer came a slice after the cue. `route_walk`,
+which asks every tick, answers every one of these holds `go round on the left`. Under `--play-held-answer-early`
+(`play_hold_answered_before_cue_v1`, viewer words, in the play preset) the window answers a hold, and keeps it as the
+last one, once it has stood the cue's half second less one slice (`words::answer_held_seconds`); the run is unchanged.
+
+**The way round keyed.** `Walker::gate_keyed` now also keys `go round on the left` (or `right`, after `back off N units`
+when said; `words::round_keys`): a quarter turn to that side, the forward key for `KEYED_ROUND_ASIDE` (200) units' time,
+a quarter turn back, `GO_ROUND_ON` (160) units on; it passes when each walk gains three quarters of its units without a
+fall. Along the 57th G's record (`route_walk`, `FO4_ROUTE_WALK_GATE_KEYED=1`) it passes at every hold of the open yellow
+gate: hinge, free end and face (24 of 24 rows).
+
+**A shut gate keyed (measurement).** With `FO4_ROUTE_WALK_RECORD=1` and `FO4_ROUTE_WALK_SHUT_KEYED=SECONDS`,
+`route_walk` ends the record's input at that second, holds W into what is ahead and, once held by a shut gate whose
+line says `press E to open it`, keys E, then W half a second later for `through the gate`'s time, and says where the
+feet end against the gate's line (`shut keyed:` rows). Along the 56th and 57th G records: the yellow gate passes (the
+feet end 131 units past its line, within its ends); the blue gate fails in both (57th: the gate opens, the keys move the
+feet 0 units; 56th: the door stays shut by the held doors' reading and the walk crosses the line 17 units past the
+gap's end). Not changed this round.
+
+**The lift disk's underside (not settled, left).** One frame about half a second after the change of space in window
+replays of the 39th B (`The lower end of the first lift ride`); no window replay of that record was made this round.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;

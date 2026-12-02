@@ -176,6 +176,28 @@ With it, 11 of the 17 reach a clip (each race's idle) and are posed in the CPU r
 would take is a further reading. No race with an entry of flag word 0 changes (the switch reads flag word 1 only
 where flag word 0 has nothing).
 
+## Playing on with the play clock (the sixtieth round)
+
+Until round 60 the play window drew each cast build's pose until the next build: `--actor-start-clip-loop` was not in
+the play preset, so every posed actor stood at its clip generator's start time, and with it on the pose was the build's
+second's, frozen between builds (51 builds in the opening, seconds to minutes apart). What the repository decodes
+(`havok-animation.md`): every `hkaSplineCompressedAnimation` of the installation (15,060 objects, 16,063 blocks; one
+track encoding family, codes 1 and 2 for rotations, code 1 for translation and scale), not the 1,085
+`hkaLosslessCompressedAnimation` objects (`ActorClipCompression`) and not the 4 float tracks. The opening's start clips
+(census section 10): 7 distinct clips reached by 79 of the 84 resolved actors, all of mode 1, all fitting the human
+skeleton, all posed (so all spline; none lossless). Nothing the opening needs is refused for its encoding.
+
+| Switch (fo4-view, play window only) | Rule | Reading |
+| --- | --- | --- |
+| `--actor-clip-play-clock` (with `--actor-start-clip-loop`) | `char_graph_clip_play_clock_v1` | each pose of the cast's build is kept with its clip (`timeline::cast::PoseClip`, `start_poses_kept`) and sampled again at every drawn frame at the play clock's run second, folded as `char_graph_clip_mode_loop_v1` folds it; the build's skinned meshes of those poses are skinned again on the main thread (`SkinnedShape::matrices_with`, the build's reading of a missing bone) and replaced, the normals as built |
+
+Between two slices of the run the second runs on with the window's own clock by at most one slice
+(`clip::cast_second`, `CAST_LEAD_MOST`); it stands while the window holds the play clock. Every actor starts its clip at
+the run's second 0, so actors of one skeleton and one clip move in step (one pose key for them, as the build keys
+them). The cast's builds, the run and its outputs are unchanged; only the drawn poses change. Not measured: the phase
+(the game starts an actor's graph when its 3D loads, which the run does not record), the rate (playback speed 1, the
+only one `clip_time` reads) and the loop are readings.
+
 ## What it does not do
 
 - No transition is ever taken: the pose is the start state's, whatever the run
