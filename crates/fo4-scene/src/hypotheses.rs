@@ -459,6 +459,19 @@ pub const CHAR_GRAPH_CLIP_LOOP: &str = "char_graph_clip_mode_loop_v1";
 /// every actor, between the cast's builds (the viewer's
 /// `--actor-clip-play-clock`, `crate::timeline::cast::PoseClip`).
 pub const CHAR_GRAPH_CLIP_PLAY_CLOCK: &str = "char_graph_clip_play_clock_v1";
+/// A timeline's move of an actor between two places of one space walked
+/// along the stored navigation meshes' way from the move's second instead
+/// of a jump (`crate::timeline::walk`, `--timeline-walk`).
+pub const TIMELINE_MOVE_WALKS: &str = "timeline_move_walks_navmesh_v1";
+/// Such a walk at the speed the caller states (`--timeline-walk-speed`).
+pub const ACTOR_WALK_SPEED: &str = "actor_walk_speed_stated_v1";
+/// A walking actor faces along its way (its model's +Y axis) and takes the
+/// facing the cast gives its new place once there
+/// (`crate::timeline::walk::heading_along`, `--timeline-walk-faces-way`).
+pub const TIMELINE_FACES_WAY: &str = "timeline_actor_faces_way_v1";
+/// In the play window a walking actor's feet stand on the walking world's
+/// ground under its place on the way (the viewer's `--draw-cast-walk-ground`).
+pub const PLAY_CAST_WALK_GROUND: &str = "play_cast_walk_on_ground_v1";
 /// A dead actor (the run's `death` event lines) not drawn from its death
 /// on (`crate::timeline::Dead::LeftOut`, `--timeline-dead-left-out`).
 pub const TIMELINE_DEAD_LEFT_OUT: &str = "timeline_dead_actor_left_out_v1";
@@ -901,6 +914,10 @@ mod tests {
             CHAR_GRAPH_CLIP_FOLDER,
             CHAR_GRAPH_CLIP_LOOP,
             CHAR_GRAPH_CLIP_PLAY_CLOCK,
+            TIMELINE_MOVE_WALKS,
+            ACTOR_WALK_SPEED,
+            TIMELINE_FACES_WAY,
+            PLAY_CAST_WALK_GROUND,
             CHAR_GRAPH_FURNITURE,
             TIMELINE_DEAD_LEFT_OUT,
             TIMELINE_DEAD_LYING,

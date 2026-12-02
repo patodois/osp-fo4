@@ -411,6 +411,17 @@ usage:
       --actor-start-clip-loop) poses every actor posed by its start clip
       again at each drawn frame at the play clock's run second, skinned
       again and drawn (pending rule char_graph_clip_play_clock_v1).
+      --timeline-walk with --timeline-walk-speed UNITS (with --timeline-cast;
+      a viewer built with --features script-event) draws an actor the run
+      moved within the space walking from its place before along the stored
+      navigation meshes' way at that speed from the move's second
+      (timeline_move_walks_navmesh_v1, actor_walk_speed_stated_v1); with
+      --timeline-walk-faces-way it faces along its way
+      (timeline_actor_faces_way_v1); in the play window
+      --draw-cast-walk-ground stands its feet on the walking world's ground
+      (play_cast_walk_on_ground_v1). Drawing only: the run is unchanged.
+      --timeline-eye X,Y,Z (headless frame, presentation) puts the eye there,
+      looking at --look-at's point.
       --actor-head-conditions (play window's cast only) draws a listed head
       part with conditions when its list holds against the stages the run
       has set by the frame's second and leaves that part alone out when it
@@ -639,6 +650,12 @@ pub struct Drawing {
     /// above its feet is drawn standing on that ground
     /// (`crate::scene::settle_z`).
     pub cast_settles: bool,
+    /// `--draw-cast-walk-ground` (`play_cast_walk_on_ground_v1`; the
+    /// scripted play window's cast with `--timeline-walk`): a walking
+    /// actor's feet stand on the walking world's ground under its place on
+    /// the way, as the play thread answers it (`crate::scene::settle_z`),
+    /// else at the way's height on the meshes.
+    pub cast_walk_ground: bool,
     /// `--draw-ride-cuts-terrain` (`play_ride_terrain_cut_v1`; the
     /// scripted play window with `--terrain` and `--play-elevator`): while
     /// the walker stands on a named platform's moving part, the terrain
@@ -1067,6 +1084,10 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     let mut head_conditions = false;
     let mut ragdoll_left_out = false;
     let mut clip_play_clock = false;
+    let mut walk_moves = false;
+    let mut walk_speed: Option<f64> = None;
+    let mut walk_faces_way = false;
+    let mut timeline_eye: Option<[f64; 3]> = None;
     let mut memory_report: Option<String> = None;
     let mut ride_model = None;
     let mut ride_sequence = None;
@@ -1194,6 +1215,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             "--draw-cast-keeps-its-part" => drawing.cast_keeps_part = true,
             "--draw-cast-keeps-clear" => drawing.cast_keeps_clear = true,
             "--draw-cast-settles" => drawing.cast_settles = true,
+            "--draw-cast-walk-ground" => drawing.cast_walk_ground = true,
             "--draw-ride-cuts-terrain" => drawing.ride_cuts_terrain = true,
             "--draw-water" => drawing.water = true,
             "--draw-soft-effects" => drawing.soft_effects = true,
@@ -1231,6 +1253,10 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             "--actor-head-conditions" => head_conditions = true,
             "--skinned-models-ragdoll-left-out" => ragdoll_left_out = true,
             "--actor-clip-play-clock" => clip_play_clock = true,
+            "--timeline-walk" => walk_moves = true,
+            "--timeline-walk-speed" => walk_speed = Some(finite(value()?)?),
+            "--timeline-walk-faces-way" => walk_faces_way = true,
+            "--timeline-eye" => timeline_eye = Some(point(value()?)?),
             "--memory-report" => memory_report = Some(value()?.to_string()),
             "--actor-leveled-chance-none" => look_readings.chance_none = true,
             "--actor-leveled-use-all" => look_readings.use_all = true,
@@ -1317,6 +1343,17 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         })),
         (None, false) => None,
     };
+    let walking = match (walk_moves, walk_speed) {
+        (false, None) if !walk_faces_way => None,
+        (true, Some(speed)) if speed > 0.0 => Some(crate::timeline::Walking {
+            speed,
+            faces_way: walk_faces_way,
+        }),
+        _ => return Err("--timeline-walk walks a moved actor of the cast along the stored navigation meshes at the speed --timeline-walk-speed UNITS (a positive number) states; --timeline-walk-speed and --timeline-walk-faces-way need --timeline-walk".into()),
+    };
+    if walking.is_some() && !timeline_cast {
+        return Err("--timeline-walk walks the cast's actors: it needs --timeline-cast".into());
+    }
     // The window's scripted play mode: the cast readings with the run's own
     // timeline (`--play-run ... --play-input`, `--timeline-cast`, no
     // `--timeline`, `--at` or `--eye-height`, no frame-only option).
@@ -1356,6 +1393,8 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
         head_conditions,
         ragdoll_left_out,
         clip_play_clock,
+        walking,
+        eye: None,
         memory_report: None,
         ride: None,
     });
@@ -1400,6 +1439,8 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
             head_conditions: false,
             ragdoll_left_out,
             clip_play_clock: false,
+            walking,
+            eye: timeline_eye,
             memory_report: memory_report.clone(),
             ride: ride_model.clone().map(|reference| fo4_scene::timeline::ride::Options {
                 reference,
@@ -1425,6 +1466,7 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
                 && memory_report.is_none()
                 && ride_model.is_none()
                 && ride_sequence.is_none()
+                && timeline_eye.is_none()
                 && aim == fo4_scene::timeline::Aim::Track =>
         {
             None
@@ -1628,6 +1670,14 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     }
     if scene.drawing.cast_keeps_clear && scene.play_cast.is_none() {
         return Err("--draw-cast-keeps-clear moves the play cast's actors clear of the walker: it needs --timeline-cast and --play-run".into());
+    }
+    if scene.drawing.cast_walk_ground
+        && !scene
+            .play_cast
+            .as_ref()
+            .is_some_and(|c| c.walking.is_some())
+    {
+        return Err("--draw-cast-walk-ground stands the play cast's walking actors on the walking world's ground: it needs --timeline-walk, --timeline-cast and --play-run".into());
     }
     if scene.drawing.cast_settles && scene.play_cast.is_none() {
         return Err("--draw-cast-settles stands the play cast's actors on the walking world's ground: it needs --timeline-cast and --play-run".into());

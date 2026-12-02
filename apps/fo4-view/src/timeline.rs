@@ -68,6 +68,13 @@ pub struct Args {
     /// play window's cast only, with `--actor-start-clip-loop`): the
     /// cast's start clips posed again every drawn frame at the play clock.
     pub clip_play_clock: bool,
+    /// `--timeline-walk` with `--timeline-walk-speed`, and
+    /// `--timeline-walk-faces-way` ([`Walking`]).
+    pub walking: Option<Walking>,
+    /// `--timeline-eye X,Y,Z` (headless frame only; presentation): the
+    /// camera's eye stands there instead of above the track, looking at
+    /// `--look-at`'s point (else along the track's direction).
+    pub eye: Option<[f64; 3]>,
     /// `--memory-report FILE`: where the frame build's memory goes
     /// (`fo4_render::memory::report`; measurement only).
     pub memory_report: Option<String>,
@@ -120,6 +127,168 @@ pub struct Drawn {
 pub struct Cast {
     pub markers: tl::Markers,
     pub cast: Option<tl::cast::Cast>,
+    /// With [`Args::walking`]: the walks of the frame's moved actors
+    /// ([`walks`]) and the count's line.
+    #[cfg_attr(not(feature = "script-event"), allow(dead_code))]
+    pub walks: Vec<CastWalk>,
+    pub walk_line: Option<String>,
+}
+
+/// `--timeline-walk` (`timeline_move_walks_navmesh_v1`, with
+/// `--timeline-walk-speed`: `actor_walk_speed_stated_v1`) and
+/// `--timeline-walk-faces-way` (`timeline_actor_faces_way_v1`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Walking {
+    /// Units a second along the way.
+    pub speed: f64,
+    pub faces_way: bool,
+}
+
+/// How long before a frame's second an actor's move is looked at for a
+/// walk (run seconds; a viewer's policy): an older move is not walked.
+#[cfg_attr(not(feature = "script-event"), allow(dead_code))]
+pub const WALK_LOOKBACK: f64 = 120.0;
+
+/// One walk of the cast ([`walks`]): the actor, the place the run gives it
+/// (the move's new place) and the walk from its place before.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CastWalk {
+    pub reference: fo4_plugin::FormKey,
+    pub place: [f64; 3],
+    pub walk: tl::walk::Walk,
+    pub faces_way: bool,
+}
+
+/// A headless frame's walks (`--timeline-walk`): each marker of an actor
+/// whose walk is under way at `second` stands at its place on the way,
+/// facing along it when the walk faces its way
+/// (`timeline_actor_faces_way_v1`, [`tl::Marker::walking`]); the others as
+/// they were. Returns how many were moved.
+#[cfg_attr(not(feature = "script-event"), allow(dead_code))]
+pub fn walk_markers(markers: &mut [tl::Marker], walks: &[CastWalk], second: f64) -> usize {
+    let mut moved = 0;
+    for m in markers.iter_mut() {
+        let k = tl::norm(&m.reference);
+        let Some(cw) = walks.iter().find(|c| c.reference == k) else {
+            continue;
+        };
+        let at = cw.walk.at(second);
+        if at.arrived || (0..3).any(|i| (cw.place[i] - m.pos[i]).abs() > 1e-6) {
+            continue;
+        }
+        m.pos = at.pos;
+        m.walking = if cw.faces_way { at.heading } else { None };
+        m.source = format!(
+            "{}; walking {:.0} of {:.0} units of its way ({})",
+            m.source,
+            at.walked,
+            cw.walk.length,
+            fo4_scene::hypotheses::TIMELINE_MOVE_WALKS
+        );
+        moved += 1;
+    }
+    moved
+}
+
+/// The walks of the frame's `markers` at `second` (`timeline_move_walks_navmesh_v1`):
+/// each marked actor whose last change of place in `timeline` at or before
+/// `second`, less than [`WALK_LOOKBACK`] seconds before it, is a move to
+/// where the marker stands (`fo4_scene::timeline::walk::last_change`)
+/// walks the way `fo4_play::route::Cache::actor_way` finds from the place
+/// before, from the move's second at `w.speed`; the others with such a
+/// change stay jumps, counted by why. Returns the walks and a line: the
+/// moves looked at, the walks with their units and seconds, the jumps by
+/// why.
+#[cfg(feature = "script-event")]
+pub fn walks(
+    store: &fo4_plugin::typed::Store,
+    timeline: &Timeline,
+    markers: &[tl::Marker],
+    second: f64,
+    w: &Walking,
+    budget: &fo4_core::Budget,
+) -> (Vec<CastWalk>, String) {
+    use std::collections::BTreeMap;
+    thread_local! {
+        static WAYS: std::cell::RefCell<fo4_play::route::Cache> =
+            std::cell::RefCell::new(fo4_play::route::Cache::default());
+    }
+    let changes = tl::walk::moves(timeline);
+    let mut out = Vec::new();
+    let mut jumps: BTreeMap<String, usize> = BTreeMap::new();
+    let mut looked = 0;
+    let mut said = Vec::new();
+    for m in markers {
+        let k = tl::norm(&m.reference);
+        let Some(c) = changes
+            .iter()
+            .rev()
+            .find(|c| c.t() <= second && *c.reference() == k)
+        else {
+            continue;
+        };
+        if second - c.t() >= WALK_LOOKBACK {
+            continue;
+        }
+        looked += 1;
+        let mv = match c {
+            tl::walk::Change::Jump { why, .. } => {
+                *jumps.entry(why.words().to_string()).or_default() += 1;
+                continue;
+            }
+            tl::walk::Change::Move(mv) => mv,
+        };
+        if (0..3).any(|i| (mv.to[i] - m.pos[i]).abs() > 1e-6) {
+            *jumps.entry("drawn elsewhere".into()).or_default() += 1;
+            continue;
+        }
+        let way = WAYS.with(|c| {
+            c.borrow_mut()
+                .actor_way(store, &mv.space, mv.from, mv.to, &budget.child())
+        });
+        let walk = match way {
+            Ok(way) => match tl::walk::Walk::new(mv.t, way.points, w.speed) {
+                Some(walk) => walk,
+                None => {
+                    *jumps.entry("no way".into()).or_default() += 1;
+                    continue;
+                }
+            },
+            Err(e) => {
+                let why = e.split(':').next().unwrap_or("no way").to_string();
+                *jumps.entry(why).or_default() += 1;
+                continue;
+            }
+        };
+        said.push(format!(
+            "{} from {:.3} s: {:.0} units in {:.1} s",
+            tl::key_text(&k),
+            walk.start,
+            walk.length,
+            walk.seconds()
+        ));
+        out.push(CastWalk {
+            reference: k,
+            place: m.pos,
+            walk,
+            faces_way: w.faces_way,
+        });
+    }
+    let jumps: Vec<String> = jumps.iter().map(|(why, n)| format!("{n} {why}")).collect();
+    let line = format!(
+        "walks at {second:.3} s: {looked} moved actors looked at (moves of the last {WALK_LOOKBACK} s), {} walk ({}), jumps: {} ({}, {} units a second{})",
+        out.len(),
+        said.join("; "),
+        if jumps.is_empty() { "none".to_string() } else { jumps.join(", ") },
+        fo4_scene::hypotheses::TIMELINE_MOVE_WALKS,
+        w.speed,
+        if w.faces_way {
+            format!(", {}", fo4_scene::hypotheses::TIMELINE_FACES_WAY)
+        } else {
+            String::new()
+        }
+    );
+    (out, line)
 }
 
 /// [`Cast`] for a loaded scene (after the run's changes are applied).
@@ -131,8 +300,59 @@ pub fn cast(
     level: fo4_scene::RuleLevel,
     budget: &fo4_core::Budget,
 ) -> AnyResult<Cast> {
+    cast_walking(p, &p.timeline, a, scene, loader, level, false, budget)
+}
+
+/// [`cast`] with the run's `timeline` for the walks of [`Args::walking`]:
+/// in a headless frame (`window` false) each walk under way at the frame's
+/// second stands its actor at its place on the way, facing along it under
+/// `--timeline-walk-faces-way`; in the play window (`window` true) the
+/// walks are given back ([`Cast::walks`]) for the window to draw each frame
+/// and the cast stands at the run's places.
+#[allow(clippy::too_many_arguments)]
+pub fn cast_walking(
+    p: &Prepared,
+    timeline: &Timeline,
+    a: &Args,
+    scene: &fo4_scene::Scene,
+    loader: &mut fo4_scene::Loader<'_>,
+    level: fo4_scene::RuleLevel,
+    window: bool,
+    budget: &fo4_core::Budget,
+) -> AnyResult<Cast> {
     let space = tl::scene_space(loader.plugins, scene);
-    let markers = tl::markers(loader.plugins, &p.frame, &space, budget)?;
+    #[cfg_attr(not(feature = "script-event"), allow(unused_mut))]
+    let mut markers = tl::markers(loader.plugins, &p.frame, &space, budget)?;
+    let (walks, walk_line) = match &a.walking {
+        #[cfg(feature = "script-event")]
+        Some(w) => {
+            let (walks, line) = self::walks(
+                loader.plugins,
+                timeline,
+                &markers.0,
+                p.frame.second,
+                w,
+                budget,
+            );
+            if !walks.is_empty() {
+                markers.2.insert(fo4_scene::hypotheses::TIMELINE_MOVE_WALKS);
+                markers.2.insert(fo4_scene::hypotheses::ACTOR_WALK_SPEED);
+            }
+            if !window {
+                walk_markers(&mut markers.0, &walks, p.frame.second);
+            }
+            (walks, Some(line))
+        }
+        #[cfg(not(feature = "script-event"))]
+        Some(_) => {
+            let _ = (timeline, window);
+            return Err("--timeline-walk finds the way with the play library: build with --features script-event".into());
+        }
+        None => {
+            let _ = (timeline, window);
+            (Vec::new(), None)
+        }
+    };
     let cast = if a.cast {
         let options = tl::cast::Options {
             target_rotation: a.target_rotation,
@@ -163,6 +383,8 @@ pub fn cast(
             return Ok(Cast {
                 markers,
                 cast: Some(cast),
+                walks,
+                walk_line,
             });
         }
         Some(tl::cast::resolve(
@@ -171,7 +393,12 @@ pub fn cast(
     } else {
         None
     };
-    Ok(Cast { markers, cast })
+    Ok(Cast {
+        markers,
+        cast,
+        walks,
+        walk_line,
+    })
 }
 
 /// `--actor-head-conditions` (`npc_head_part_conditions_run_stages_v1`): a
@@ -283,13 +510,31 @@ pub fn finish(
     };
     rules.extend(applied.rules.iter().copied());
     rules.extend(p.frame.rules.iter().copied());
-    let (eye, look, camera) = tl::camera(&p.frame, a.eye_height, a.heading, &a.aim, &drawn)?;
+    let (mut eye, mut look, mut camera) =
+        tl::camera(&p.frame, a.eye_height, a.heading, &a.aim, &drawn)?;
+    // `--timeline-eye` (presentation): a fixed eye, looking at `--look-at`'s
+    // point, else along the camera's direction.
+    if let Some(e) = a.eye {
+        look = match &a.aim {
+            tl::Aim::Point(q) => *q,
+            _ => std::array::from_fn(|i| e[i] + look[i] - eye[i]),
+        };
+        eye = e;
+        camera = format!(
+            "eye {:.1},{:.1},{:.1} look {:.1},{:.1},{:.1}: the caller's fixed eye (--timeline-eye, presentation)",
+            eye[0], eye[1], eye[2], look[0], look[1], look[2]
+        );
+    }
     let mut overlay = tl::overlay(&p.timeline, &p.frame, &camera);
     overlay.push_str(&tl::report(
         &p.frame, applied, &shown, &left, &rules, first, &tags,
     ));
     if let Some(text) = cast_text {
         overlay.push_str(&text);
+    }
+    if let Some(line) = &c.walk_line {
+        overlay.push_str(line);
+        overlay.push('\n');
     }
     Ok(Drawn { eye, look, overlay })
 }
@@ -311,6 +556,19 @@ pub struct CastScene {
     /// `--actor-clip-play-clock`: the cast's start clips and skinned
     /// meshes, posed again at every drawn frame (`crate::clip::CastPlay`).
     pub clips: Option<crate::clip::CastClips>,
+    /// `--timeline-walk`: the walks of the actors drawn as characters, for
+    /// the window to draw each frame (`crate::gpu`'s `walk_cast`).
+    pub walks: Vec<DrawnWalk>,
+}
+
+/// A walk of the play window's cast ([`CastScene::walks`]): the walk and
+/// the facing (placement rotation about the vertical axis) the cast gave
+/// the actor at its place.
+#[cfg(feature = "script-event")]
+#[derive(Debug, Clone, PartialEq)]
+pub struct DrawnWalk {
+    pub walk: CastWalk,
+    pub heading: f32,
 }
 
 /// The run's actors of `cell` at `second` of the run's own `timeline`, for
@@ -535,7 +793,14 @@ fn cast_with(
         timeline: Timeline::default(),
         frame,
     };
-    let Cast { markers, cast } = self::cast(&prepared, a, &scene, loader, s.level, budget)?;
+    let Cast {
+        markers,
+        cast,
+        walks,
+        walk_line,
+    } = cast_walking(
+        &prepared, timeline, a, &scene, loader, s.level, true, budget,
+    )?;
     let mut cast = cast.ok_or("PlayCast: no cast")?;
     head_notes(cell, second, &cast);
     steps.mark("actors");
@@ -675,6 +940,7 @@ fn cast_with(
     gpu.cast_ride = s.drawing.cast_on_platforms;
     gpu.cast_keep = s.drawing.cast_keeps_part;
     gpu.cast_clear = s.drawing.cast_keeps_clear;
+    gpu.cast_walk_ground = s.drawing.cast_walk_ground;
     gpu.cast_space = Some(tl::scene_space(loader.plugins, &scene));
     {
         let tagged = d
@@ -755,6 +1021,39 @@ fn cast_with(
     } else {
         Vec::new()
     };
+    // `--timeline-walk`: the walks of the actors drawn, each with the facing
+    // the cast gave it at its place (a marker standing in for an actor is
+    // drawn unturned: 0).
+    let mut drawn_walks = Vec::new();
+    if let Some(line) = walk_line {
+        let of = |k: &usize, w: &CastWalk| {
+            cast.markers
+                .get(*k)
+                .is_some_and(|m| tl::norm(&m.reference) == w.reference)
+        };
+        let mut characters = 0;
+        for w in walks {
+            let character = d.characters.iter().map(|(k, _)| *k).find(|k| of(k, &w));
+            let heading = match character {
+                Some(i) => cast
+                    .actors
+                    .actors
+                    .get(i)
+                    .and_then(|x| x.transform)
+                    .map(|t| t[5]),
+                None => d.fallback.iter().any(|(k, _, _)| of(k, &w)).then_some(0.0),
+            };
+            if let Some(heading) = heading {
+                characters += usize::from(character.is_some());
+                drawn_walks.push(DrawnWalk { walk: w, heading });
+            }
+        }
+        details.push(format!(
+            "{line}; drawn walking: {} ({characters} characters, {} markers)",
+            drawn_walks.len(),
+            drawn_walks.len() - characters
+        ));
+    }
     let skinned = tl::ride::report_skinned(&cast, &d.extras);
     if !skinned.is_empty() {
         details.push(skinned.trim_end().replace('\n', "; "));
@@ -790,11 +1089,52 @@ fn cast_with(
         details,
         standins,
         clips,
+        walks: drawn_walks,
     }))
 }
 
 #[cfg(all(test, feature = "script-event"))]
 mod tests {
+    /// A headless frame's walk (round 61): an actor whose move to (300, 0)
+    /// at 10 s walks a made-up way of 300 units at 100 a second stands at
+    /// (200, 0) at 12 s, facing along +X; at 14 s it has arrived and stands
+    /// at its place as the run puts it; another actor is untouched.
+    #[test]
+    fn a_frame_stands_a_walking_actor_on_its_way() {
+        use fo4_scene::timeline as tl;
+        let key = |id| fo4_plugin::FormKey {
+            plugin: "made.esm".into(),
+            object_id: id,
+        };
+        let marker = |id, pos| tl::Marker {
+            reference: key(id),
+            pos,
+            source: "made up".into(),
+            pose: tl::Pose::Standing,
+            walking: None,
+        };
+        let walk = super::CastWalk {
+            reference: key(1),
+            place: [300.0, 0.0, 0.0],
+            walk: tl::walk::Walk::new(10.0, vec![[0.0, 0.0, 0.0], [300.0, 0.0, 0.0]], 100.0)
+                .unwrap(),
+            faces_way: true,
+        };
+        let mut ms = vec![marker(1, [300.0, 0.0, 0.0]), marker(2, [5.0, 5.0, 0.0])];
+        assert_eq!(
+            super::walk_markers(&mut ms, std::slice::from_ref(&walk), 12.0),
+            1
+        );
+        assert_eq!(ms[0].pos, [200.0, 0.0, 0.0]);
+        let h = ms[0].walking.unwrap();
+        assert!((h - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        assert_eq!(ms[1].pos, [5.0, 5.0, 0.0]);
+        let mut later = vec![marker(1, [300.0, 0.0, 0.0])];
+        assert_eq!(super::walk_markers(&mut later, &[walk], 14.0), 0);
+        assert_eq!(later[0].pos, [300.0, 0.0, 0.0]);
+        assert_eq!(later[0].walking, None);
+    }
+
     /// The face census counts headed actors without a face part and names
     /// those of them wearing headgear; creatures (no head) are not counted.
     #[test]

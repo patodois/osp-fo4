@@ -1166,6 +1166,31 @@ pub const KEYED_SIDE: f64 = 90.0;
 pub const KEYED_SHARP: f64 = 90.0;
 pub const KEYED_THROUGH: f64 = 120.0;
 
+/// Where a walk of `track` (feet in order) first crosses the line through
+/// `a` and `b` from the side of sign `s` (the sign of the distance across
+/// the line the walk began on) to the other: the distance along the line
+/// from its middle at the crossing, or `None` when it never crosses. The
+/// shut-gate keyed check of `route_walk` (since the sixty-first round)
+/// passes a walk that crosses between the gap's ends, wherever its feet
+/// end; measurement only, nothing in the run reads it.
+pub fn gap_crossing(track: &[[f64; 3]], a: [f64; 3], b: [f64; 3], s: f64) -> Option<f64> {
+    let u = [b[0] - a[0], b[1] - a[1]];
+    let l = u[0].hypot(u[1]).max(1e-9);
+    let (u, n) = ([u[0] / l, u[1] / l], [-u[1] / l, u[0] / l]);
+    let m = [(a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0];
+    let at = |p: &[f64; 3]| {
+        let d = [p[0] - m[0], p[1] - m[1]];
+        (d[0] * u[0] + d[1] * u[1], d[0] * n[0] + d[1] * n[1])
+    };
+    track.windows(2).find_map(|w| {
+        let (p, q) = (at(&w[0]), at(&w[1]));
+        (s * p.1 >= 0.0 && s * q.1 < 0.0).then(|| {
+            let f = p.1 / (p.1 - q.1);
+            p.0 + f * (q.0 - p.0)
+        })
+    })
+}
+
 /// How far a person keying `go round on the left` steps to that side
 /// (units of the forward key after a quarter turn) before turning back to
 /// the facing and walking on [`crate::walker::GO_ROUND_ON`] units: the
@@ -2432,6 +2457,33 @@ pub fn route_line_opening(
 
 #[cfg(test)]
 mod tests {
+
+    /// The shut-gate check's crossing (round 61): a walk at a slant that
+    /// crosses a gate's line between its ends and ends beside a post, past
+    /// the gap's end along the line, crosses inside the gap; a walk round
+    /// the post's end does not; one that never crosses gives none.
+    #[test]
+    fn a_slanted_walk_through_a_gap_crosses_between_its_ends() {
+        let (a, b) = ([-60.0, 0.0, 0.0], [60.0, 0.0, 0.0]);
+        // From y = +20 (side +1) at a slant of 45 degrees, 160 units.
+        let slant: Vec<[f64; 3]> = (0..=16)
+            .map(|i| {
+                let d = 10.0 * f64::from(i);
+                [10.0 + d * 0.707, 20.0 - d * 0.707, 0.0]
+            })
+            .collect();
+        let end = slant[slant.len() - 1];
+        // The end lies past the gap's end along the line (x > 60).
+        assert!(end[0] > 60.0 && end[1] < -18.0, "{end:?}");
+        let c = gap_crossing(&slant, a, b, 1.0).expect("crosses");
+        assert!((c - 30.0).abs() < 1.0, "{c}");
+        // Round the post: crosses at x = 90.
+        let round = [[90.0, 30.0, 0.0], [90.0, -30.0, 0.0]];
+        assert!(gap_crossing(&round, a, b, 1.0).is_some_and(|c| c > 60.0));
+        // Along the line, never across.
+        let along = [[-50.0, 10.0, 0.0], [50.0, 10.0, 0.0]];
+        assert_eq!(gap_crossing(&along, a, b, 1.0), None);
+    }
     use super::*;
 
     /// The 54th G (since the fifty-seventh round): a hold let go before a

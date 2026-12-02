@@ -1427,6 +1427,8 @@ struct CastEntity {
     /// drop).
     scale: Vec3,
     born: std::time::Instant,
+    /// Its rotation as spawned (`--timeline-walk`, [`walk_cast`]).
+    rotation: Quat,
 }
 
 /// Longest wall-clock seconds a new cast's actor waits undrawn for the play
@@ -1444,6 +1446,7 @@ struct PendingCast(
     Option<Uploaded>,
     std::time::Instant,
     Option<crate::clip::CastClips>,
+    Vec<crate::timeline::DrawnWalk>,
 );
 
 /// Uploads a pending cast a batch of textures per frame, then replaces the
@@ -1458,7 +1461,8 @@ fn spawn_cast(world: &mut World) {
     {
         return;
     }
-    let Some(PendingCast(mut scene, up, asked, clips)) = world.remove_resource::<PendingCast>()
+    let Some(PendingCast(mut scene, up, asked, clips, walks)) =
+        world.remove_resource::<PendingCast>()
     else {
         return;
     };
@@ -1487,7 +1491,7 @@ fn spawn_cast(world: &mut World) {
     if !upload_mesh_batch(world, &mut scene, &mut up, UPLOAD_BATCH_BYTES)
         || !upload_textures(world, &mut scene, &mut up)
     {
-        world.insert_resource(PendingCast(scene, Some(up), asked, clips));
+        world.insert_resource(PendingCast(scene, Some(up), asked, clips, walks));
         return;
     }
     let old: Vec<Entity> = world
@@ -1513,12 +1517,13 @@ fn spawn_cast(world: &mut World) {
     let born = std::time::Instant::now();
     for (e, i) in entities.iter().zip(&scene.instances) {
         let place = places.get(&i.tag);
-        let scale = world
+        let (scale, rotation) = world
             .entity(*e)
             .get::<Transform>()
-            .map_or(Vec3::ONE, |t| t.scale);
+            .map_or((Vec3::ONE, Quat::IDENTITY), |t| (t.scale, t.rotation));
         world.entity_mut(*e).insert(CastEntity {
             scale,
+            rotation,
             born,
             place: place.map(|(c, _)| (c.reference.clone(), c.place)),
             body: place.map(|(_, b)| b.clone()).unwrap_or_default(),
@@ -1529,12 +1534,43 @@ fn spawn_cast(world: &mut World) {
             settle: place.is_some_and(|(c, _)| c.settle),
             space: scene.cast_space.clone(),
         });
+        // `--timeline-walk`: an actor with a walk is not drawn the frame it
+        // spawns at its place; `walk_cast` draws it on its way (or at its
+        // place, arrived) from the next frame.
+        let walks_here = place.is_some_and(|(c, _)| {
+            walks.iter().any(|w| {
+                w.walk.reference == c.reference
+                    && (0..3).all(|j| (w.walk.place[j] - c.place[j]).abs() <= 1e-6)
+            })
+        });
+        if walks_here {
+            if let Some(mut t) = world.entity_mut(*e).get_mut::<Transform>() {
+                t.scale = Vec3::ZERO;
+            }
+        }
     }
     println!(
         "play: cast drawn: {} instances in place of {removed}, uploaded in {:.2} s",
         entities.len(),
         asked.elapsed().as_secs_f64()
     );
+    // `--timeline-walk`: this cast's walks are drawn from now on (the
+    // seconds each walk was first drawn at are kept).
+    if let Some(mut playing) = world.get_resource_mut::<Playing>() {
+        let drawn = &mut playing.2;
+        drawn.walk_ground = scene.cast_walk_ground;
+        drawn.walks = walks
+            .into_iter()
+            .map(|w| (w.walk.reference.clone(), w))
+            .collect();
+        if !drawn.walks.is_empty() {
+            println!(
+                "play: cast walks: {} actors of the cast drawn walking their way ({})",
+                drawn.walks.len(),
+                fo4_scene::hypotheses::TIMELINE_MOVE_WALKS
+            );
+        }
+    }
     // `--actor-clip-play-clock`: this cast's clips play from now on (the
     // cast before's stop with it).
     match clips {
@@ -2806,6 +2842,18 @@ struct PlayDrawn {
     /// The run's second the drawn cast's clips are posed at this frame
     /// (`--actor-clip-play-clock`, [`crate::clip::cast_second`]).
     cast_second: Option<f64>,
+    /// `--timeline-walk` ([`walk_cast`]): the drawn cast's walks by actor,
+    /// the run's second each walk was first drawn at (by actor and the
+    /// move's second; kept across casts), and the actors drawn walking the
+    /// frame before.
+    walks: std::collections::BTreeMap<fo4_plugin::FormKey, crate::timeline::DrawnWalk>,
+    walk_starts: std::collections::BTreeMap<(fo4_plugin::FormKey, u64), f64>,
+    walking: std::collections::BTreeSet<fo4_plugin::FormKey>,
+    /// With `--draw-cast-walk-ground`: where each walking actor stood on
+    /// its way the frame before, the ground the play thread is asked for.
+    walk_asks: std::collections::BTreeMap<fo4_plugin::FormKey, [f64; 3]>,
+    /// `--draw-cast-walk-ground`, as the drawn cast was built.
+    walk_ground: bool,
     /// The drawn cell's entities (and its cast's, when it leaves with
     /// it) a loaded cell replaces: drawn until the new cell's are spawned
     /// ([`spawn_window_scene`]), so the old view stays meanwhile.
@@ -3130,6 +3178,130 @@ fn ride_cast<F: bevy::ecs::query::QueryFilter>(
         );
         *census = line;
     }
+}
+
+/// How near (game units on the ground) the point the play thread answered
+/// a walking actor's ground for must lie to where it stands now for that
+/// ground to be read (`--draw-cast-walk-ground`; a viewer's policy: the
+/// answer comes a slice late).
+#[cfg(feature = "script-event")]
+const WALK_GROUND_NEAR: f64 = 64.0;
+
+/// Each frame of the scripted play window with `--timeline-walk`
+/// (`timeline_move_walks_navmesh_v1`): each actor of the drawn cast with a
+/// walk ([`PlayDrawn::walks`]) is drawn at its place on the way at the
+/// run's `second` counted from the second the walk was first drawn (the
+/// move's second, or later when the cast carrying it was drawn later:
+/// the whole way is walked), turned about its place from the facing the
+/// cast gave it to its way's (`timeline_actor_faces_way_v1`), its feet at
+/// the way's height or with `ground` (`--draw-cast-walk-ground`,
+/// `play_cast_walk_on_ground_v1`) on the walking world's ground the play
+/// thread found near there; once arrived it stands as the cast built it.
+/// While it walks this replaces what the platforms', settling and
+/// keep-clear readings gave it.
+#[cfg(feature = "script-event")]
+fn walk_cast<F: bevy::ecs::query::QueryFilter>(
+    seen: &crate::play::Seen,
+    drawn: &mut PlayDrawn,
+    second: f64,
+    ground: bool,
+    casts: &mut Query<(Entity, &CastEntity, &mut Transform), F>,
+) {
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut now: BTreeSet<fo4_plugin::FormKey> = BTreeSet::new();
+    let mut asks: BTreeMap<fo4_plugin::FormKey, [f64; 3]> = BTreeMap::new();
+    let mut per: BTreeMap<fo4_plugin::FormKey, Option<([f64; 3], f64)>> = BTreeMap::new();
+    let PlayDrawn {
+        walks,
+        walk_starts,
+        walking,
+        ..
+    } = &mut *drawn;
+    for (_, c, mut t) in casts.iter_mut() {
+        let Some((k, place)) = &c.place else {
+            continue;
+        };
+        let Some(w) = walks.get(k) else {
+            continue;
+        };
+        if (0..3).any(|i| (w.walk.place[i] - place[i]).abs() > 1e-6) {
+            continue;
+        }
+        let pose = per.entry(k.clone()).or_insert_with(|| {
+            let walk = &w.walk.walk;
+            let first = walk_starts.contains_key(&(k.clone(), walk.start.to_bits()));
+            let start = *walk_starts
+                .entry((k.clone(), walk.start.to_bits()))
+                .or_insert(second.max(walk.start));
+            let at = walk.at(walk.start + (second - start));
+            if at.arrived {
+                return None;
+            }
+            if !first {
+                println!(
+                    "play: cast walk {} from {:.3} s of the run (its move at {:.3} s): {:.0} units at {} a second, {:.1} s ({})",
+                    fo4_scene::timeline::key_text(k),
+                    start,
+                    walk.start,
+                    walk.length,
+                    walk.speed,
+                    walk.seconds(),
+                    fo4_scene::hypotheses::TIMELINE_MOVE_WALKS
+                );
+            }
+            let mut p = at.pos;
+            if ground {
+                asks.insert(k.clone(), at.pos);
+                if let Some((q, hit)) = seen.ground.get(k) {
+                    if (q[0] - p[0]).hypot(q[1] - p[1]) <= WALK_GROUND_NEAR {
+                        if let Some(z) = crate::scene::settle_z(*q, *hit) {
+                            p[2] += z - q[2];
+                        }
+                    }
+                }
+            }
+            let turn = match (w.walk.faces_way, at.heading) {
+                (true, Some(h)) => f64::from(h) - f64::from(w.heading),
+                _ => 0.0,
+            };
+            Some((p, turn))
+        });
+        match *pose {
+            Some((p, turn)) => {
+                now.insert(k.clone());
+                let (at, r) = crate::scene::walk_transform(*place, c.base, c.rotation, p, turn);
+                if t.translation != at {
+                    t.translation = at;
+                }
+                if t.rotation != r {
+                    t.rotation = r;
+                }
+                // Drawn while it walks, whatever the settling's wait.
+                if t.scale != c.scale {
+                    t.scale = c.scale;
+                }
+            }
+            None => {
+                if walking.contains(k) {
+                    t.translation = c.base;
+                    t.rotation = c.rotation;
+                }
+                // Hidden at its spawn (`spawn_cast`): shown, unless the
+                // settling decides its drawing.
+                if !(c.ride || c.settle) && t.scale != c.scale {
+                    t.scale = c.scale;
+                }
+            }
+        }
+    }
+    for k in walking.iter().filter(|k| !now.contains(*k)) {
+        println!(
+            "play: cast walk {} arrived at {second:.3} s of the run",
+            fo4_scene::timeline::key_text(k)
+        );
+    }
+    *walking = now;
+    drawn.walk_asks = asks;
 }
 
 /// Each frame of the scripted play window with `--draw-cast-keeps-clear`
@@ -4801,6 +4973,10 @@ fn play_scripted(
             .filter(|(_, c, _)| c.settle)
             .filter_map(|(_, c, _)| c.place.clone())
             .collect();
+        // `--draw-cast-walk-ground`: a walking actor's ground is asked
+        // where it stood on its way the frame before.
+        let mut asks = asks;
+        asks.extend(drawn.walk_asks.iter().map(|(k, q)| (k.clone(), *q)));
         let settles = !asks.is_empty();
         if settles || !seen.ground_asked.is_empty() {
             p.ask_ground(asks);
@@ -4809,6 +4985,13 @@ fn play_scripted(
             ride_cast(&seen, &mut drawn.feet, &mut drawn.settled, &mut casts);
         }
         clear_cast(&seen, &mut drawn.cleared, &mut casts);
+        if let (false, Some(second)) = (
+            drawn.walks.is_empty() && drawn.walking.is_empty(),
+            drawn.cast_second,
+        ) {
+            let ground = drawn.walk_ground;
+            walk_cast(&seen, drawn, second, ground, &mut casts);
+        }
         if let Some(w) = watch.as_deref_mut() {
             watch_play(&seen, w, &casts, doors.as_deref());
         }
@@ -4841,7 +5024,13 @@ fn play_scripted(
             println!("play: cast: {d}");
         }
         drawn.standins = c.standins;
-        commands.insert_resource(PendingCast(c.gpu, None, std::time::Instant::now(), c.clips));
+        commands.insert_resource(PendingCast(
+            c.gpu,
+            None,
+            std::time::Instant::now(),
+            c.clips,
+            c.walks,
+        ));
         if let Some(h) = drawn.held.as_mut() {
             h.3 = true;
         }

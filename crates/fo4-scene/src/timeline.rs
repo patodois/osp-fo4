@@ -29,6 +29,7 @@ use std::fmt::Write as _;
 
 pub mod cast;
 pub mod ride;
+pub mod walk;
 
 /// First word of a timeline file.
 pub const MAGIC: &str = "osp-run-timeline";
@@ -1232,6 +1233,11 @@ pub struct Marker {
     /// run's deaths or sits says otherwise ([`Readings::dead`],
     /// [`Readings::sit_marker`]).
     pub pose: Pose,
+    /// While it walks a way to its place (`walk::Walk`, the sixty-first
+    /// round): the placement rotation about the vertical axis it faces
+    /// along the way (`timeline_actor_faces_way_v1`), for the cast; `None`
+    /// otherwise.
+    pub walking: Option<f32>,
 }
 
 /// How a marked actor is drawn ([`Marker::pose`]).
@@ -1394,6 +1400,7 @@ pub fn markers(
                     pos,
                     source: source.clone(),
                     pose: Pose::Standing,
+                    walking: None,
                 };
                 if let Some(t) = frame.dead.get(k) {
                     match frame.readings.dead {

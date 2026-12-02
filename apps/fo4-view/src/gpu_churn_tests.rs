@@ -535,6 +535,7 @@ fn exact_depth_ties_resolve_by_list_order_in_every_run() {
             cast_ride: false,
             cast_keep: false,
             cast_clear: false,
+            cast_walk_ground: false,
             water: Vec::new(),
             texture_keys: Vec::new(),
         }
@@ -1788,6 +1789,8 @@ fn cpu_and_gpu_frames_agree_on_a_timeline_cast_frame() {
         head_conditions: false,
         ragdoll_left_out: false,
         clip_play_clock: false,
+        walking: None,
+        eye: None,
         memory_report: None,
         ride: None,
     };

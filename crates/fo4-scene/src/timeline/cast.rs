@@ -441,6 +441,16 @@ pub fn resolve_heads(
                     hypotheses::TIMELINE_ACTOR_ROTATION
                 )
             };
+            // A walk under way (`timeline_actor_faces_way_v1`): along the
+            // way, the stored tilts kept.
+            if let (super::Pose::Standing, Some(h)) = (&m.pose, m.walking) {
+                rotation[2] = h;
+                out.rules.insert(hypotheses::TIMELINE_FACES_WAY);
+                facing = format!(
+                    "along its way while it walks ({})",
+                    hypotheses::TIMELINE_FACES_WAY
+                );
+            }
             match &m.pose {
                 super::Pose::Standing => {}
                 super::Pose::Lying { .. } => {

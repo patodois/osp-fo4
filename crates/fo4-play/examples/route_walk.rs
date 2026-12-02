@@ -157,7 +157,10 @@ struct Follow {
     /// the person then holds W into what is ahead and, once held by a shut
     /// gate whose line says `press E to open it`, keys E and W for
     /// `words::KEYED_THROUGH` units' time, and the run says where the feet
-    /// end against the gate's line (`shut keyed:` rows).
+    /// end against the gate's line (`shut keyed:` rows). Since the
+    /// sixty-first round it passes where the feet cross the gap's line
+    /// between its ends (`words::gap_crossing`) and end a radius past it,
+    /// and says what the key met.
     shut_keyed: Option<ShutKeyed>,
     /// The next turn's place the record's line named last (`turn:` rows).
     turn_said: Option<[f64; 3]>,
@@ -270,6 +273,10 @@ struct ShutKeyed {
     /// door, once held.
     gap: Option<([f64; 3], [f64; 3], f64, fo4_plugin::FormKey)>,
     next: f64,
+    /// The feet at each step from E on (since the sixty-first round): the
+    /// check passes where the feet cross the gap's line between its ends,
+    /// not where they end (`fo4_play::words::gap_crossing`).
+    track: Vec<[f64; 3]>,
 }
 
 impl Sloppy {
@@ -1188,6 +1195,9 @@ impl Follow {
         let say = |lines: &Rc<RefCell<String>>, text: String| {
             let _ = writeln!(lines.borrow_mut(), "{t:.3}\tshut keyed: {text}");
         };
+        if matches!(k.phase, 2..=4) {
+            k.track.push(feet);
+        }
         match k.phase {
             0 if t >= k.at => {
                 self.walker.push_command(Event {
@@ -1232,6 +1242,19 @@ impl Follow {
                         ),
                     );
                     if words.starts_with(walker::GATE_OPEN) {
+                        // What the activation key meets (since the
+                        // sixty-first round, for the notes).
+                        let aim = self.walker.aim().map_or("nothing".to_string(), |h| {
+                            format!(
+                                "{} at {:.0} units",
+                                h.reference
+                                    .as_ref()
+                                    .map_or("-".to_string(), fo4_scene::timeline::key_text),
+                                h.distance
+                            )
+                        });
+                        say(&self.lines, format!("E: the key meets {aim}"));
+                        k.track.push(feet);
                         // E, then W half a second later (the gate seen
                         // to open), held for `through the gate`'s time.
                         for command in [Command::Key(Key::Forward, false), Command::Activate] {
@@ -1282,15 +1305,25 @@ impl Follow {
                         .get(&door)
                         .copied()
                         .map_or("-".to_string(), |o| o.to_string());
-                    let pass = -s * across >= r && along.abs() <= l / 2.0;
+                    // Since the sixty-first round the walk passes where it
+                    // crosses the gap's line between its ends and ends a
+                    // radius past it (round 60 asked where the feet end to
+                    // lie between the ends: a walk through the gap at a
+                    // slant ended beside the post).
+                    let crossed = fo4_play::words::gap_crossing(&k.track, a, b, s);
+                    let pass = -s * across >= r && crossed.is_some_and(|c| c.abs() <= l / 2.0);
+                    let ended_within = along.abs() <= l / 2.0;
                     say(
                         &self.lines,
                         format!(
-                            "after E and W: feet {:.0},{:.0}, along {along:.0} across {across:.0} (began on the {} side), door held open {open}: {}",
+                            "after E and W: feet {:.0},{:.0}, along {along:.0} across {across:.0} (began on the {} side), the gap's half {:.0}, crossed its line {}, its box stands {open} (the held doors' reading): {} (round 60's end-point reading: {})",
                             feet[0],
                             feet[1],
                             if s > 0.0 { "positive" } else { "negative" },
-                            if pass { "passes (far side)" } else { "fails" }
+                            l / 2.0,
+                            crossed.map_or("never".to_string(), |c| format!("at {c:.0} along")),
+                            if pass { "passes (far side)" } else { "fails" },
+                            if -s * across >= r && ended_within { "passes" } else { "fails" }
                         ),
                     );
                 }
@@ -2705,6 +2738,7 @@ fn run() -> Result<(), E> {
             phase: 0,
             gap: None,
             next: 0.0,
+            track: Vec::new(),
         }),
     };
     let (_, counts) = fo4_play::new_game_with(args, Some(Box::new(follow)), play.run_options())?;

@@ -1632,6 +1632,125 @@ impl Cache {
     }
 }
 
+/// The most a way of an actor's walk ([`Cache::actor_way`]) may run
+/// (game units): a longer one stays a jump (a viewer's policy).
+pub const ACTOR_WAY_MOST: f64 = 6000.0;
+/// The most an actor's place may lie from the meshes on the ground for its
+/// walk to start or end there (game units; a viewer's policy).
+pub const ACTOR_SNAP_MOST: f64 = 128.0;
+/// The step (game units on the ground) at which an actor's way is read
+/// again on the meshes for its height ([`Cache::actor_way`]).
+pub const ACTOR_HEIGHT_STEP: f64 = 32.0;
+/// How far on the ground a point of an actor's way may lie from a triangle
+/// for its height to be read there.
+pub const ACTOR_HEIGHT_REACH: f64 = 24.0;
+
+impl Cache {
+    /// The way an actor walks from `from` to `to` in `space` under
+    /// `timeline_move_walks_navmesh_v1` (the sixty-first round; drawing
+    /// only): the objective aid's search ([`Cache::way`]) with no refused
+    /// places, no weights and no way ahead; its points read again every
+    /// [`ACTOR_HEIGHT_STEP`] on the meshes it was found over for their
+    /// height (the triangle under each nearest in height, within
+    /// [`ACTOR_HEIGHT_REACH`]), and the actor's own two places put first and
+    /// last. A place more than [`ACTOR_SNAP_MOST`] off the meshes, or a way
+    /// longer than [`ACTOR_WAY_MOST`], gives an error named for the count of
+    /// jumps (`off the meshes`, `too far`); no way, `no way`.
+    pub fn actor_way(
+        &mut self,
+        store: &Store,
+        space: &FormKey,
+        from: [f64; 3],
+        to: [f64; 3],
+        b: &Budget,
+    ) -> Result<Way, String> {
+        let ask = Ask {
+            space: space.clone(),
+            from,
+            to,
+            avoid: Vec::new(),
+            wet: 1.0,
+            off_road: 1.0,
+            ahead: None,
+            after_return: false,
+        };
+        let mut w = self
+            .way_from(store, &ask, b)
+            .map_err(|e| format!("no way: {e}"))?;
+        if w.snapped[0] > ACTOR_SNAP_MOST || w.snapped[1] > ACTOR_SNAP_MOST {
+            return Err(format!(
+                "off the meshes: {:.0} and {:.0} units",
+                w.snapped[0], w.snapped[1]
+            ));
+        }
+        if w.length > ACTOR_WAY_MOST {
+            return Err(format!("too far: a way of {:.0} units", w.length));
+        }
+        let held = self.meshes_about(store, space, from, to, b);
+        let meshes: Vec<&Navmesh> = held
+            .iter()
+            .flat_map(|v| v.iter().map(|m| &m.mesh))
+            .collect();
+        let mut points = vec![from];
+        points.extend(w.points.iter().copied());
+        points.push(to);
+        points.dedup_by(|a, b| ground(*a, *b) < 1e-6 && (a[2] - b[2]).abs() < 1e-6);
+        let dense = fo4_scene::timeline::walk::densify(&points, ACTOR_HEIGHT_STEP);
+        let last = dense.len().saturating_sub(1);
+        w.points = dense
+            .into_iter()
+            .enumerate()
+            .map(|(i, p)| {
+                if i == 0 || i == last {
+                    return p;
+                }
+                match snap_within(&meshes, p, ACTOR_HEIGHT_REACH, SNAP_RISE) {
+                    Some((_, q)) => [p[0], p[1], q[2]],
+                    None => p,
+                }
+            })
+            .collect();
+        w.length = w
+            .points
+            .windows(2)
+            .map(|p| ground(p[0], p[1]).hypot(p[1][2] - p[0][2]))
+            .sum();
+        Ok(w)
+    }
+
+    /// The meshes a way between `a` and `b` in `space` is searched over:
+    /// the interior cell's, or the world's cells of the squares the two
+    /// span widened by [`MARGIN`].
+    fn meshes_about(
+        &mut self,
+        store: &Store,
+        space: &FormKey,
+        a: [f64; 3],
+        b: [f64; 3],
+        budget: &Budget,
+    ) -> Vec<Rc<Vec<Mesh>>> {
+        match store.kind(space) {
+            Some(CellKind::Interior) => vec![self.meshes(store, space, budget)],
+            _ if store.signature(space) == Some(*b"WRLD") => {
+                let world = norm(space);
+                if !self.worlds.contains_key(&world) {
+                    let cells = world_cells(store, &world, budget);
+                    self.worlds.insert(world.clone(), cells);
+                }
+                let keys: Vec<FormKey> = {
+                    let grid = &self.worlds[&world];
+                    squares_between(a, b, MARGIN)
+                        .iter()
+                        .filter_map(|s| grid.get(s).cloned())
+                        .collect()
+                };
+                keys.iter().map(|k| self.meshes(store, k, budget)).collect()
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
 /// An answer: the request and the way or why there is none, with the
 /// search's wall seconds.
 pub type Answer = (Ask, Result<Way, String>, f64);

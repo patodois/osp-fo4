@@ -257,6 +257,17 @@
 # second 0 (char_graph_clip_play_clock_v1). The run is unchanged.
 --actor-start-clip-loop
 --actor-clip-play-clock
+# A moved actor walks from its place before to its new place along the
+# stored navigation meshes' way (timeline_move_walks_navmesh_v1) at 100
+# units a second (actor_walk_speed_stated_v1), facing along its way
+# (timeline_actor_faces_way_v1), its feet on the walking world's ground
+# (play_cast_walk_on_ground_v1); it walks in its idle. Drawing only: the run
+# is unchanged.
+--timeline-walk
+--timeline-walk-speed
+100
+--timeline-walk-faces-way
+--draw-cast-walk-ground
 # An actor's part model's effect-shader float controller (a glow) is drawn
 # as stored instead of refusing the actor (actor_effect_controller_stored_v1):
 # the creatures at the neighbourhood objective stand drawn, not as markers.

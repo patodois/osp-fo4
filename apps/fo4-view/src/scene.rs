@@ -793,6 +793,10 @@ pub struct GpuScene {
     /// the eye is drawn moved out of it ([`ease_cast_clear`]).
     #[cfg_attr(not(feature = "script-event"), allow(dead_code))]
     pub cast_clear: bool,
+    /// A play cast drawn with `--draw-cast-walk-ground`
+    /// (`play_cast_walk_on_ground_v1`).
+    #[cfg_attr(not(feature = "script-event"), allow(dead_code))]
+    pub cast_walk_ground: bool,
     /// A play cast: the space of the cell it was built for (the cell's
     /// worldspace, or the interior cell itself); only the named platforms
     /// placed in it are stood on ([`stand_on_platform_part`]).
@@ -856,6 +860,31 @@ pub fn settle_z(place: [f64; 3], hit: Option<(f64, f64)>) -> Option<f64> {
     let d = z - place[2];
     ((-SETTLE_DOWN..=SETTLE_UP + 1e-9).contains(&d) && up >= SETTLE_MIN_UP && z.is_finite())
         .then_some(z)
+}
+
+/// Where a play cast's instance is drawn while its actor walks
+/// (`--timeline-walk`, `timeline_move_walks_navmesh_v1`): the instance
+/// spawned at `base` with `rotation` for an actor standing at `place` (game
+/// units) is moved so that `place` lands on `at` and turned about it by
+/// `turn` radians of placement rotation about Z (a turn from the facing the
+/// cast gave to the way's, `timeline_actor_faces_way_v1`). A placement's
+/// rotation about Z turns a model clockwise seen from above, Bevy's about
+/// +Y counter-clockwise (`coords`): the turn is about Bevy +Y by `-turn`.
+#[cfg_attr(not(feature = "script-event"), allow(dead_code))]
+pub fn walk_transform(
+    place: [f64; 3],
+    base: Vec3,
+    rotation: Quat,
+    at: [f64; 3],
+    turn: f64,
+) -> (Vec3, Quat) {
+    let v = |p: [f64; 3]| {
+        let b = coords::game_to_bevy(p);
+        Vec3::new(b[0] as f32, b[1] as f32, b[2] as f32)
+    };
+    let (pb, ab) = (v(place), v(at));
+    let q = Quat::from_rotation_y(-(turn as f32));
+    (ab + q * (base - pb), q * rotation)
 }
 
 /// Height of one slice of a [`CastBody`], in game units.
@@ -1981,6 +2010,41 @@ pub fn convert_lit(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A walking actor's instance (round 61): moved so its place lands on
+    /// the way's point and turned so that a model facing +Y (placement
+    /// rotation 0) walking along game +X (`heading_along` gives a quarter
+    /// turn) faces game +X; a vertex beside the place moves with it.
+    #[test]
+    fn a_walking_actor_is_drawn_at_its_way_s_point_facing_along_it() {
+        let place = [100.0, 200.0, 10.0];
+        let b = coords::game_to_bevy(place);
+        let base = Vec3::new(b[0] as f32, b[1] as f32, b[2] as f32);
+        let turn = f64::from(fo4_scene::timeline::walk::heading_along([1.0, 0.0]).unwrap());
+        let (t, r) = walk_transform(place, base, Quat::IDENTITY, [150.0, 200.0, 12.0], turn);
+        let at = coords::game_to_bevy([150.0, 200.0, 12.0]);
+        assert!((t - Vec3::new(at[0] as f32, at[1] as f32, at[2] as f32)).length() < 1e-3);
+        // The model's forward, game +Y, now points along game +X.
+        let fwd = coords::game_to_bevy([0.0, 1.0, 0.0]);
+        let got = r * Vec3::new(fwd[0] as f32, fwd[1] as f32, fwd[2] as f32);
+        let want = coords::game_to_bevy([1.0, 0.0, 0.0]);
+        assert!(
+            (got - Vec3::new(want[0] as f32, want[1] as f32, want[2] as f32)).length() < 1e-5,
+            "{got}"
+        );
+        // An instance whose vertices are in world space (spawned at the
+        // origin) turns about the place: the place's own point lands on
+        // the way's point.
+        let (t0, r0) = walk_transform(
+            place,
+            Vec3::ZERO,
+            Quat::IDENTITY,
+            [150.0, 200.0, 12.0],
+            turn,
+        );
+        let moved = t0 + r0 * base;
+        assert!((moved - Vec3::new(at[0] as f32, at[1] as f32, at[2] as f32)).length() < 1e-2);
+    }
 
     #[test]
     fn a_standing_actor_settles_onto_ground_within_reach_only() {
