@@ -511,7 +511,8 @@ walks its way over the stored meshes in the headless frames and the play window;
 place off the meshes, with no way or a way over 6,000 units stay jumps (`walk_census`). The run is unchanged. Next for
 M4: the walking clip (the event that starts a move and the speed variable are known only by name: a measurement first),
 a move made before the walk before arrived starting from where the walk had got, the people of the hill's procession
-seen walking by a person.
+seen walking by a person. Known flaw of the walks: at the end of one walk on sloped ground the walker is drawn
+about 35 to 40 units under the ground for about 0.4 s (its stored place lies below the ground there); not fixed.
 
 Sixtieth-round fixes (the fifty-seventh sessions; `spec/play.md`, The side round an open leaf, a shut gate keyed,
 people that play their clip; `spec/character-graph.md`, Playing on with the play clock): at the open yellow gate's
