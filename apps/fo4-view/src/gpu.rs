@@ -2204,7 +2204,7 @@ fn spawn_window_scene(world: &mut World) {
         c.insert(soft_depth_camera());
     }
     if no_indirect() {
-        println!("window: no indirect draws (FO4_VIEW_NO_INDIRECT)");
+        println!("window: no indirect draws");
         c.insert(bevy::render::view::NoIndirectDrawing);
     }
 }
@@ -5823,11 +5823,24 @@ fn cpu_instances() -> bool {
     std::env::var("FO4_VIEW_CPU_INSTANCES").is_ok_and(|v| v == "1")
 }
 
-/// `FO4_VIEW_NO_INDIRECT=1` (measurement only): the window's camera draws
-/// without indirect draws (`NoIndirectDrawing`), as the headless frames
-/// do; the per-instance data is still built on the GPU.
+/// Whether the window's camera draws without indirect draws
+/// (`NoIndirectDrawing`, as the headless frames do; the per-instance data
+/// is still built on the GPU): on Windows by default, elsewhere not;
+/// `FO4_VIEW_NO_INDIRECT=1` or `0` says so on any system. Viewer policy,
+/// measured on the Windows step's machine (an integrated GPU sharing 8 GB,
+/// Direct3D 12), the free-fly window held still on the opening's start
+/// cell at 960x540: with indirect draws the process's GPU shared memory
+/// grew 7.9 MB/s (private bytes 10.0 MB/s) while wgpu's allocator held a
+/// flat total, and a play session lost the device after about three
+/// minutes; without them it grew 0.95 MB/s (1.5 MB/s), the same as a
+/// window drawing almost nothing, at 57 frames a second instead of 36
+/// (`docs/next-steps.md`, Windows step 2).
 fn no_indirect() -> bool {
-    std::env::var("FO4_VIEW_NO_INDIRECT").is_ok_and(|v| v == "1")
+    match std::env::var("FO4_VIEW_NO_INDIRECT").as_deref() {
+        Ok("1") => true,
+        Ok("0") => false,
+        _ => cfg!(windows),
+    }
 }
 
 /// The PBR plugin of the window that loads once: Bevy's default (the
