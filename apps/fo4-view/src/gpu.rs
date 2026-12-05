@@ -241,9 +241,15 @@ pub fn window_setting(text: &str) -> Option<(Option<[u32; 2]>, bool)> {
 
 /// The window the viewer opens: titled, sized and paced as
 /// [`window_env`] asks, else Bevy's defaults.
+/// The window's title until the scene draws: the first frames load and
+/// upload the cell, which takes tens of seconds on a small machine while
+/// the window is black (the Windows step's first person session waited
+/// 20 s at a black window with no word of it).
+pub const LOADING_TITLE: &str = "fo4-view: loading the scene (the first picture can take a minute)";
+
 fn primary_window() -> Window {
     let mut w = Window {
-        title: "fo4-view".into(),
+        title: LOADING_TITLE.into(),
         ..default()
     };
     if let Some((size, novsync)) = window_env() {
