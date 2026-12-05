@@ -3,16 +3,19 @@
 //! at least MS milliseconds, one line: its parts between Bevy's render
 //! sets (the render assets' preparation, where new textures and meshes are
 //! created and written; specializing and queueing, where new pipelines are
-//! asked for; the preparation of buffers and bind groups; the render set,
-//! where the pipeline cache takes finished pipelines and the frame is
-//! encoded, submitted and presented), how many textures the render world
-//! holds and how many pipelines are queued, being created, ready or
-//! refused. For each main-world update that takes at least MS
+//! asked for; the preparation set in four parts: its resources, the
+//! phases' batches and buffers, the flush of those buffers and the bind
+//! groups; the render set, where the pipeline cache takes finished
+//! pipelines and the frame is encoded, submitted and presented), how many
+//! textures and meshes the render world holds and how many pipelines are
+//! queued, being created, ready or refused. A system of the preparation
+//! set outside its four named sets counts in whichever part it ran. For each main-world update that takes at least MS
 //! milliseconds, one line of its parts around the scripted play's systems.
 //! The marks order the sets they stand between as Bevy already orders
 //! them; nothing is drawn differently.
 use bevy::prelude::*;
 use bevy::render::{
+    mesh::RenderMesh,
     render_asset::RenderAssets,
     render_resource::{CachedPipelineState, PipelineCache},
     texture::GpuImage,
@@ -34,9 +37,10 @@ pub fn threshold_ms() -> Option<f64> {
 #[derive(Resource)]
 pub struct RenderParts {
     threshold: f64,
-    marks: [Option<Instant>; 5],
+    marks: [Option<Instant>; 8],
     frame: u64,
     images: usize,
+    meshes: usize,
 }
 
 #[cfg(feature = "script-event")]
@@ -49,7 +53,15 @@ pub struct MainParts {
 }
 
 /// The parts' names, between two marks in turn.
-const RENDER_PARTS: [&str; 4] = ["assets", "specialize and queue", "prepare", "render set"];
+const RENDER_PARTS: [&str; 7] = [
+    "assets",
+    "specialize and queue",
+    "prepare resources",
+    "batches",
+    "flush",
+    "bind groups",
+    "render set",
+];
 #[cfg(feature = "script-event")]
 const MAIN_PARTS: [&str; 4] = [
     "before the play",
@@ -92,11 +104,15 @@ fn render_end(
     mut p: ResMut<RenderParts>,
     cache: Option<Res<PipelineCache>>,
     images: Option<Res<RenderAssets<GpuImage>>>,
+    meshes: Option<Res<RenderAssets<RenderMesh>>>,
 ) {
-    p.marks[4] = Some(Instant::now());
+    p.marks[7] = Some(Instant::now());
     let now = images.map_or(0, |i| i.iter().count());
     let added = now as i64 - p.images as i64;
     p.images = now;
+    let mesh_now = meshes.map_or(0, |m| m.iter().count());
+    let mesh_added = mesh_now as i64 - p.meshes as i64;
+    p.meshes = mesh_now;
     if let Some((total, text)) = line("render", p.frame, &RENDER_PARTS, &p.marks) {
         if total >= p.threshold {
             let mut n = [0usize; 4];
@@ -109,13 +125,13 @@ fn render_end(
                 }] += 1;
             }
             println!(
-                "{text}; textures {now} ({added:+}); pipelines queued {}, being created {}, ready {}, refused {}",
+                "{text}; textures {now} ({added:+}); meshes {mesh_now} ({mesh_added:+}); pipelines queued {}, being created {}, ready {}, refused {}",
                 n[0], n[1], n[2], n[3]
             );
         }
     }
     p.frame += 1;
-    p.marks = [None; 5];
+    p.marks = [None; 8];
 }
 
 #[cfg(feature = "script-event")]
@@ -144,9 +160,10 @@ pub fn add_render(app: &mut App, threshold: f64) {
     render
         .insert_resource(RenderParts {
             threshold,
-            marks: [None; 5],
+            marks: [None; 8],
             frame: 0,
             images: 0,
+            meshes: 0,
         })
         .add_systems(
             Render,
@@ -159,6 +176,15 @@ pub fn add_render(app: &mut App, threshold: f64) {
                     .after(RenderSystems::PhaseSort)
                     .before(RenderSystems::Prepare),
                 render_mark::<3>
+                    .after(RenderSystems::PrepareResources)
+                    .before(RenderSystems::PrepareResourcesBatchPhases),
+                render_mark::<4>
+                    .after(RenderSystems::PrepareResourcesCollectPhaseBuffers)
+                    .before(RenderSystems::PrepareResourcesFlush),
+                render_mark::<5>
+                    .after(RenderSystems::PrepareResourcesFlush)
+                    .before(RenderSystems::PrepareBindGroups),
+                render_mark::<6>
                     .after(RenderSystems::Prepare)
                     .before(RenderSystems::Render),
                 render_end
