@@ -5247,6 +5247,36 @@ mod enabled {
         /// `--play-keys-after`: the recorded commands still to give before
         /// the person's own ([`after_events`]).
         prefix: std::collections::VecDeque<fo4_play::input::Event>,
+        /// The last second the walker was let know every command up to,
+        /// and whether an `end` (Escape) was given.
+        horizon: f64,
+        ended: bool,
+    }
+
+    impl Person {
+        /// The window stopped the run without Escape (its graphics device
+        /// lost, the window closed): the record ends with `closed` at the
+        /// last second the walker knew, so `play_run` with it stops where
+        /// this run stopped (`fo4_play::input`, `closed`).
+        fn close_record(&mut self) {
+            let Some(mut f) = self.record.take() else {
+                return;
+            };
+            if self.ended || !self.horizon.is_finite() {
+                return;
+            }
+            let why = crate::gpu::renderer_lost().unwrap_or("the window closed");
+            use std::io::Write as _;
+            if let Err(x) = writeln!(
+                f,
+                "# the window stopped the run without Escape ({why}): no command after this second\n{} closed",
+                self.horizon
+            )
+            .and_then(|()| f.flush())
+            {
+                eprintln!("play: --play-record: {x}");
+            }
+        }
     }
 
     /// `--play-keys-after FILE --play-from SECONDS`: the recorded input's
@@ -5311,7 +5341,10 @@ mod enabled {
                 s.feet = Some(f);
                 s.t = s.t.max(at);
             }
-            let (person, horizon) = self.gate.take_until(until)?;
+            let Some((person, horizon)) = self.gate.take_until(until) else {
+                self.close_record();
+                return None;
+            };
             // The recorded commands first, as far as the horizon goes.
             let mut events = Vec::new();
             while self.prefix.front().is_some_and(|e| e.t <= horizon) {
@@ -5329,6 +5362,10 @@ mod enabled {
                 }
             }
             self.received += events.len() as u64;
+            self.ended |= events
+                .iter()
+                .any(|e| e.command == fo4_play::input::Command::End);
+            self.horizon = horizon;
             Some((events, horizon))
         }
 
@@ -5456,6 +5493,8 @@ mod enabled {
                 log: log.clone(),
                 record,
                 received: 0,
+                horizon: f64::NEG_INFINITY,
+                ended: false,
                 prefix: match input {
                     crate::cli::Input::Keys(crate::cli::Keys { after: Some(a), .. }) => {
                         after_events(

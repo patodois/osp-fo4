@@ -1990,10 +1990,15 @@ impl Walker {
         if activates && !opts.reach.is_some_and(|r| r.is_finite() && r > 0.0) {
             return Err("PlayReach: the input activates; give the reach (--play-reach UNITS, the caller's assumption)".into());
         }
-        let end = script
-            .end()
-            .or_else(|| script.events.last().map(|e| e.t))
-            .unwrap_or(0.0);
+        // A script `closed` at a second without an `end` is not over: the
+        // walker knows no command after that second and stops when it next
+        // needs one, as a window's source that closed there.
+        let end = match (script.end(), script.closed) {
+            (Some(e), _) => e,
+            (None, Some(_)) => f64::INFINITY,
+            (None, None) => script.events.last().map_or(0.0, |e| e.t),
+        };
+        let known = script.closed.unwrap_or(f64::INFINITY);
         let live = Live::fixed(world, refs).map_err(|e| e.to_string())?;
         Ok(Walker {
             elevator_options: None,
@@ -2025,7 +2030,7 @@ impl Walker {
             statics_out: false,
             script,
             arrivals: None,
-            known: f64::INFINITY,
+            known,
             opts,
             next_event: 0,
             controls: Controls::default(),
@@ -2220,7 +2225,9 @@ impl Walker {
             let platforms = (!self.elevators.is_empty()).then(|| self.platforms());
             let held = self.held;
             let held_cue = self.opts.held_cue;
-            let source = self.arrivals.as_mut().ok_or("PlayNoSource")?;
+            // No source past a script's `closed` second: closed, as a
+            // window's source that closed there.
+            let source = self.arrivals.as_mut().ok_or(SOURCE_CLOSED)?;
             if let Some(p) = platforms {
                 source.platforms(p);
             }
@@ -6930,6 +6937,108 @@ mod tests {
             presented[0] * 4 < presented[2] && presented[0] < presented[1],
             "{presented:?}"
         );
+    }
+
+    /// A window that closed its source (its graphics device lost, the
+    /// window closed) while the run went on leaves a record of the
+    /// commands it gave and `closed` at the last second it let the run
+    /// know: the record read whole replays to the same slices, track and
+    /// stop (the walker needs a command past that second and finds the
+    /// source closed), whatever the second the window closed at.
+    #[test]
+    fn a_record_closed_where_the_window_stopped_replays_to_the_same_stop() {
+        struct Closing {
+            inner: FrameLoop,
+            close: f64,
+            given: Rc<RefCell<(Vec<Event>, f64)>>,
+        }
+        impl Arrivals for Closing {
+            fn wait(
+                &mut self,
+                until: f64,
+                at: f64,
+                feet: Option<[f64; 3]>,
+            ) -> Option<(Vec<Event>, f64)> {
+                if self.inner.clock >= self.close {
+                    return None;
+                }
+                let got = self.inner.wait(until, at, feet)?;
+                let mut g = self.given.borrow_mut();
+                g.0.extend(got.0.iter().copied());
+                g.1 = got.1;
+                Some(got)
+            }
+        }
+        fn until_stop(w: &mut Walker, start: &Point) -> String {
+            use std::fmt::Write as _;
+            let mut out = String::new();
+            let mut now = start.t;
+            for _ in 0..10_000 {
+                match w.step(now, Some(start)) {
+                    Ok(Next::Slice(s)) => {
+                        now = s.until;
+                        let _ = writeln!(out, "{s:?} held {:?}", w.held());
+                    }
+                    Ok(n) => {
+                        let _ = writeln!(out, "{n:?}");
+                        break;
+                    }
+                    Err(e) => {
+                        let _ = writeln!(out, "error {e}");
+                        break;
+                    }
+                }
+            }
+            out.push_str(&crate::report::track_text(&w.log.borrow().track));
+            out
+        }
+        let text = "0 face 0\n0.2 pitch -3\n0.35 forward on\n4.6 forward off\n4.8 activate\n\
+                    5.03 face 90\n5.2 run on\n5.21 forward on\n5.9 left on\n6.4 left off\n\
+                    6.41 run off\n6.9 forward off\n7.2 toward -200 150\n13.3 face 200\n";
+        let start = Point {
+            t: 0.0,
+            space: key(1),
+            pos: [0.0, 0.0, 5.0],
+            facing: None,
+        };
+        let opts = Options {
+            reach: Some(250.0),
+            slice: 0.25,
+            stand: Some(0.1),
+            held_cue: true,
+            ..Options::default()
+        };
+        let refs = vec![None, Some(key(7))];
+        let script = Script::parse(text).unwrap();
+        for (close, frame) in [(5.5, 1.0 / 30.0), (9.07, 1.0 / 144.0), (0.5, 0.0213)] {
+            let given = Rc::new(RefCell::new((Vec::new(), f64::NEG_INFINITY)));
+            let source = Closing {
+                inner: FrameLoop {
+                    frames: vec![frame],
+                    next: 0,
+                    clock: 0.0,
+                    record: script.events.iter().copied().collect(),
+                    presented: Rc::new(RefCell::new(0)),
+                },
+                close,
+                given: given.clone(),
+            };
+            let mut live = Walker::new(floor(), refs.clone(), Script::default(), opts)
+                .unwrap()
+                .with_arrivals(Box::new(source))
+                .unwrap();
+            let seen = until_stop(&mut live, &start);
+            assert!(seen.contains(SOURCE_CLOSED), "{seen}");
+            let (events, horizon) = given.borrow().clone();
+            let record: String = events
+                .iter()
+                .map(|e| format!("{e}\n"))
+                .chain([format!("{horizon} closed\n")])
+                .collect();
+            let mut replay =
+                Walker::new(floor(), refs.clone(), Script::parse(&record).unwrap(), opts).unwrap();
+            assert_eq!(until_stop(&mut replay, &start), seen, "closed at {close}");
+        }
     }
 
     #[test]

@@ -14,7 +14,11 @@
 //!   the walker is within half a tick's move of it (a player steering by
 //!   eye; `face`, `turn` or `forward off` ends it and lets forward go);
 //! - `activate`: the activation key, on what the crosshair points at;
-//! - `end`: the input is over at that second.
+//! - `end`: the input is over at that second;
+//! - `closed`: the source of the commands closed at that second without an
+//!   `end` (a window that stopped its run, its graphics device lost or the
+//!   window closed): no command is known after it, and the run stops where
+//!   it next needs one, as it stopped at the window. Only as the last line.
 use std::fmt;
 
 /// A key that can be held.
@@ -87,6 +91,8 @@ impl fmt::Display for Event {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Script {
     pub events: Vec<Event>,
+    /// `closed`: the second after which no command is known.
+    pub closed: Option<f64>,
 }
 
 /// A line the parser refused.
@@ -105,6 +111,7 @@ impl std::error::Error for Refused {}
 impl Script {
     pub fn parse(text: &str) -> Result<Script, Refused> {
         let mut events: Vec<Event> = Vec::new();
+        let mut closed = None;
         for (n, raw) in text.lines().enumerate() {
             let line = raw.split('#').next().unwrap_or("").trim();
             if line.is_empty() {
@@ -122,6 +129,9 @@ impl Script {
                     .ok_or_else(|| bad("a number that is not finite"))
             };
             let t = num(w[0])?;
+            if closed.is_some() {
+                return Err(bad("a line after closed"));
+            }
             if t < 0.0 {
                 return Err(bad("a second before 0"));
             }
@@ -129,6 +139,13 @@ impl Script {
                 return Err(bad("time goes back"));
             }
             let value = |i: usize| w.get(i).copied().ok_or_else(|| bad("a value is missing"));
+            if w.get(1) == Some(&"closed") {
+                if w.len() != 2 {
+                    return Err(bad("extra words"));
+                }
+                closed = Some(t);
+                continue;
+            }
             let command = match w.get(1).copied() {
                 Some(k @ ("forward" | "back" | "left" | "right" | "run")) => {
                     let key = match k {
@@ -157,7 +174,7 @@ impl Script {
                 Some("toward") => Command::Toward(num(value(2)?)?, num(value(3)?)?),
                 Some("activate") => Command::Activate,
                 Some("end") => Command::End,
-                _ => return Err(bad("expected SECONDS forward|back|left|right|run on|off, face|turn|pitch DEGREES, toward X Y, activate or end")),
+                _ => return Err(bad("expected SECONDS forward|back|left|right|run on|off, face|turn|pitch DEGREES, toward X Y, activate, end or closed")),
             };
             let extra = match command {
                 Command::Toward(..) => 4,
@@ -169,7 +186,7 @@ impl Script {
             }
             events.push(Event { t, command });
         }
-        Ok(Script { events })
+        Ok(Script { events, closed })
     }
     /// The second of the first `end`, if any.
     pub fn end(&self) -> Option<f64> {
@@ -287,6 +304,23 @@ mod tests {
         assert_eq!(c.heading, 45.0);
         assert_eq!(c.pitch, -10.0);
         assert!(!c.forward);
+    }
+
+    #[test]
+    fn closed_is_the_last_line_and_no_command() {
+        let s = Script::parse("1 forward on\n2.5 closed\n# a note\n").unwrap();
+        assert_eq!((s.events.len(), s.closed, s.end()), (1, Some(2.5), None));
+        assert_eq!(
+            Script::parse("0 face 0\n1 forward on\n").unwrap().closed,
+            None
+        );
+        for (text, line) in [
+            ("1 closed\n2 forward on\n", 2),
+            ("2 face 0\n1 closed\n", 2),
+            ("1 closed now\n", 1),
+        ] {
+            assert_eq!(Script::parse(text).unwrap_err().line, line, "{text}");
+        }
     }
 
     #[test]
