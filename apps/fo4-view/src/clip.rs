@@ -332,14 +332,38 @@ impl CastClips {
             .map(|p| p.generator.clip.as_str())
             .collect();
         let vertices: usize = self.meshes.iter().map(|m| m.shape.vertices.len()).sum();
+        let walking: Vec<String> = self
+            .poses
+            .iter()
+            .filter_map(|p| p.walk.as_ref())
+            .map(|w| {
+                format!(
+                    "{} from {:.3} to {:.3} s at {:.3} clip seconds a run second",
+                    fo4_scene::timeline::key_text(&w.reference),
+                    w.stride.start,
+                    w.stride.end,
+                    w.rate
+                )
+            })
+            .collect();
         format!(
-            "built at {:.3} s: {} poses of {} clips posed again at the play clock ({} skinned meshes, {} vertices; {})",
+            "built at {:.3} s: {} poses of {} clips posed again at the play clock ({} skinned meshes, {} vertices; {}){}",
             self.second,
             self.poses.len(),
             clips.len(),
             self.meshes.len(),
             vertices,
-            fo4_scene::hypotheses::CHAR_GRAPH_CLIP_PLAY_CLOCK
+            fo4_scene::hypotheses::CHAR_GRAPH_CLIP_PLAY_CLOCK,
+            if walking.is_empty() {
+                String::new()
+            } else {
+                format!(
+                    "; {} of them walking in a walking clip ({}: {})",
+                    walking.len(),
+                    fo4_scene::hypotheses::CHAR_GRAPH_WALK_MOTION,
+                    walking.join("; ")
+                )
+            }
         )
     }
     /// The pose of every kept pose key at the run's `second`.
