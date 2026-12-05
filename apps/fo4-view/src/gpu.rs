@@ -101,6 +101,9 @@ impl Plugin for ViewerPlugin {
             println!("window: {n} queue writes of {bytes} bytes every frame (FO4_VIEW_WRITE_CHURN, measurement only)");
             app.add_systems(Last, crate::memory::churn_writes(n, bytes));
         }
+        if render_size_env().is_some() {
+            app.add_systems(PostUpdate, fit_present);
+        }
         if let Some(ms) = frame_sleep_ms() {
             app.add_systems(Last, move || {
                 std::thread::sleep(std::time::Duration::from_millis(ms))
@@ -241,6 +244,93 @@ pub fn window_setting(text: &str) -> Option<(Option<[u32; 2]>, bool)> {
         size = Some([w, h]);
     }
     Some((size, novsync))
+}
+
+/// `FO4_VIEW_RENDER=WIDTHxHEIGHT` (off by default): the window's scene is
+/// drawn at that size into an image, and the image is scaled with linear
+/// filtering over the whole window, which costs fewer pixels on a GPU
+/// bound by them; the HUD and the other overlays are drawn after it at
+/// the window's own size. Give the window's aspect: the image fills the
+/// window whatever its own aspect. Nothing else drawn or run changes.
+pub fn render_size_env() -> Option<[u32; 2]> {
+    render_size_setting(&std::env::var("FO4_VIEW_RENDER").ok()?)
+}
+
+/// [`render_size_env`]'s text: a size and nothing else, else `None`.
+pub fn render_size_setting(text: &str) -> Option<[u32; 2]> {
+    match window_setting(text)? {
+        (Some(size), false) => Some(size),
+        _ => None,
+    }
+}
+
+/// The layer of the quad that shows the scaled scene ([`render_size_env`]).
+const PRESENT_LAYER: usize = 28;
+
+/// The quad of [`PRESENT_LAYER`], one window pixel a unit, sized to the
+/// window each frame ([`fit_present`]).
+#[derive(Component)]
+struct PresentQuad;
+
+/// `FO4_VIEW_RENDER`: the image the scene camera draws into, and the camera
+/// and quad that draw it over the window before every overlay (order 10:
+/// after the scene's camera, before the walk lines, the tint and the HUD).
+fn present_target(world: &mut World, size: [u32; 2]) -> Handle<Image> {
+    let mut image =
+        Image::new_target_texture(size[0], size[1], TextureFormat::Bgra8UnormSrgb, None);
+    image.sampler = ImageSampler::linear();
+    let target = world.resource_mut::<Assets<Image>>().add(image);
+    let mesh = world
+        .resource_mut::<Assets<Mesh>>()
+        .add(hud_mesh([1.0, 1.0]));
+    let material = world
+        .resource_mut::<Assets<StandardMaterial>>()
+        .add(StandardMaterial {
+            base_color: Color::WHITE,
+            base_color_texture: Some(target.clone()),
+            unlit: true,
+            cull_mode: None,
+            ..default()
+        });
+    world.spawn((
+        Camera3d::default(),
+        Camera {
+            order: 10,
+            clear_color: ClearColorConfig::Custom(Color::BLACK),
+            ..default()
+        },
+        Projection::Orthographic(OrthographicProjection::default_3d()),
+        Transform::IDENTITY,
+        Msaa::Off,
+        Tonemapping::None,
+        DebandDither::Disabled,
+        RenderLayers::layer(PRESENT_LAYER),
+    ));
+    world.spawn((
+        Mesh3d(mesh),
+        MeshMaterial3d(material),
+        Transform::from_xyz(0.0, 0.0, -10.0),
+        RenderLayers::layer(PRESENT_LAYER),
+        PresentQuad,
+    ));
+    println!(
+        "window: the scene drawn at {}x{} and scaled to the window (FO4_VIEW_RENDER)",
+        size[0], size[1]
+    );
+    target
+}
+
+/// The scaled scene's quad covers the window ([`present_target`]).
+fn fit_present(
+    windows: Query<&Window, With<PrimaryWindow>>,
+    mut quads: Query<&mut Transform, With<PresentQuad>>,
+) {
+    let Ok(w) = windows.single() else {
+        return;
+    };
+    for mut t in &mut quads {
+        t.scale = Vec3::new(w.width(), w.height(), 1.0);
+    }
 }
 
 /// The window's title until the scene draws: the first frames load and
@@ -2105,7 +2195,11 @@ fn spawn_window_scene(world: &mut World) {
         frustum[4] = f64::from(near.0);
     }
     let soft = world.contains_resource::<SoftEffectsOn>();
+    let scaled = render_size_env().map(|size| present_target(world, size));
     let mut c = world.spawn((camera_bundle(pose, frustum, true, clear, 0, 0), FlyCamera));
+    if let Some(target) = scaled {
+        c.insert(RenderTarget::Image(target.into()));
+    }
     if soft {
         c.insert(soft_depth_camera());
     }
@@ -2657,7 +2751,6 @@ struct HudQuad {
 }
 
 /// A quad `size` window pixels wide and high, centred, facing +Z.
-#[cfg(feature = "script-event")]
 fn hud_mesh(size: [f32; 2]) -> Mesh {
     let [w, h] = [size[0] / 2.0, size[1] / 2.0];
     Mesh::new(
@@ -6124,6 +6217,14 @@ mod tests {
         assert_eq!(window_setting("novsync"), Some((None, true)));
         for bad in ["", "960", "0x540", "960x540,1280x720", "fast"] {
             assert_eq!(window_setting(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_render_size_reads_a_size_alone() {
+        assert_eq!(render_size_setting("640x360"), Some([640, 360]));
+        for bad in ["", "novsync", "640x360,novsync", "640", "0x360"] {
+            assert_eq!(render_size_setting(bad), None, "{bad}");
         }
     }
     use super::*;
