@@ -275,7 +275,7 @@ template gives which trait is not established.
 
 Functions 214 and 264 were added by the effect step (`cond_fn_214_magic_effect_v1`, `cond_fn_264_spell_v1`):
 their first parameter names a MGEF, respectively a SPEL, in every condition of the effect census
-([effect-census.txt](effect-census.txt), section 5); `cond_blockers` answers them from the start state only.
+([magic-effect-census.txt](magic-effect-census.txt), section 5); `cond_blockers` answers them from the start state only.
 
 Three natives follow the same readings, each behind its own switch:
 `GetFactionRank` (`--faction-ranks`, with `--factions-base`;

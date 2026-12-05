@@ -16,8 +16,8 @@
 //! `EFIT` 12, ALCH `ENIT` 20) and fopdoc has no Fallout 4 page for these
 //! records: that the same fields sit at the same places, the magnitude a
 //! float32, the actor values FormIDs and the flags a uint32, is our own
-//! reading of the winning records of one installation (`effect_census` of
-//! `fo4-vm`, `spec/effect-census.txt`), kept only as far as its bands
+//! reading of the winning records of one installation (`magic_effect_census` of
+//! `fo4-vm`, `spec/magic-effect-census.txt`), kept only as far as its bands
 //! support it; every other byte is kept as stored. What the game does with
 //! these numbers is behaviour, and each use is a pending rule of `fo4-vm`.
 use crate::{condition, FormKey, LoadOrder, Record};

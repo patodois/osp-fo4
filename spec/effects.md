@@ -61,8 +61,8 @@ Sources:
 - fopdoc has no Fallout 4 page for MGEF, SPEL, ENCH or ALCH; the UESP pages
   refused automated reads.
 - Our own reading of the winning records of one installation: the census is
-  `effect_census` (an example of `fo4-vm`), committed as
-  [effect-census.txt](effect-census.txt) with counts, codes and bands only.
+  `magic_effect_census` (an example of `fo4-vm`), committed as
+  [magic-effect-census.txt](magic-effect-census.txt) with counts, codes and bands only.
 
 That the Fallout New Vegas order holds in Fallout 4 is our reading, kept only
 as far as the census supports it; every other byte is kept as stored.
@@ -80,7 +80,7 @@ as far as the census supports it; every other byte is kept as stored.
 | ALCH | `ENIT` | 20 bytes: value, flags, the addiction SPEL, the chance f32, a sound | 352 ingestibles; 50 name a SPEL, 48 of them with a chance between 0 and 1 |
 | NPC_, RACE | `SPLO` | 4 bytes, a spell | every one |
 
-Numbers in this table are from [effect-census.txt](effect-census.txt).
+Numbers in this table are from [magic-effect-census.txt](magic-effect-census.txt).
 
 Radiation, addiction and hunger in the data:
 - The rads are an actor value: the one the caller names as the rads

@@ -1149,6 +1149,6 @@ https://tes5edit.github.io/fopdoc/FalloutNV/Records/MGEF.html and its neighbours
 for MGEF, SPEL, ENCH or ALCH, and the UESP pages refused automated reads. That the same fields sit at the same
 places in Fallout 4 (MGEF `DATA` of 152 bytes with the archetype at 64 and the actor value at 68, `EFIT` of 12
 bytes, ALCH `ENIT` of 20 bytes with the addiction spell at 8 and its chance at 12) is our own reading of the
-winning records (`effect_census`, counts and bands in [spec/effect-census.txt](../spec/effect-census.txt)). Nothing
+winning records (`magic_effect_census`, counts and bands in [spec/magic-effect-census.txt](../spec/magic-effect-census.txt)). Nothing
 about what the game does with effects is measured; every use is a pending rule. No editor, definition file, other
 implementation, game executable or game run was opened or searched for.

@@ -8,11 +8,11 @@
 //! first or second parameter names a magic effect, spell, enchantment or
 //! ingestible, and the game settings whose editor ID holds a word of
 //! radiation, addiction or hunger. OUT.txt holds counts, codes and bands
-//! only (committed as `spec/effect-census.txt`); NAMES.txt (never
+//! only (committed as `spec/magic-effect-census.txt`); NAMES.txt (never
 //! committed) the editor IDs behind them.
 //!
 //! ```text
-//! effect_census MANIFEST OUT.txt NAMES.txt [ROLE PLUGIN:OBJECTID]...
+//! magic_effect_census MANIFEST OUT.txt NAMES.txt [ROLE PLUGIN:OBJECTID]...
 //! ```
 //!
 //! Each `ROLE PLUGIN:OBJECTID` pair names an actor value by a word of the
@@ -90,7 +90,9 @@ fn target(store: &Store, k: &Option<FormKey>) -> String {
 fn run() -> Result<(), E> {
     let a: Vec<String> = std::env::args().skip(1).collect();
     if a.len() < 3 || a.len().is_multiple_of(2) {
-        return Err("effect_census MANIFEST OUT.txt NAMES.txt [ROLE PLUGIN:OBJECTID]...".into());
+        return Err(
+            "magic_effect_census MANIFEST OUT.txt NAMES.txt [ROLE PLUGIN:OBJECTID]...".into(),
+        );
     }
     let m = Manifest::load(Path::new(&a[0]))?;
     let store = Store::open(&m, &Budget::new(m.limits.max_override_memory))?;
@@ -489,7 +491,7 @@ fn run() -> Result<(), E> {
     }
 
     let mut out = String::from(
-        "# effect_census: counts, codes and bands only (spec/effects.md). Archetypes and condition functions are bare numbers; actor values are the caller's role words or ranks.\n",
+        "# magic_effect_census: counts, codes and bands only (spec/effects.md). Archetypes and condition functions are bare numbers; actor values are the caller's role words or ranks.\n",
     );
     for (k, v) in &c {
         let _ = writeln!(out, "{v}\t{k}");
@@ -505,7 +507,7 @@ fn add_n(m: &mut Counts, k: &str, n: u64) {
 
 fn main() {
     if let Err(e) = run() {
-        eprintln!("effect_census: {e}");
+        eprintln!("magic_effect_census: {e}");
         std::process::exit(1);
     }
 }

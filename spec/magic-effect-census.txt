@@ -1,0 +1,428 @@
+# magic_effect_census: counts, codes and bands only (spec/effects.md). Archetypes and condition functions are bare numbers; actor values are the caller's role words or ranks.
+51	1 MGEF	actor value word naming no record, as a number	0x100 or more
+201	1 MGEF	archetype	0
+298	1 MGEF	archetype	1
+3	1 MGEF	archetype	11
+4	1 MGEF	archetype	12
+3	1 MGEF	archetype	18
+4	1 MGEF	archetype	21
+1	1 MGEF	archetype	25
+1	1 MGEF	archetype	26
+2	1 MGEF	archetype	28
+4	1 MGEF	archetype	31
+14	1 MGEF	archetype	33
+181	1 MGEF	archetype	34
+43	1 MGEF	archetype	35
+22	1 MGEF	archetype	36
+3	1 MGEF	archetype	37
+1	1 MGEF	archetype	4
+12	1 MGEF	archetype	45
+1	1 MGEF	archetype	47
+3	1 MGEF	archetype	48
+5	1 MGEF	archetype	49
+2	1 MGEF	archetype	5
+3	1 MGEF	archetype	6
+6	1 MGEF	archetype	7
+10	1 MGEF	archetype	8
+4	1 MGEF	archetype	9
+45	1 MGEF	archetype 0: bits 0x2 (recover) and 0x4 (detrimental) of fopdoc's FNV page	0x2 clear, 0x4 clear
+86	1 MGEF	archetype 0: bits 0x2 (recover) and 0x4 (detrimental) of fopdoc's FNV page	0x2 clear, 0x4 set
+48	1 MGEF	archetype 0: bits 0x2 (recover) and 0x4 (detrimental) of fopdoc's FNV page	0x2 set, 0x4 clear
+22	1 MGEF	archetype 0: bits 0x2 (recover) and 0x4 (detrimental) of fopdoc's FNV page	0x2 set, 0x4 set
+187	1 MGEF	archetype and the actor value word	0	AVIF
+14	1 MGEF	archetype and the actor value word	0	no winning record
+298	1 MGEF	archetype and the actor value word	1	zero
+3	1 MGEF	archetype and the actor value word	11	zero
+4	1 MGEF	archetype and the actor value word	12	zero
+3	1 MGEF	archetype and the actor value word	18	zero
+4	1 MGEF	archetype and the actor value word	21	zero
+1	1 MGEF	archetype and the actor value word	25	zero
+1	1 MGEF	archetype and the actor value word	26	zero
+2	1 MGEF	archetype and the actor value word	28	zero
+4	1 MGEF	archetype and the actor value word	31	zero
+14	1 MGEF	archetype and the actor value word	33	zero
+146	1 MGEF	archetype and the actor value word	34	AVIF
+35	1 MGEF	archetype and the actor value word	34	no winning record
+43	1 MGEF	archetype and the actor value word	35	zero
+22	1 MGEF	archetype and the actor value word	36	zero
+3	1 MGEF	archetype and the actor value word	37	zero
+1	1 MGEF	archetype and the actor value word	4	AVIF
+12	1 MGEF	archetype and the actor value word	45	zero
+1	1 MGEF	archetype and the actor value word	47	zero
+3	1 MGEF	archetype and the actor value word	48	AVIF
+5	1 MGEF	archetype and the actor value word	49	zero
+2	1 MGEF	archetype and the actor value word	5	AVIF
+1	1 MGEF	archetype and the actor value word	6	no winning record
+2	1 MGEF	archetype and the actor value word	6	zero
+6	1 MGEF	archetype and the actor value word	7	zero
+1	1 MGEF	archetype and the actor value word	8	no winning record
+9	1 MGEF	archetype and the actor value word	8	zero
+4	1 MGEF	archetype and the actor value word	9	zero
+284	1 MGEF	conditions after DNAM
+68	1 MGEF	distinct actor values named
+154	1 MGEF	flag bits set	0x00000001
+424	1 MGEF	flag bits set	0x00000002
+226	1 MGEF	flag bits set	0x00000004
+26	1 MGEF	flag bits set	0x00000010
+11	1 MGEF	flag bits set	0x00000020
+82	1 MGEF	flag bits set	0x00000100
+263	1 MGEF	flag bits set	0x00000200
+65	1 MGEF	flag bits set	0x00000400
+486	1 MGEF	flag bits set	0x00000800
+126	1 MGEF	flag bits set	0x00001000
+1	1 MGEF	flag bits set	0x00004000
+121	1 MGEF	flag bits set	0x00008000
+25	1 MGEF	flag bits set	0x00020000
+17	1 MGEF	flag bits set	0x00080000
+6	1 MGEF	flag bits set	0x00100000
+38	1 MGEF	flag bits set	0x00200000
+7	1 MGEF	flag bits set	0x00400000
+81	1 MGEF	flag bits set	0x04000000
+98	1 MGEF	flag bits set	0x08000000
+123	1 MGEF	flag bits set	0x10000000
+82	1 MGEF	flag bits set, archetype 0	0x00000001
+70	1 MGEF	flag bits set, archetype 0	0x00000002
+108	1 MGEF	flag bits set, archetype 0	0x00000004
+2	1 MGEF	flag bits set, archetype 0	0x00000010
+6	1 MGEF	flag bits set, archetype 0	0x00000020
+7	1 MGEF	flag bits set, archetype 0	0x00000100
+67	1 MGEF	flag bits set, archetype 0	0x00000200
+1	1 MGEF	flag bits set, archetype 0	0x00000400
+107	1 MGEF	flag bits set, archetype 0	0x00000800
+48	1 MGEF	flag bits set, archetype 0	0x00001000
+42	1 MGEF	flag bits set, archetype 0	0x00008000
+8	1 MGEF	flag bits set, archetype 0	0x00020000
+14	1 MGEF	flag bits set, archetype 0	0x00080000
+3	1 MGEF	flag bits set, archetype 0	0x00100000
+13	1 MGEF	flag bits set, archetype 0	0x00200000
+32	1 MGEF	flag bits set, archetype 0	0x04000000
+9	1 MGEF	flag bits set, archetype 0	0x08000000
+40	1 MGEF	flag bits set, archetype 0	0x10000000
+9	1 MGEF	magic effects by actor value	rank 13
+5	1 MGEF	magic effects by actor value	rank 14
+4	1 MGEF	magic effects by actor value	rank 15
+3	1 MGEF	magic effects by actor value	rank 16
+3	1 MGEF	magic effects by actor value	rank 17
+3	1 MGEF	magic effects by actor value	rank 18
+3	1 MGEF	magic effects by actor value	rank 19
+3	1 MGEF	magic effects by actor value	rank 20
+3	1 MGEF	magic effects by actor value	rank 21
+3	1 MGEF	magic effects by actor value	rank 22
+2	1 MGEF	magic effects by actor value	rank 23
+2	1 MGEF	magic effects by actor value	rank 24
+2	1 MGEF	magic effects by actor value	rank 25
+2	1 MGEF	magic effects by actor value	rank 26
+2	1 MGEF	magic effects by actor value	rank 27
+2	1 MGEF	magic effects by actor value	rank 28
+2	1 MGEF	magic effects by actor value	rank 29
+2	1 MGEF	magic effects by actor value	rank 30
+2	1 MGEF	magic effects by actor value	rank 31
+2	1 MGEF	magic effects by actor value	rank 32
+2	1 MGEF	magic effects by actor value	rank 33
+2	1 MGEF	magic effects by actor value	rank 34
+2	1 MGEF	magic effects by actor value	rank 35
+2	1 MGEF	magic effects by actor value	rank 36
+2	1 MGEF	magic effects by actor value	rank 37
+2	1 MGEF	magic effects by actor value	rank 38
+1	1 MGEF	magic effects by actor value	rank 39
+1	1 MGEF	magic effects by actor value	rank 40
+1	1 MGEF	magic effects by actor value	rank 41
+1	1 MGEF	magic effects by actor value	rank 42
+1	1 MGEF	magic effects by actor value	rank 43
+1	1 MGEF	magic effects by actor value	rank 44
+1	1 MGEF	magic effects by actor value	rank 45
+1	1 MGEF	magic effects by actor value	rank 47
+1	1 MGEF	magic effects by actor value	rank 48
+1	1 MGEF	magic effects by actor value	rank 49
+16	1 MGEF	magic effects by actor value	rank 5
+1	1 MGEF	magic effects by actor value	rank 50
+1	1 MGEF	magic effects by actor value	rank 51
+1	1 MGEF	magic effects by actor value	rank 52
+1	1 MGEF	magic effects by actor value	rank 53
+1	1 MGEF	magic effects by actor value	rank 54
+1	1 MGEF	magic effects by actor value	rank 55
+1	1 MGEF	magic effects by actor value	rank 56
+1	1 MGEF	magic effects by actor value	rank 57
+1	1 MGEF	magic effects by actor value	rank 58
+1	1 MGEF	magic effects by actor value	rank 59
+1	1 MGEF	magic effects by actor value	rank 60
+1	1 MGEF	magic effects by actor value	rank 61
+1	1 MGEF	magic effects by actor value	rank 62
+1	1 MGEF	magic effects by actor value	rank 63
+1	1 MGEF	magic effects by actor value	rank 64
+1	1 MGEF	magic effects by actor value	rank 65
+1	1 MGEF	magic effects by actor value	rank 66
+1	1 MGEF	magic effects by actor value	rank 67
+1	1 MGEF	magic effects by actor value	rank 68
+16	1 MGEF	magic effects by actor value	the caller's action-points
+13	1 MGEF	magic effects by actor value	the caller's agility
+9	1 MGEF	magic effects by actor value	the caller's carry-weight
+12	1 MGEF	magic effects by actor value	the caller's charisma
+10	1 MGEF	magic effects by actor value	the caller's endurance
+1	1 MGEF	magic effects by actor value	the caller's experience
+73	1 MGEF	magic effects by actor value	the caller's health
+11	1 MGEF	magic effects by actor value	the caller's intelligence
+12	1 MGEF	magic effects by actor value	the caller's luck
+22	1 MGEF	magic effects by actor value	the caller's perception
+31	1 MGEF	magic effects by actor value	the caller's rads
+13	1 MGEF	magic effects by actor value	the caller's strength
+831	1 MGEF	records
+75	1 MGEF	resistance actor value	AVIF
+756	1 MGEF	resistance actor value	zero
+19	1 MGEF	with a VMAD, by archetype	0
+195	1 MGEF	with a VMAD, by archetype	1
+1	1 MGEF	with a VMAD, by archetype	12
+1	1 MGEF	with a VMAD, by archetype	21
+1	1 MGEF	with a VMAD, by archetype	26
+1	1 MGEF	with a VMAD, by archetype	28
+1	1 MGEF	with a VMAD, by archetype	33
+5	1 MGEF	with a VMAD, by archetype	34
+10	1 MGEF	with a VMAD, by archetype	36
+2	1 MGEF	with a VMAD, by archetype	37
+1	1 MGEF	with a VMAD, by archetype	48
+3	1 MGEF	with a VMAD, by archetype	49
+3	1 MGEF	with a VMAD, by archetype	7
+1	1 MGEF	with a VMAD, by archetype	8
+46	1 MGEF	with conditions after DNAM, by archetype	0
+42	1 MGEF	with conditions after DNAM, by archetype	1
+1	1 MGEF	with conditions after DNAM, by archetype	12
+4	1 MGEF	with conditions after DNAM, by archetype	21
+1	1 MGEF	with conditions after DNAM, by archetype	26
+3	1 MGEF	with conditions after DNAM, by archetype	33
+6	1 MGEF	with conditions after DNAM, by archetype	34
+2	1 MGEF	with conditions after DNAM, by archetype	35
+1	1 MGEF	with conditions after DNAM, by archetype	36
+9	1 MGEF	with conditions after DNAM, by archetype	45
+1	1 MGEF	with conditions after DNAM, by archetype	47
+2	1 MGEF	with conditions after DNAM, by archetype	6
+3	1 MGEF	with conditions after DNAM, by archetype	7
+7	1 MGEF	with conditions after DNAM, by archetype	8
+4	1 MGEF	with conditions after DNAM, by archetype	9
+1261	2 ALCH	EFID names	MGEF
+1259	2 ALCH	EFIT area (u32 at 4)	0
+2	2 ALCH	EFIT area (u32 at 4)	1-9
+358	2 ALCH	EFIT duration (u32 at 8)	0
+73	2 ALCH	EFIT duration (u32 at 8)	1-9
+332	2 ALCH	EFIT duration (u32 at 8)	10-59
+40	2 ALCH	EFIT duration (u32 at 8)	3600-86399
+340	2 ALCH	EFIT duration (u32 at 8)	60-599
+58	2 ALCH	EFIT duration (u32 at 8)	600-3599
+60	2 ALCH	EFIT duration (u32 at 8)	86400 or more
+161	2 ALCH	EFIT magnitude (f32 at 0)	0
+189	2 ALCH	EFIT magnitude (f32 at 0)	1
+406	2 ALCH	EFIT magnitude (f32 at 0)	10 to below 100
+38	2 ALCH	EFIT magnitude (f32 at 0)	100 to below 1000
+37	2 ALCH	EFIT magnitude (f32 at 0)	1000 or more
+11	2 ALCH	EFIT magnitude (f32 at 0)	above 0, below 1
+419	2 ALCH	EFIT magnitude (f32 at 0)	above 1, below 10
+226	2 ALCH	archetype 0 entries by shape	0x2 clear, duration 0
+388	2 ALCH	archetype 0 entries by shape	0x2 clear, duration above 0
+25	2 ALCH	archetype 0 entries by shape	0x2 set, duration above 0
+5	2 ALCH	archetype 0 entries on the caller's action-points	0x2 clear, duration 0
+51	2 ALCH	archetype 0 entries on the caller's action-points	0x2 clear, duration above 0
+1	2 ALCH	archetype 0 entries on the caller's agility	0x2 set, duration above 0
+1	2 ALCH	archetype 0 entries on the caller's charisma	0x2 set, duration above 0
+6	2 ALCH	archetype 0 entries on the caller's health	0x2 clear, duration 0
+322	2 ALCH	archetype 0 entries on the caller's health	0x2 clear, duration above 0
+1	2 ALCH	archetype 0 entries on the caller's intelligence	0x2 set, duration above 0
+2	2 ALCH	archetype 0 entries on the caller's perception	0x2 set, duration above 0
+122	2 ALCH	archetype 0 entries on the caller's rads	0x2 clear, duration 0
+15	2 ALCH	archetype 0 entries on the caller's rads	0x2 clear, duration above 0
+2	2 ALCH	effects in the list	0
+55	2 ALCH	effects in the list	1
+6	2 ALCH	effects in the list	10
+103	2 ALCH	effects in the list	2
+72	2 ALCH	effects in the list	3
+17	2 ALCH	effects in the list	4
+14	2 ALCH	effects in the list	5
+40	2 ALCH	effects in the list	6
+19	2 ALCH	effects in the list	7
+18	2 ALCH	effects in the list	8
+6	2 ALCH	effects in the list	9
+639	2 ALCH	entries by archetype	0
+260	2 ALCH	entries by archetype	1
+1	2 ALCH	entries by archetype	21
+6	2 ALCH	entries by archetype	28
+4	2 ALCH	entries by archetype	31
+1	2 ALCH	entries by archetype	33
+331	2 ALCH	entries by archetype	34
+5	2 ALCH	entries by archetype	35
+4	2 ALCH	entries by archetype	37
+3	2 ALCH	entries by archetype	49
+2	2 ALCH	entries by archetype	5
+2	2 ALCH	entries by archetype	6
+1	2 ALCH	entries by archetype	7
+2	2 ALCH	entries by archetype	8
+373	2 ALCH	entries with conditions after EFIT
+352	2 ALCH	records
+614	2 ENCH	EFID names	MGEF
+613	2 ENCH	EFIT area (u32 at 4)	0
+1	2 ENCH	EFIT area (u32 at 4)	10-59
+500	2 ENCH	EFIT duration (u32 at 8)	0
+95	2 ENCH	EFIT duration (u32 at 8)	1-9
+12	2 ENCH	EFIT duration (u32 at 8)	10-59
+6	2 ENCH	EFIT duration (u32 at 8)	60-599
+1	2 ENCH	EFIT duration (u32 at 8)	86400 or more
+90	2 ENCH	EFIT magnitude (f32 at 0)	0
+125	2 ENCH	EFIT magnitude (f32 at 0)	1
+191	2 ENCH	EFIT magnitude (f32 at 0)	10 to below 100
+32	2 ENCH	EFIT magnitude (f32 at 0)	100 to below 1000
+4	2 ENCH	EFIT magnitude (f32 at 0)	1000 or more
+21	2 ENCH	EFIT magnitude (f32 at 0)	above 0, below 1
+151	2 ENCH	EFIT magnitude (f32 at 0)	above 1, below 10
+51	2 ENCH	archetype 0 entries by shape	0x2 clear, duration 0
+64	2 ENCH	archetype 0 entries by shape	0x2 clear, duration above 0
+145	2 ENCH	archetype 0 entries by shape	0x2 set, duration 0
+5	2 ENCH	archetype 0 entries by shape	0x2 set, duration above 0
+15	2 ENCH	archetype 0 entries on the caller's carry-weight	0x2 set, duration 0
+18	2 ENCH	archetype 0 entries on the caller's health	0x2 clear, duration 0
+48	2 ENCH	archetype 0 entries on the caller's health	0x2 clear, duration above 0
+21	2 ENCH	archetype 0 entries on the caller's health	0x2 set, duration 0
+1	2 ENCH	archetype 0 entries on the caller's health	0x2 set, duration above 0
+2	2 ENCH	archetype 0 entries on the caller's perception	0x2 set, duration above 0
+27	2 ENCH	archetype 0 entries on the caller's rads	0x2 clear, duration 0
+15	2 ENCH	archetype 0 entries on the caller's rads	0x2 clear, duration above 0
+10	2 ENCH	archetype 0 entries on the caller's strength	0x2 set, duration 0
+317	2 ENCH	effects in the list	1
+3	2 ENCH	effects in the list	10
+74	2 ENCH	effects in the list	2
+12	2 ENCH	effects in the list	3
+3	2 ENCH	effects in the list	4
+1	2 ENCH	effects in the list	5
+1	2 ENCH	effects in the list	6
+1	2 ENCH	effects in the list	8
+4	2 ENCH	effects in the list	9
+265	2 ENCH	entries by archetype	0
+121	2 ENCH	entries by archetype	1
+1	2 ENCH	entries by archetype	21
+1	2 ENCH	entries by archetype	26
+1	2 ENCH	entries by archetype	31
+19	2 ENCH	entries by archetype	33
+146	2 ENCH	entries by archetype	34
+18	2 ENCH	entries by archetype	35
+20	2 ENCH	entries by archetype	36
+2	2 ENCH	entries by archetype	45
+1	2 ENCH	entries by archetype	48
+1	2 ENCH	entries by archetype	49
+12	2 ENCH	entries by archetype	7
+4	2 ENCH	entries by archetype	8
+2	2 ENCH	entries by archetype	9
+211	2 ENCH	entries with conditions after EFIT
+416	2 ENCH	records
+812	2 SPEL	EFID names	MGEF
+766	2 SPEL	EFIT area (u32 at 4)	0
+1	2 SPEL	EFIT area (u32 at 4)	1-9
+37	2 SPEL	EFIT area (u32 at 4)	10-59
+4	2 SPEL	EFIT area (u32 at 4)	60-599
+4	2 SPEL	EFIT area (u32 at 4)	600-3599
+585	2 SPEL	EFIT duration (u32 at 8)	0
+159	2 SPEL	EFIT duration (u32 at 8)	1-9
+39	2 SPEL	EFIT duration (u32 at 8)	10-59
+9	2 SPEL	EFIT duration (u32 at 8)	3600-86399
+8	2 SPEL	EFIT duration (u32 at 8)	60-599
+7	2 SPEL	EFIT duration (u32 at 8)	600-3599
+5	2 SPEL	EFIT duration (u32 at 8)	86400 or more
+116	2 SPEL	EFIT magnitude (f32 at 0)	0
+138	2 SPEL	EFIT magnitude (f32 at 0)	1
+226	2 SPEL	EFIT magnitude (f32 at 0)	10 to below 100
+57	2 SPEL	EFIT magnitude (f32 at 0)	100 to below 1000
+34	2 SPEL	EFIT magnitude (f32 at 0)	1000 or more
+53	2 SPEL	EFIT magnitude (f32 at 0)	above 0, below 1
+188	2 SPEL	EFIT magnitude (f32 at 0)	above 1, below 10
+427	2 SPEL	SPIT size	36
+112	2 SPEL	archetype 0 entries by shape	0x2 clear, duration 0
+129	2 SPEL	archetype 0 entries by shape	0x2 clear, duration above 0
+37	2 SPEL	archetype 0 entries by shape	0x2 set, duration 0
+8	2 SPEL	archetype 0 entries by shape	0x2 set, duration above 0
+2	2 SPEL	archetype 0 entries on the caller's action-points	0x2 clear, duration 0
+1	2 SPEL	archetype 0 entries on the caller's agility	0x2 set, duration above 0
+55	2 SPEL	archetype 0 entries on the caller's health	0x2 clear, duration 0
+85	2 SPEL	archetype 0 entries on the caller's health	0x2 clear, duration above 0
+1	2 SPEL	archetype 0 entries on the caller's health	0x2 set, duration above 0
+1	2 SPEL	archetype 0 entries on the caller's perception	0x2 set, duration 0
+3	2 SPEL	archetype 0 entries on the caller's perception	0x2 set, duration above 0
+33	2 SPEL	archetype 0 entries on the caller's rads	0x2 clear, duration 0
+43	2 SPEL	archetype 0 entries on the caller's rads	0x2 clear, duration above 0
+1	2 SPEL	effects in the list	0
+274	2 SPEL	effects in the list	1
+4	2 SPEL	effects in the list	10
+65	2 SPEL	effects in the list	2
+32	2 SPEL	effects in the list	3
+28	2 SPEL	effects in the list	4
+9	2 SPEL	effects in the list	5
+6	2 SPEL	effects in the list	6
+5	2 SPEL	effects in the list	7
+3	2 SPEL	effects in the list	9
+286	2 SPEL	entries by archetype	0
+148	2 SPEL	entries by archetype	1
+3	2 SPEL	entries by archetype	11
+3	2 SPEL	entries by archetype	12
+3	2 SPEL	entries by archetype	18
+4	2 SPEL	entries by archetype	21
+1	2 SPEL	entries by archetype	25
+2	2 SPEL	entries by archetype	28
+1	2 SPEL	entries by archetype	31
+12	2 SPEL	entries by archetype	33
+281	2 SPEL	entries by archetype	34
+33	2 SPEL	entries by archetype	35
+1	2 SPEL	entries by archetype	36
+2	2 SPEL	entries by archetype	37
+17	2 SPEL	entries by archetype	45
+3	2 SPEL	entries by archetype	47
+2	2 SPEL	entries by archetype	48
+3	2 SPEL	entries by archetype	49
+1	2 SPEL	entries by archetype	6
+1	2 SPEL	entries by archetype	7
+3	2 SPEL	entries by archetype	8
+2	2 SPEL	entries by archetype	9
+362	2 SPEL	entries with conditions after EFIT
+427	2 SPEL	records
+2	3 ALCH	ENIT addiction (FormID at 8) and chance (f32 at 12)	SPEL	0
+48	3 ALCH	ENIT addiction (FormID at 8) and chance (f32 at 12)	SPEL	above 0, below 1
+298	3 ALCH	ENIT addiction (FormID at 8) and chance (f32 at 12)	zero	0
+4	3 ALCH	ENIT addiction (FormID at 8) and chance (f32 at 12)	zero	above 0, below 1
+343	3 ALCH	ENIT flag bits set	0x00000001
+280	3 ALCH	ENIT flag bits set	0x00000002
+23	3 ALCH	ENIT flag bits set	0x00010000
+299	3 ALCH	ENIT word at 16	SNDR
+53	3 ALCH	ENIT word at 16	zero
+3	3 ALCH	addiction spells by their effects	3
+8	3 ALCH	addiction spells by their effects	4
+1	3 ALCH	addiction spells by their effects	9
+12	3 ALCH	addiction spells' entries by archetype	0
+11	3 ALCH	addiction spells' entries by archetype	1
+27	3 ALCH	addiction spells' entries by archetype	34
+12	3 ALCH	distinct addiction spells
+628	4 NPC_	SPLO names	SPEL
+475	4 NPC_	records with SPLO
+126	4 RACE	SPLO names	SPEL
+91	4 RACE	records with SPLO
+3	5 conditions by function and host record type	214	ENCH
+29	5 conditions by function and host record type	214	INFO
+10	5 conditions by function and host record type	214	MGEF
+33	5 conditions by function and host record type	214	PERK
+2	5 conditions by function and host record type	214	QUST
+9	5 conditions by function and host record type	214	SPEL
+6	5 conditions by function and host record type	214	TERM
+4	5 conditions by function and host record type	264	INFO
+5	5 conditions by function and host record type	264	PACK
+96	5 conditions by function and host record type	47	INFO
+7	5 conditions by function and host record type	47	QUST
+2	5 conditions by function and host record type	510	INFO
+1	5 conditions by function and host record type	510	MESG
+2	5 conditions by function and host record type	510	QUST
+6	5 conditions by function and host record type	72	IDLE
+1	5 conditions by function and host record type	72	INFO
+19	5 conditions by function and host record type	72	PERK
+1	5 conditions by function and host record type	72	QUST
+92	5 conditions by function whose parameter 1 names	214	MGEF
+9	5 conditions by function whose parameter 1 names	264	SPEL
+103	5 conditions by function whose parameter 1 names	47	ALCH
+5	5 conditions by function whose parameter 1 names	510	ALCH
+8	5 conditions by function whose parameter 1 names	72	ALCH
+12	5 conditions by function whose parameter 1 names	72	ENCH
+7	5 conditions by function whose parameter 1 names	72	SPEL
+55096	5 records with conditions read
+4	6 GMST	editor IDs holding	addict
+46	6 GMST	editor IDs holding	rad
+1	6 GMST	editor IDs holding	withdraw

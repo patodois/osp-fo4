@@ -413,7 +413,7 @@ health, and the number of hits. Next: the measurement request at the end of spec
 Effects: chems, food, radiation and addiction (spec/effects.md; mechanics step 5): the effect model
 (`fo4_vm::effects`, `--effects` with the actor-value store) applies the effect lists of consumed ingestibles and
 cast spells to the store, each entry with the record's magnitude and duration (`fo4_plugin::effects`, censused in
-`spec/effect-census.txt`). Nothing is measured: durations on the real clock, the layer of each kind of change
+`spec/magic-effect-census.txt`). Nothing is measured: durations on the real clock, the layer of each kind of change
 (modifier for flag 0x2, a rate or one change on the layer the caller names), the sign of flag 0x4, stacking, the
 order within a list, conditions evaluated as an entry applies, the rads cut of the player's health, the addiction
 chance with a declared source, `AddSpell` and the spell natives, the spells at the start, and functions 214 and 264
