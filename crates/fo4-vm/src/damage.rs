@@ -31,6 +31,7 @@
 use crate::{
     avstore::{Holder, Role, Used},
     data::key_record,
+    effects::Eval,
     fight::{self, Raised},
     host::{NativeCall, Reply},
     rules,
@@ -690,6 +691,78 @@ fn resistance(
     Ok(sum)
 }
 
+/// The attacker's damage-dealt entry point on `d` (`crate::perks`): `d`
+/// unchanged with the perk model off.
+fn perk_dealt(
+    store: &Store,
+    w: &mut World,
+    attacker: ObjId,
+    d: f64,
+    rs: &mut Vec<&'static str>,
+    eval: &mut Eval<'_>,
+) -> Result<f64, String> {
+    if !w.perks.sw.on {
+        return Ok(d);
+    }
+    let a =
+        holder(w, attacker).ok_or("the attacker is not a placed actor: its perks are not known")?;
+    let site = (
+        w.perks.sw.damage_dealt,
+        rules::PERK_DAMAGE_DEALT,
+        "--perk-damage-dealt",
+    );
+    let max = store.limits.max_memory;
+    let got = crate::perks::apply_point(
+        store,
+        max,
+        w,
+        crate::perks::Role::DamageDealt,
+        &a,
+        d,
+        site,
+        eval,
+    )?;
+    if got.entries > 0 {
+        rs.extend(got.rules);
+    }
+    Ok(got.value)
+}
+
+/// The target's damage-taken entry point on the loss.
+fn perk_taken(
+    store: &Store,
+    w: &mut World,
+    who: &Holder,
+    loss: f64,
+    rs: &mut Vec<&'static str>,
+    eval: &mut Eval<'_>,
+) -> Result<f64, String> {
+    if !w.perks.sw.on {
+        return Ok(loss);
+    }
+    let site = (
+        w.perks.sw.damage_taken,
+        rules::PERK_DAMAGE_TAKEN,
+        "--perk-damage-taken",
+    );
+    let max = store.limits.max_memory;
+    let got = crate::perks::apply_point(
+        store,
+        max,
+        w,
+        crate::perks::Role::DamageTaken,
+        who,
+        loss,
+        site,
+        eval,
+    )?;
+    if got.entries > 0 {
+        rs.extend(got.rules);
+    }
+    Ok(got.value)
+}
+
+#[allow(clippy::too_many_arguments)]
 fn compute(
     store: &Store,
     w: &mut World,
@@ -698,14 +771,15 @@ fn compute(
     who: &Holder,
     kind: &Kind,
     used: &mut Used,
-) -> Result<Calc, &'static str> {
+    eval: &mut Eval<'_>,
+) -> Result<Calc, String> {
     let max = store.limits.max_memory;
     let sw = w.damage.sw.clone();
     let mut rs = Vec::new();
     match kind {
-        Kind::Unknown => {
-            Err("the caller's hit gives no damage (--assume-hit): the loss is not determined")
-        }
+        Kind::Unknown => Err(
+            "the caller's hit gives no damage (--assume-hit): the loss is not determined".into(),
+        ),
         Kind::Weapon(k) => {
             let b = Budget::new(max);
             let (r, p) = store
@@ -721,10 +795,12 @@ fn compute(
                 "a weapon with typed damage (DAMA): how its record's damage becomes a hit's is not established"
             } else {
                 "how a weapon record's base damage becomes a hit's D is not established (E2 lost 6.6 at resistance 0 from a weapon whose record stores 8)"
-            })
+            }
+            .into())
         }
         Kind::Physical(d) => {
             let av = sw.resist.clone().ok_or("no resistance actor value named")?;
+            let d = &perk_dealt(store, w, attacker, *d, &mut rs, eval)?;
             let r = resistance(store, w, who, &av, None, &mut rs, used)?;
             let ap = w.player == Some(attacker);
             let tp = w.player == Some(target);
@@ -733,7 +809,7 @@ fn compute(
                 Ok(()) => rs.push(rules::DAMAGE_PHYSICAL_E2),
                 Err(why) => {
                     if !sw.outside_e2 {
-                        return Err(why);
+                        return Err(why.into());
                     }
                     rs.push(rules::DAMAGE_PHYSICAL_OUTSIDE_E2);
                     if bound {
@@ -741,6 +817,7 @@ fn compute(
                     }
                 }
             }
+            let loss = perk_taken(store, w, who, loss, &mut rs, eval)?;
             Ok(Calc {
                 d: *d,
                 r,
@@ -755,9 +832,11 @@ fn compute(
                 .find(|x| x.damage_type == *t)
                 .cloned()
                 .ok_or("a damage type the caller does not name (--damage-type): its resistance and settings are not read")?;
+            let d = &perk_dealt(store, w, attacker, *d, &mut rs, eval)?;
             let r = resistance(store, w, who, &rule.resist, Some(t), &mut rs, used)?;
             let (loss, _) = rule.formula.loss(*d, r)?;
             rs.push(rules::DAMAGE_TYPED_FORMULA);
+            let loss = perk_taken(store, w, who, loss, &mut rs, eval)?;
             Ok(Calc {
                 d: *d,
                 r,
@@ -809,15 +888,21 @@ pub fn attack(
             .get(&Role::Health)
             .cloned()
             .ok_or("the health actor value is not named (--actor-value-role health)")?;
-        let calc = compute(
-            store,
-            &mut vm.world,
-            attacker,
-            target,
-            &who,
-            kind,
-            &mut used,
-        );
+        let calc = {
+            let Vm { host, world, .. } = &mut *vm;
+            let mut eval = |w: &mut World,
+                            h: &Holder,
+                            l: &[fo4_plugin::condition::Condition],
+                            p: usize,
+                            f: &str,
+                            u: &mut Used| {
+                host.conditions(w, h, l, p, f, u)
+                    .unwrap_or_else(|| crate::effects::no_facts(w, h, l, p, f, u))
+            };
+            compute(
+                store, world, attacker, target, &who, kind, &mut used, &mut eval,
+            )
+        };
         let avs = &mut vm.world.runstate.avs;
         let (text, health) = match &calc {
             Ok(c) => {

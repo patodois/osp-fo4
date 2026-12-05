@@ -1704,6 +1704,21 @@ impl Facts for RunFacts<'_, '_> {
         crate::effects::advance(self.w);
         self.w.runstate.avs.value(store, max, &h, av, used)
     }
+    fn base_actor_value(
+        &mut self,
+        who: &cond::Party,
+        av: &str,
+        used: &mut std::collections::BTreeSet<&'static str>,
+    ) -> Result<f32, &'static str> {
+        if !self.w.runstate.avs.on {
+            return Err("the actor-value store is off (--actor-values)");
+        }
+        let (store, max) = (self.data.store, self.data.max_memory);
+        self.w
+            .runstate
+            .avs
+            .base_value(store, max, &cond::holder(who), av, used)
+    }
     fn level(
         &mut self,
         who: &cond::Party,
@@ -1767,6 +1782,12 @@ impl Facts for RunFacts<'_, '_> {
             return Err("the run's perk changes are not kept (--perks-base off)");
         }
         let actor = crate::condstate::party_key(who);
+        if self.w.perks.sw.run_actors {
+            // `perk_run_actors_v1`: the perk model's changes on actors.
+            if let Some((on, _)) = self.w.perks.changes.get(&(actor.clone(), perk.to_string())) {
+                return Ok(*on);
+            }
+        }
         if *who == cond::Party::Player {
             if let Some(v) = self.w.runstate.player_perks.get(perk) {
                 return Ok(*v);
@@ -2991,25 +3012,49 @@ impl QuestHost<'_> {
     /// run's facts, run-on 0 the effect's target.
     fn effects_native(&self, c: &NativeCall, w: &mut World) -> Option<Reply> {
         let h = self;
-        let mut eval = |w: &mut World,
-                        who: &crate::avstore::Holder,
-                        list: &[fo4_plugin::condition::Condition],
-                        plugin: usize,
-                        file: &str,
-                        used: &mut crate::avstore::Used|
-         -> cond::Truth {
-            let mut f = RunFacts::of(h, w, None, None);
-            f.effect_target = Some(match who {
-                crate::avstore::Holder::Player => cond::Party::Player,
-                crate::avstore::Holder::Ref(k) => cond::Party::Record(k.clone()),
-            });
-            let ctx = Context {
-                order: h.data.store.order(),
-                plugin,
-            };
-            cond::eval_list_with(list, ctx, file, &mut f, cond::Combine::OrGroups, used)
-        };
+        let mut eval =
+            |w: &mut World,
+             who: &crate::avstore::Holder,
+             list: &[fo4_plugin::condition::Condition],
+             plugin: usize,
+             file: &str,
+             used: &mut crate::avstore::Used|
+             -> cond::Truth { h.run_conditions(w, who, list, plugin, file, used) };
         crate::effects::native(h.data.store, h.data.max_memory, c, w, &mut eval)
+    }
+    /// A condition list evaluated with the run's facts, run-on 0 `who`.
+    fn run_conditions(
+        &self,
+        w: &mut World,
+        who: &crate::avstore::Holder,
+        list: &[fo4_plugin::condition::Condition],
+        plugin: usize,
+        file: &str,
+        used: &mut crate::avstore::Used,
+    ) -> cond::Truth {
+        let mut f = RunFacts::of(self, w, None, None);
+        f.effect_target = Some(match who {
+            crate::avstore::Holder::Player => cond::Party::Player,
+            crate::avstore::Holder::Ref(k) => cond::Party::Record(k.clone()),
+        });
+        let ctx = Context {
+            order: self.data.store.order(),
+            plugin,
+        };
+        cond::eval_list_with(list, ctx, file, &mut f, cond::Combine::OrGroups, used)
+    }
+    /// `crate::perks::native`, with the same facts.
+    fn perks_native(&self, c: &NativeCall, w: &mut World) -> Option<Reply> {
+        let h = self;
+        let mut eval =
+            |w: &mut World,
+             who: &crate::avstore::Holder,
+             list: &[fo4_plugin::condition::Condition],
+             plugin: usize,
+             file: &str,
+             used: &mut crate::avstore::Used|
+             -> cond::Truth { h.run_conditions(w, who, list, plugin, file, used) };
+        crate::perks::native(h.data.store, h.data.max_memory, c, w, &mut eval)
     }
 }
 
@@ -3050,11 +3095,29 @@ impl Host for QuestHost<'_> {
         // The fight's registrations and the natives that read its events,
         // when a caller turned them on (`crate::fight`); off, recorded as
         // before.
+        // The perk model's AddPerk, RemovePerk, HasPerk on actors and the
+        // XP entry point, when a caller turned it on (`crate::perks`); off,
+        // recorded as before.
+        if w.perks.sw.on {
+            let reply = self.perks_native(c, w);
+            for u in std::mem::take(&mut w.perks.used) {
+                self.using(u);
+            }
+            for u in std::mem::take(&mut w.effects.used) {
+                self.using(u);
+            }
+            if let Some(r) = reply {
+                return r;
+            }
+        }
         // The effect model's consumption, casts and spell natives, when a
         // caller turned it on (`crate::effects`); off, recorded as before.
         if w.effects.sw.on {
             let reply = self.effects_native(c, w);
             for u in std::mem::take(&mut w.effects.used) {
+                self.using(u);
+            }
+            for u in std::mem::take(&mut w.perks.used) {
                 self.using(u);
             }
             if let Some(r) = reply {
@@ -3200,6 +3263,17 @@ impl Host for QuestHost<'_> {
     }
     fn rules(&self) -> &[&'static str] {
         &self.used
+    }
+    fn conditions(
+        &mut self,
+        world: &mut World,
+        subject: &crate::avstore::Holder,
+        list: &[fo4_plugin::condition::Condition],
+        plugin: usize,
+        file: &str,
+        used: &mut crate::avstore::Used,
+    ) -> Option<cond::Truth> {
+        Some(self.run_conditions(world, subject, list, plugin, file, used))
     }
     fn reference_disabled(
         &mut self,

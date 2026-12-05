@@ -274,6 +274,11 @@ template gives which trait is not established.
 | 214 | 1 while the subject has the magic effect of parameter 1 active in the effect model (`--effects`; [effects.md](effects.md)), then at the start its base's and race's `SPLO` spells (`--effect-start-spell-lists`) | an application whose conditions or end are open; the start state without its switch; templates |
 | 264 | 1 while the subject has the spell of parameter 1 in the effect model (`AddSpell`, `RemoveSpell`, an addiction), then at the start the `SPLO` lists | an addiction drawn without a seed; the start state without its switch; templates |
 | 391 | never: a named placeholder (the player's first-person check; the camera is a person's choice the run does not hold) | always (`--assume-cond 391=VALUE` still answers) |
+| 277 | the subject's base value of the actor value parameter 1 names (an AVIF), from the actor-value store (`--actor-values`): what a `SetValue` gave, else the records | a derived role, the XP actor value, a value the run left open; without the store |
+
+Function 277 was added by the perk step (`cond_fn_277_base_actor_value_v1`, [perks.md](perks.md)): the
+earlier games' public condition function index names it the base actor value check, and every perk's own
+conditions in our census ask it with an AVIF ([perk-census.txt](perk-census.txt), section 1).
 
 Functions 214 and 264 were added by the effect step (`cond_fn_214_magic_effect_v1`, `cond_fn_264_spell_v1`):
 their first parameter names a MGEF, respectively a SPEL, in every condition of the effect census

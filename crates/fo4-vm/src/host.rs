@@ -58,6 +58,20 @@ pub trait Host {
     ) -> Option<Result<bool, &'static str>> {
         None
     }
+    /// A condition list evaluated with the host's facts, run-on 0 `subject`
+    /// (the perk model's condition tabs, `crate::perks`): `None` when the
+    /// host keeps no facts.
+    fn conditions(
+        &mut self,
+        _world: &mut World,
+        _subject: &crate::avstore::Holder,
+        _list: &[fo4_plugin::condition::Condition],
+        _plugin: usize,
+        _file: &str,
+        _used: &mut crate::avstore::Used,
+    ) -> Option<crate::cond::Truth> {
+        None
+    }
 }
 
 /// A host that provides no native.

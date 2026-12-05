@@ -336,30 +336,58 @@ impl ActorValues {
         direct: bool,
         used: &mut Used,
     ) -> Result<f64, &'static str> {
+        // The rules are kept only when the reward is taken (as before the
+        // split).
+        let mut mine = Used::new();
+        let got = self
+            .reward_gain(store, max, n, direct, &mut mine)
+            .and_then(|gain| self.add_xp(gain, &mut mine).map(|()| gain));
+        match got {
+            Ok(_) => used.extend(mine),
+            Err(_) => {
+                mine.remove(rules::AV_REWARD_XP);
+                used.extend(mine);
+                self.open_xp()
+            }
+        }
+        got
+    }
+    /// The XP a reward gives ([`reward_xp`]), the store unchanged.
+    pub fn reward_gain(
+        &mut self,
+        store: &Store,
+        max: u64,
+        n: f64,
+        direct: bool,
+        used: &mut Used,
+    ) -> Result<f64, &'static str> {
+        self.xp.ok_or("the player's XP is not known")?;
+        let int = if direct {
+            0.0
+        } else {
+            let k = self
+                .roles
+                .get(&Role::Intelligence)
+                .cloned()
+                .ok_or("Intelligence is not named (--actor-value-role intelligence)")?;
+            f64::from(self.value(store, max, &Holder::Player, &k, used)?)
+        };
+        used.insert(rules::AV_REWARD_XP);
+        Ok(reward_xp(n, direct, int))
+    }
+    /// `gain` more XP and the level the curve gives
+    /// (`av_xp_level_curve_v1`); on an error the XP and the level are open.
+    pub fn add_xp(&mut self, gain: f64, used: &mut Used) -> Result<(), &'static str> {
         let got = (|| {
-            let xp = self.xp.ok_or("the player's XP is not known")?;
-            let int = if direct {
-                0.0
-            } else {
-                let k = self
-                    .roles
-                    .get(&Role::Intelligence)
-                    .cloned()
-                    .ok_or("Intelligence is not named (--actor-value-role intelligence)")?;
-                f64::from(self.value(store, max, &Holder::Player, &k, used)?)
-            };
-            let gain = reward_xp(n, direct, int);
-            let total = xp + gain;
-            let level = level_for_xp(total)?;
-            Ok((gain, total, level))
+            let total = self.xp.ok_or("the player's XP is not known")? + gain;
+            Ok((total, level_for_xp(total)?))
         })();
         match got {
-            Ok((gain, total, level)) => {
+            Ok((total, level)) => {
                 self.xp = Some(total);
                 self.player_level = Some(level);
-                used.insert(rules::AV_REWARD_XP);
                 used.insert(rules::AV_XP_LEVEL_CURVE);
-                Ok(gain)
+                Ok(())
             }
             Err(why) => {
                 self.open_xp();

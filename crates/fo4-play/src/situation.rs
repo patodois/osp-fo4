@@ -9,8 +9,10 @@
 //! `--inventories` on, one with `av` or `level` lines its `--actor-values`,
 //! when the run's switches give what those models need (`--player-base`,
 //! and for the store its six `--actor-value-role` lines); else those lines
-//! are reported as not applied ([`Given`]). What the engine has no state for yet
-//! (perks, factions, globals, locks, weather, the hour) is
+//! are reported as not applied ([`Given`]). A `perk` line is the perk
+//! model's `--set-perk player PERK` when the run's switches have `--perks`,
+//! else not applied. What the engine has no state for yet
+//! (factions, globals, locks, weather, the hour) is
 //! accepted and reported as not applied, never dropped in silence. The measuring harness turns the same file into a
 //! console batch for the real game, so both sides reach the situation by a
 //! fresh state and the same forced changes.
@@ -131,6 +133,8 @@ pub struct Given {
     pub player_base: bool,
     /// `--actor-value-role` is given for every role the store measures.
     pub roles: bool,
+    /// `--perks` is among the switches (the perk model, `fo4_vm::perks`).
+    pub perks: bool,
 }
 
 impl Given {
@@ -143,6 +147,7 @@ impl Given {
             .map(|w| w[1].as_str())
             .collect();
         Given {
+            perks: switches.iter().any(|x| x == "--perks"),
             player_base: switches.iter().any(|x| x == "--player-base"),
             roles: fo4_vm::avstore::Role::ALL
                 .iter()
@@ -161,6 +166,8 @@ impl Given {
     }
 }
 
+/// Why a `perk` line is not applied without the perk model.
+const NO_PERKS: &str = "the perk model is the run's --perks (with --actor-values, --perks-base and --player-base-object), which the run's switches do not give";
 /// Why an `item` line is not applied without the player's base.
 const NO_BASE: &str = "the inventory model needs the run's --player-base EDITOR_ID, which play_setup's data does not give (MISSING.txt, item 4)";
 /// Why an `av` or `level` line is not applied without the store's needs.
@@ -531,8 +538,12 @@ impl Situation {
                         p[1].to_string(),
                         format!("{}@0", p[2]),
                     ]),
+                    Directive::Perk(_) if !given.perks => Applied::NotApplied(NO_PERKS),
+                    Directive::Perk(p) => Applied::Applied(
+                        vec!["--set-perk".into(), "player".into(), p.key.clone()],
+                        "the perk model's AddPerk at the start, as addperk gives it; the model is the run's --perks",
+                    ),
                     Directive::Global(..)
-                    | Directive::Perk(_)
                     | Directive::Faction(..)
                     | Directive::Lock(..)
                     | Directive::Weather(_)
@@ -760,6 +771,7 @@ mod tests {
     const ALL: Given = Given {
         player_base: true,
         roles: true,
+        perks: false,
     };
 
     fn scratch(tag: &str) -> PathBuf {
@@ -844,6 +856,19 @@ mod tests {
             .count();
         // global, perk, faction, unlock, weather, hour.
         assert_eq!(not, 6);
+        // With the perk model among the switches, the perk line is its
+        // AddPerk at the start.
+        let with = s.jump_lines(Given { perks: true, ..ALL });
+        assert!(with
+            .iter()
+            .any(|l| l.starts_with("JUMP applied: perk ") && l.contains("-> --set-perk player ")));
+        assert_eq!(
+            with.iter()
+                .filter(|l| l.starts_with("JUMP not applied: "))
+                .count(),
+            5
+        );
+        assert!(Given::of(&["--perks".to_string()]).perks);
         assert!(!lines.iter().any(|l| l.contains("--assume-actor-value")));
         assert!(lines.contains(&"JUMP applied: level 5 -> --player-level 5 (the actor-value store's player level, as setlevel sets it; the store is the run's --actor-values)".to_string()));
         assert!(lines.contains(&"JUMP applied: av player test.esm:00000C01/Health 100 -> --set-actor-value player test.esm:00000C01 100 (the actor-value store's base, as setav sets it; the store is the run's --actor-values)".to_string()));
@@ -869,6 +894,7 @@ mod tests {
         let base = Given {
             player_base: true,
             roles: false,
+            perks: false,
         };
         let lines = s.jump_lines(base);
         assert_eq!(not(&lines), 6 + 2);
@@ -949,7 +975,8 @@ mod tests {
             Given::of(&store_switches()[..2]),
             Given {
                 player_base: true,
-                roles: false
+                roles: false,
+                perks: false
             }
         );
         let t = fo4_vm::track::Track::parse(&std::fs::read_to_string(&track).unwrap()).unwrap();

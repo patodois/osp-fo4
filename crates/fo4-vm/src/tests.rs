@@ -23,6 +23,7 @@ mod matchfill;
 mod museum;
 mod onward;
 mod open2;
+mod perks;
 mod quest;
 mod scene;
 mod scev;

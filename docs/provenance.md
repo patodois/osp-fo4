@@ -1170,3 +1170,15 @@ bytes, ALCH `ENIT` of 20 bytes with the addiction spell at 8 and its chance at 1
 winning records (`magic_effect_census`, counts and bands in [spec/magic-effect-census.txt](../spec/magic-effect-census.txt)). Nothing
 about what the game does with effects is measured; every use is a pending rule. No editor, definition file, other
 implementation, game executable or game run was opened or searched for.
+
+The perk step's reader (`fo4_plugin::perks`, [spec/perks.md](../spec/perks.md)) cites fopdoc's Fallout New Vegas
+and Fallout 3 PERK pages (https://tes5edit.github.io/fopdoc/FalloutNV/Records/PERK.html,
+https://tes5edit.github.io/fopdoc/Fallout3/Records/PERK.html) for the perk `DATA`, `PRKE`, the three entry types,
+`PRKC`, `EPFT` 1 and 4, `EPF2`, `EPF3` and `PRKF`: fopdoc's Fallout 4 PERK address returns 404, and the UESP and the
+Creation Kit wiki refused automated reads. What Fallout 4 adds (the 6-byte stage `DATA`, `EPFT` 5 and 8, `EPFB`, the
+own conditions before `DATA`, `NNAM`) is our own reading of the winning records (`perk_census`, counts in
+[spec/perk-census.txt](../spec/perk-census.txt)). Condition function 277 cites fopdoc's CTDA page (the earlier
+games' index). Which entry point index is which number is the caller's assumption, read by the caller from the
+editor ids of the perks using each index and kept outside the repository. Nothing about what the game does with
+perks is measured; every use is a pending rule. No editor, definition file, other implementation, game executable
+or game run was opened or searched for.

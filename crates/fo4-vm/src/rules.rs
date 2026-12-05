@@ -169,7 +169,7 @@ pub const XESP_BIT1: &str = "xesp_flag_bit1_not_presence_v1";
 pub const XESP_PROPAGATES: &str = "xesp_script_change_propagates_v1";
 
 /// Every rule above.
-pub const ALL: [&str; 278] = [
+pub const ALL: [&str; 300] = [
     ARITHMETIC,
     COMPARE,
     NOT_COPY_CAST,
@@ -448,6 +448,28 @@ pub const ALL: [&str; 278] = [
     INVENTORY_WEAPON_AMMO_TWO_DRAWS,
     INVENTORY_MAX_COUNT_FIRST_GAVE,
     COND_FN_391_FIRST_PERSON,
+    PERK_MODEL,
+    PERK_POINTS_CALLER,
+    PERK_FN_SET,
+    PERK_FN_ADD,
+    PERK_FN_MULTIPLY,
+    PERK_FN_ADD_AV_MULT,
+    PERK_FN_SET_AV_MULT,
+    PERK_FN_MULTIPLY_AV_MULT,
+    PERK_FN_MULTIPLY_ONE_PLUS_AV_MULT,
+    PERK_ENTRY_ORDER_PRIORITY,
+    PERK_ENTRY_RANK,
+    PERK_TAB_OWNER,
+    PERK_ABILITIES,
+    PERK_ABILITY_ARCHETYPE_34,
+    PERK_RUN_ACTORS,
+    PERK_REQUIREMENTS,
+    PERK_DAMAGE_DEALT,
+    PERK_DAMAGE_TAKEN,
+    PERK_XP_GAIN,
+    PERK_EFFECT_MAGNITUDE,
+    PERK_EFFECT_DURATION,
+    COND_FN_277_BASE_ACTOR_VALUE,
 ];
 
 /// The rules of E1 and AV1 (`supported`: measured in the running game and
@@ -1480,3 +1502,122 @@ pub const INVENTORY_MAX_COUNT_FIRST_GAVE: &str = "inventory_leveled_max_count_fi
 /// camera (1 in first person); the run holds no camera, so its conditions
 /// stay undetermined with that reason (a named placeholder).
 pub const COND_FN_391_FIRST_PERSON: &str = "cond_fn_391_first_person_placeholder_v1";
+
+/// Pending: With quest_run --perks (with --actor-values and --perks-base; off
+/// by default), the perks a holder holds are its untemplated base's PRKR plus
+/// the run's AddPerk and RemovePerk, and each held perk's entries are read
+/// from its PERK record (PRKE type, rank byte and priority; DATA; EPFT, EPFD
+/// and the condition tabs); a templated base's perks, and an actor's the run
+/// changed without --perk-run-actors, are open.
+pub const PERK_MODEL: &str = "perk_model_records_v1";
+
+/// Pending: Which entry point index is on which number (damage dealt, damage
+/// taken, XP, effect magnitude, effect duration and the others) is the
+/// caller's assumption (--perk-entry-point ROLE N; --perk-entry-points-
+/// unnamed-other reads every index it does not name as on none of the
+/// modelled numbers); without it a holder with an entry on an unnamed index
+/// leaves the number open.
+pub const PERK_POINTS_CALLER: &str = "perk_entry_point_roles_caller_v1";
+
+/// Pending: With --perk-fn-set, an entry point entry with function code 1 and
+/// one float (EPFT 1) sets the number to the float.
+pub const PERK_FN_SET: &str = "perk_fn_1_set_v1";
+
+/// Pending: With --perk-fn-add, an entry point entry with function code 2 and
+/// one float adds the float to the number.
+pub const PERK_FN_ADD: &str = "perk_fn_2_add_v1";
+
+/// Pending: With --perk-fn-multiply, an entry point entry with function code
+/// 3 and one float multiplies the number by the float.
+pub const PERK_FN_MULTIPLY: &str = "perk_fn_3_multiply_v1";
+
+/// Pending: With --perk-fn-add-av-mult, an entry with function code 5 and
+/// EPFT 8 (an AVIF and a float) adds the holder's value of the actor value
+/// times the float.
+pub const PERK_FN_ADD_AV_MULT: &str = "perk_fn_5_add_av_mult_v1";
+
+/// Pending: With --perk-fn-set-av-mult, an entry with function code 12 and
+/// EPFT 8 sets the number to the holder's value of the actor value times the
+/// float.
+pub const PERK_FN_SET_AV_MULT: &str = "perk_fn_12_set_av_mult_v1";
+
+/// Pending: With --perk-fn-multiply-av-mult, an entry with function code 13
+/// and EPFT 8 multiplies the number by the holder's value of the actor value
+/// times the float.
+pub const PERK_FN_MULTIPLY_AV_MULT: &str = "perk_fn_13_multiply_av_mult_v1";
+
+/// Pending: With --perk-fn-multiply-one-plus-av-mult, an entry with function
+/// code 14 and EPFT 8 multiplies the number by 1 plus the holder's value of
+/// the actor value times the float.
+pub const PERK_FN_MULTIPLY_ONE_PLUS_AV_MULT: &str = "perk_fn_14_multiply_one_plus_av_mult_v1";
+
+/// Pending: With --perk-entry-order-priority, held entries on one entry point
+/// whose functions do not commute (a set among them, or adding and
+/// multiplying together) apply in ascending PRKE priority, then by perk and
+/// entry; entries that all add, or all multiply, need no order (the data
+/// decides); without the switch a mix is open.
+pub const PERK_ENTRY_ORDER_PRIORITY: &str = "perk_entry_order_priority_v1";
+
+/// Pending: With --perk-entry-rank, an entry whose PRKE rank byte is not 0
+/// applies only while the holder's rank in the perk, counted from 0 (PRKR's
+/// rank byte, plus one a further AddPerk), equals the byte; without the
+/// switch such an entry leaves the number open.
+pub const PERK_ENTRY_RANK: &str = "perk_entry_rank_v1";
+
+/// Pending: With --perk-tab-owner, an entry point entry's condition tab whose
+/// run-on byte is 0 is evaluated with the perk's holder as the subject (the
+/// run's facts); a false tab skips the entry, an undetermined one leaves the
+/// number open with its reason; tabs with another run-on byte stay open.
+pub const PERK_TAB_OWNER: &str = "perk_tab_run_on_0_owner_v1";
+
+/// Pending: With --perk-abilities (and --effects), a perk's ability entry
+/// (PRKE type 1) applies its spell's entries while the perk is held: an
+/// archetype 0 entry moves the modifier of its actor value by its magnitude
+/// (sign as the effect model reads it) from the AddPerk until a RemovePerk;
+/// without the switch the actor values its spell names are open.
+pub const PERK_ABILITIES: &str = "perk_abilities_while_held_v1";
+
+/// Pending: With --perk-ability-archetype-34, an ability's entry whose magic
+/// effect has archetype 34 and names an actor value is read as archetype 0
+/// under perk_abilities_while_held_v1.
+pub const PERK_ABILITY_ARCHETYPE_34: &str = "perk_ability_archetype_34_as_0_v1";
+
+/// Pending: With --perk-run-actors, AddPerk and RemovePerk on an actor other
+/// than the player change the perk model's state, and HasPerk and condition
+/// function 448 on that actor answer from it for the perks the run changed.
+pub const PERK_RUN_ACTORS: &str = "perk_run_actors_v1";
+
+/// Pending: With --perk-requirements, a perk's requirements for a holder are
+/// its DATA level at most the holder's level, its own conditions (the CTDA
+/// before DATA, run-on 0 the holder) true, and holding the perk whose NNAM
+/// names it; reported on each AddPerk, never enforced.
+pub const PERK_REQUIREMENTS: &str = "perk_requirements_conditions_v1";
+
+/// Pending: With --perk-damage-dealt, the attacker's damage-dealt entry point
+/// changes a hit's D before the resistance and the loss formula.
+pub const PERK_DAMAGE_DEALT: &str = "perk_damage_dealt_before_resistance_v1";
+
+/// Pending: With --perk-damage-taken, the target's damage-taken entry point
+/// changes a hit's loss after the resistance and the loss formula.
+pub const PERK_DAMAGE_TAKEN: &str = "perk_damage_taken_after_loss_v1";
+
+/// Pending: With --perk-xp-gain (and --actor-values), the player's XP entry
+/// point changes a script reward's gain after av_reward_xp_av1_v1's formula
+/// and before the level curve.
+pub const PERK_XP_GAIN: &str = "perk_xp_gain_after_formula_v1";
+
+/// Pending: With --perk-effect-magnitude (and --effects), the consumer's
+/// effect-magnitude entry point changes each entry's magnitude of an
+/// ingestible it consumes before the effect model plans it.
+pub const PERK_EFFECT_MAGNITUDE: &str = "perk_effect_magnitude_consumed_v1";
+
+/// Pending: With --perk-effect-duration (and --effects), the consumer's
+/// effect-duration entry point changes each entry's duration of an ingestible
+/// it consumes before the effect model plans it; a result that is not whole
+/// seconds is open.
+pub const PERK_EFFECT_DURATION: &str = "perk_effect_duration_consumed_v1";
+
+/// Pending: With its switch on (--cond-fn-277, with --actor-values; off by
+/// default), condition function 277 is the subject's base value of the actor
+/// value its first parameter names, from the actor-value store's base.
+pub const COND_FN_277_BASE_ACTOR_VALUE: &str = "cond_fn_277_base_actor_value_v1";

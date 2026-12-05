@@ -48,6 +48,7 @@ pub mod line;
 pub mod load;
 pub mod matchfill;
 pub mod menu;
+pub mod perks;
 pub mod player;
 pub mod program;
 pub mod quest;

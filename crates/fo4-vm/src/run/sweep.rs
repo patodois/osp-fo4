@@ -150,6 +150,9 @@ pub(super) fn stages(
     for l in then.effects.census_lines() {
         bump(&mut c, l);
     }
+    for l in then.perks.census_lines() {
+        bump(&mut c, l);
+    }
     if then.player_word {
         bump(
             &mut c,
@@ -203,6 +206,8 @@ pub(super) fn stages(
             vm.world.effects.sw = then.effects.clone();
             vm.world.runstate.avs.rads_cut = then.effects.rads_cut;
             super::game::sweep_state_readings(&mut vm, then, base_object.clone());
+            vm.world.perks.sw = then.perks.clone();
+            crate::perks::start_vm(&mut vm, store);
             vm.world.runstate.rank_not_member = settings.cond.0.c1.rank_not_member;
             vm.world.keywords.base_form = settings.cond.0.c1.keywords_base_form;
             super::game::sweep_aliases(&mut vm, then, &aliases);
@@ -232,6 +237,9 @@ pub(super) fn stages(
             }
             for (k, v) in &vm.world.effects.counts {
                 *c.entry(format!("effects\t{k}")).or_default() += v;
+            }
+            for (k, v) in &vm.world.perks.counts {
+                *c.entry(format!("perks\t{k}")).or_default() += v;
             }
             if items.is_some() {
                 for (k, v) in &vm.world.runstate.counts {

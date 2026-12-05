@@ -147,7 +147,7 @@ pub const LOCATION_KEYWORD: u16 = 562;
 /// its own pending rule. Function 74 is evaluated already; its switch
 /// reads a global the run set under `--global-values` instead of the
 /// stored value. Function 45 is a named placeholder: it is never answered.
-pub const STATE: [(u16, &str); 13] = [
+pub const STATE: [(u16, &str); 14] = [
     (45, rules::COND_FN_45_DETECTION),
     (46, rules::COND_FN_46_RUN_DEAD),
     (67, rules::COND_FN_67_CELL),
@@ -161,6 +161,7 @@ pub const STATE: [(u16, &str); 13] = [
     (214, rules::COND_FN_214_MAGIC_EFFECT),
     (264, rules::COND_FN_264_SPELL),
     (391, rules::COND_FN_391_FIRST_PERSON),
+    (277, rules::COND_FN_277_BASE_ACTOR_VALUE),
 ];
 
 /// The reason function 45 gives under its placeholder reading: detection is
@@ -510,6 +511,17 @@ pub trait Facts {
     /// caller's assumption (`--assume-actor-value`, an explicit override),
     /// else the store (function 14).
     fn actor_value(
+        &mut self,
+        who: &Party,
+        av: &str,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<f32, &'static str> {
+        let _ = (who, av, used);
+        Err("actor values are not kept here")
+    }
+    /// The base value of an actor value (its record key) of a party, from
+    /// the store (function 277 under `cond_fn_277_base_actor_value_v1`).
+    fn base_actor_value(
         &mut self,
         who: &Party,
         av: &str,
@@ -1012,6 +1024,10 @@ fn state_value(
             } else {
                 crate::condstate::location_is(facts.store(), max, &at, &want).map(b)
             }
+        }
+        277 => {
+            let k = record(facts, ctx, c.param1, file, b"AVIF")?;
+            facts.base_actor_value(&who, &bind::record_key(&k), used)
         }
         448 => {
             let k = record(facts, ctx, c.param1, file, b"PERK")?;
@@ -1728,6 +1744,16 @@ impl Facts for StaticFacts<'_> {
         let (store, max) = (self.store, self.max_memory);
         let a = self.avs.as_mut().ok_or("actor values are not kept here")?;
         a.value(store, max, &holder(who), av, used)
+    }
+    fn base_actor_value(
+        &mut self,
+        who: &Party,
+        av: &str,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<f32, &'static str> {
+        let (store, max) = (self.store, self.max_memory);
+        let a = self.avs.as_mut().ok_or("actor values are not kept here")?;
+        a.base_value(store, max, &holder(who), av, used)
     }
     fn level(
         &mut self,

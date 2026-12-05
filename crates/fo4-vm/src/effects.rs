@@ -326,6 +326,8 @@ pub enum How {
     Cast,
     /// `AddSpell`, or an addiction.
     Added,
+    /// A held perk's ability (`crate::perks`, `--perk-abilities`).
+    Ability,
 }
 impl How {
     fn word(self) -> &'static str {
@@ -333,6 +335,7 @@ impl How {
             How::Consume => "consumes",
             How::Cast => "is the target of a cast of",
             How::Added => "is given",
+            How::Ability => "holds a perk with the ability",
         }
     }
 }
@@ -637,6 +640,8 @@ fn plan(
             End::Never
         }
         How::Added => End::Unknown,
+        // While the perk is held (the perk model's rule, kept by it).
+        How::Ability => End::Never,
         _ if e.duration == 0 => End::Now,
         _ if sw.duration_real => {
             p.rules.push(rules::EFFECT_DURATION_REAL);
@@ -699,7 +704,12 @@ fn plan(
             }
         }
     }
-    if m.archetype != rec::VALUE_MODIFIER {
+    let as_34 =
+        how == How::Ability && m.archetype == crate::perks::ARCHETYPE_34 && w.perks.sw.archetype_34;
+    if as_34 {
+        p.rules.push(rules::PERK_ABILITY_ARCHETYPE_34);
+    }
+    if m.archetype != rec::VALUE_MODIFIER && !as_34 {
         if m.scripted {
             w.effects
                 .count("entries\ta magic effect's scripts are not run");
@@ -740,6 +750,12 @@ fn plan(
         x = -x;
     }
     let recover = m.has(flag::RECOVER);
+    if how == How::Ability {
+        // `rules::PERK_ABILITIES`: the modifier while the perk is held.
+        p.rules.push(rules::PERK_ABILITIES);
+        p.change = Change::Modifier(x);
+        return p;
+    }
     if how == How::Added {
         if !sw.addspell_constant {
             p.change = Change::Open(
@@ -841,10 +857,25 @@ pub fn apply(
         }
     };
     let t = now(w);
-    let mut plans: Vec<Plan> = list
-        .iter()
-        .map(|e| plan(store, max, w, who, (&r, p), e, how, eval))
-        .collect();
+    let mut plans: Vec<Plan> = Vec::with_capacity(list.len());
+    for e in &list {
+        if how == How::Consume && w.perks.sw.on {
+            // The consumer's magnitude and duration entry points
+            // (`crate::perks`); with no entry on them the entry is as read.
+            let (e2, open) = crate::perks::consumed_entry(store, max, w, who, e, eval);
+            let mut x = plan(store, max, w, who, (&r, p), &e2, how, eval);
+            if let Some(why) = open {
+                if x.av.is_some() && !x.skip {
+                    x.change = Change::Open(why);
+                    x.sure = false;
+                    x.rules.retain(|r| BEFORE_CHANGE.contains(r));
+                }
+            }
+            plans.push(x);
+        } else {
+            plans.push(plan(store, max, w, who, (&r, p), e, how, eval));
+        }
+    }
     // The order within the list.
     let mut per_av: BTreeMap<String, usize> = BTreeMap::new();
     for x in plans.iter().filter(|x| !x.skip && changes(&x.change)) {

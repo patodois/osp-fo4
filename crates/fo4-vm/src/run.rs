@@ -413,6 +413,9 @@ pub struct Then {
     /// The effect model's switches (`crate::effects::Switches`,
     /// `--effects` and the others), each off by default.
     pub effects: crate::effects::Switches,
+    /// The perk model's switches (`crate::perks::Switches`, `--perks` and
+    /// the others), each off by default.
+    pub perks: crate::perks::Switches,
     /// The timeline also writes the run's deaths and who sits where
     /// (`--timeline-deaths`, `--timeline-sits`; `spec/timeline.md`).
     pub timeline_deaths: bool,

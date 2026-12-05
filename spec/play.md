@@ -4190,7 +4190,8 @@ What each directive does in the engine today, in the file's order:
 | `item` | **applied** when the run's switches give `--player-base`: `--set-item-count HOLDER ITEM N` sets the inventory model's count (spec/items.md), and the jump adds `--inventories` when the switches lack it; else **not applied** (the line says why) |
 | `av`, `level` | **applied** when the run's switches give `--player-base` and the six `--actor-value-role` lines: `--set-actor-value HOLDER AV N` and `--player-level N` set the actor-value store's base and the player's level (spec/actor-values.md), and the jump adds `--actor-values` when the switches lack it; else **not applied** (the line says why) |
 | `cell` | the window's start cell; headless, nothing |
-| `global`, `perk`, `faction`, `lock`, `unlock`, `weather`, `hour` | **not applied: no such state yet**; each is reported, none dropped in silence |
+| `perk` | with `--perks` among the run's switches, `--set-perk player PERK` (the perk model's `AddPerk` at the start, [perks.md](perks.md)); without it **not applied**, with the reason |
+| `global`, `faction`, `lock`, `unlock`, `weather`, `hour` | **not applied: no such state yet**; each is reported, none dropped in silence |
 | `seek` | not applied: the window's own `--play-keys-after RECORD --play-from SECONDS` give a later start |
 | `read` | nothing (counted in one line): the real game's console reads it; the engine's outputs hold its own answer |
 

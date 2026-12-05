@@ -185,6 +185,8 @@ pub struct World {
     pub damage: crate::damage::Damage,
     /// The effect model (`crate::effects`): off by default.
     pub effects: crate::effects::Effects,
+    /// The perk model (`crate::perks`): off by default.
+    pub perks: crate::perks::Perks,
     /// Globals, locks and item counts the run holds (`crate::runstate`).
     pub runstate: crate::runstate::RunState,
 }

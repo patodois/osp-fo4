@@ -628,6 +628,8 @@ pub fn parse(mut a: Vec<String>) -> Result<Command, E> {
     then.damage = crate::damage::Switches::take(&mut a)?;
     // The effect model's switches (`effects::Switches`).
     then.effects = crate::effects::Switches::take(&mut a)?;
+    // The perk model's switches (`perks::Switches`).
+    then.perks = crate::perks::Switches::take(&mut a)?;
     // The caller's furniture use and menu events.
     while let Some(i) = a.iter().position(|x| {
         x == "--assume-sit" || x == "--assume-get-up" || x == "--assume-looks-menu-event"
@@ -1122,6 +1124,20 @@ pub fn parse(mut a: Vec<String>) -> Result<Command, E> {
     if then.effects.on && !then.av_store {
         return Err("--effects needs --actor-values".into());
     }
+    if then.perks.on && !(then.av_store && then.perks_base) {
+        return Err("--perks needs --actor-values and --perks-base".into());
+    }
+    if (then.perks.abilities || then.perks.effect_magnitude || then.perks.effect_duration)
+        && !then.effects.on
+    {
+        return Err(
+            "--perk-abilities, --perk-effect-magnitude and --perk-effect-duration need --effects"
+                .into(),
+        );
+    }
+    if (then.perks.damage_dealt || then.perks.damage_taken) && !then.damage.model {
+        return Err("--perk-damage-dealt and --perk-damage-taken need --damage-model".into());
+    }
     if then.effects.rads_cut
         && !then
             .av_roles
@@ -1262,6 +1278,7 @@ pub fn parse(mut a: Vec<String>) -> Result<Command, E> {
             + then.item_readings.words()
             + then.damage.words()
             + then.effects.words()
+            + then.perks.words()
     } else {
         0
     };

@@ -347,7 +347,8 @@ Jump to a situation (a test aid, never game behaviour): a situation file (`fo4-p
 start, forced stages, items, actor values, a level, placed actors and more, and expands into the run's switches
 (`--track` with one point, `--then`, `--assume-actor-at`, for the level and actor values the actor-value store's
 `--player-level` and `--set-actor-value`, and for items the inventory model's `--set-item-count`, turning the model on
-when the run's switches give what it needs and else reporting those lines as not applied); globals, perks, factions,
+when the run's switches give what it needs and else reporting those lines as not applied); a perk is the perk
+model's `--set-perk` when the run has `--perks`; globals, factions,
 locks, weather and the hour are reported as not applied (no such state yet). Every output
 of a jumped run carries `JUMP` lines; a run without the switch keeps every output byte for byte (a 537 s record,
 `play.txt` but its timings). It runs with `play_setup`'s files once the lines `MISSING.txt` item 4 names are taken
@@ -422,6 +423,18 @@ model on, the stage sweep's outcomes, `cond_blockers`, the replay's timeline and
 are unchanged; the replay's hello lines lose function 214 from their undetermined functions. Next: the
 measurement request at the end of spec/effects.md, and function 391, which leaves 42 entries' conditions
 undetermined in the sweep.
+
+Perks, first family (spec/perks.md; mechanics step 6): the perk model (`fo4_vm::perks`, `--perks` with the store and
+`--perks-base`) holds the perks a base lists and the run's `AddPerk` and `RemovePerk` (`fo4_plugin::perks`, censused
+in `spec/perk-census.txt`), applies their abilities through the effect model and their entry points to a hit's
+damage dealt and taken, a reward's XP and a consumed entry's magnitude and duration. Nothing is measured: which index
+is which number is the caller's, and the function codes, the order of non-commuting entries, an entry's rank, a tab
+run on 0, abilities while held, archetype 34, other actors' changes, requirements and function 277 are pending rules
+behind their own switches; tabs run on 1 to 3 stay open. With every model on, the stage sweep's outcomes, the
+replay's timeline and the quest-start test (10 and 10) are unchanged; `cond_blockers` decides no further list:
+function 277, now evaluated, stays open in 80 alias fill lists (its subject is the fill candidate). Next: the measurement request
+at the end of spec/perks.md; then the other families (barter, locks, hacking, VATS, crafting, dialogue), counted and
+named by role in the census only.
 
 Condition functions and state natives (spec/conditions.md, The state step; mechanics step 3): ten function indexes
 read from the run's state or the records, each behind `--cond-fn-N` and off by default (45 a named placeholder that

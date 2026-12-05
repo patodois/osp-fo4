@@ -627,6 +627,12 @@ pub(super) fn new_game(
     for l in then.effects.census_lines() {
         bump(&mut c, l);
     }
+    // The perk model (`crate::perks`), when the caller turns it on.
+    vm.world.perks.sw = then.perks.clone();
+    for l in then.perks.census_lines() {
+        bump(&mut c, l);
+    }
+    crate::perks::start_vm(&mut vm, store);
     if then.unique_fills {
         bump(
             &mut c,
@@ -998,6 +1004,15 @@ pub(super) fn new_game(
     if !vm.world.effects.lines.is_empty() {
         let _ = writeln!(names, "## the effect model's applications");
         for (t, l) in &vm.world.effects.lines {
+            let _ = writeln!(names, "    {t} s: {l}");
+        }
+    }
+    for (k, v) in &vm.world.perks.counts {
+        *c.entry(format!("perks\t{k}")).or_default() += v;
+    }
+    if !vm.world.perks.lines.is_empty() {
+        let _ = writeln!(names, "## the perk model");
+        for (t, l) in &vm.world.perks.lines {
             let _ = writeln!(names, "    {t} s: {l}");
         }
     }

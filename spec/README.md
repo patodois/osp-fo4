@@ -42,6 +42,8 @@ Measurement datasets and photographs of the game are not distributed.
 | [effect-surfaces.md](effect-surfaces.md) | Effect-shader surfaces of models refused for their effect controllers: the census of their shader, blend, material, texture, vertex colour and controller facts, the classes they fall in, the rule for an effect controller at rest (stored field equal to its first key) and the effect surface rules (texture times base colour, blend, order, terms left out, falloff, palette, the environment map left out, the material's value of a driven field), what stays refused and why, and the frames. |
 | [effect-census.txt](effect-census.txt) | Counts from the effect census (`effect_census`). |
 | [magic-effect-census.txt](magic-effect-census.txt) | Counts from `magic_effect_census` (an example of `fo4-vm`): magic effects by archetype, flags and actor value rank; the entries of spells, enchantments and ingestibles; the addiction fields; start spell lists; condition functions; game settings by word ([effects.md](effects.md)). |
+| [perks.md](perks.md) | The perk step: what a PERK record stores (fopdoc's earlier games' pages and our reading), the perk model's held perks, entry points, abilities, requirements and natives, each use a pending rule behind its switch; the measurement request per entry point kind. |
+| [perk-census.txt](perk-census.txt) | Counts from `perk_census` (an example of `fo4-vm`): PERK `DATA` bands, own conditions, `NNAM` chains, entries by type, entry points by function, data type, tabs and the model each touches (by the caller's role where named), actor bases' `PRKR`. |
 | [blend-opacity-census.txt](blend-opacity-census.txt) | Counts from the blend opacity census (`blend_opacity_census`): materials that blend with an opacity above 1 and the texels where the clamp before the blend matters ([render.md](render.md), Opacity above 1 with blending). |
 | [controller-measurements.md](controller-measurements.md) | Measurement design for comparing stored NIF locals with paused runtime nodes. |
 | [enable-parent.md](enable-parent.md) | Enable parents (XESP): layout read to the last byte, the census of every placed record's XESP and chain, the pending rules of a placement's presence through its chain, the scene and coverage changes, a script's Enable or Disable reaching the children in the viewer, the handler runs that change drawable placements through a chain and their frames. |
@@ -474,6 +476,28 @@ the registry.
 | `inventory_template_inventory_bit_own_c1_v1` | supported | C1 (https://github.com/patodois/osp-f4se-measure/blob/19f361a/results/c1-windows-2026-12-05.json, sha256 6121d3c5cf9053db135f0196363e30a985c211baa3e8d86925e49880dc5509d3): two actors whose bases' template flags hold 0x100 held items only from their own record (1 and 2 own-only forms, 0 of 27 template-only forms), plus 2 and 4 forms neither record names. Measured on 2 actors; the template-only forms read 0 there but are left undetermined here. |
 | `inventory_leveled_max_count_first_gave_v1` | pending | A fresh run with the rule written first, on lists with entry chances and LVLM. |
 | `cond_fn_391_first_person_placeholder_v1` | pending | None needed for the placeholder; to answer it, read function 391 in first and third person. |
+| `perk_model_records_v1` | pending | None for the reading itself; the uses below each need their own read. |
+| `perk_entry_point_roles_caller_v1` | pending | Per role: addperk a perk whose only entries are on the index, read the number before and after (spec/perks.md). |
+| `perk_fn_1_set_v1` | pending | An entry point whose held entry has function 1: the number after addperk equals the float. |
+| `perk_fn_2_add_v1` | pending | An entry point whose held entry has function 2: the number after minus before equals the float. |
+| `perk_fn_3_multiply_v1` | pending | An entry point whose held entry has function 3: after over before equals the float. |
+| `perk_fn_5_add_av_mult_v1` | pending | Two reads at two values of the named actor value. |
+| `perk_fn_12_set_av_mult_v1` | pending | Two reads at two values of the named actor value. |
+| `perk_fn_13_multiply_av_mult_v1` | pending | Two reads at two values of the named actor value. |
+| `perk_fn_14_multiply_one_plus_av_mult_v1` | pending | Two reads at two values of the named actor value. |
+| `perk_entry_order_priority_v1` | pending | Two perks the game has on one entry point, one adding and one multiplying: the number with both. |
+| `perk_entry_rank_v1` | pending | A perk with entries for two ranks: the number at each rank. |
+| `perk_tab_run_on_0_owner_v1` | pending | A perk whose damage entry has a tab on the holder: the number when it holds and when it does not. |
+| `perk_abilities_while_held_v1` | pending | addperk a perk with an ability naming an actor value: the value, base and modifier before and after, then after removeperk. |
+| `perk_ability_archetype_34_as_0_v1` | pending | The ability read above, for a perk whose effect has archetype 34. |
+| `perk_run_actors_v1` | pending | addperk on a placed actor through the console, then its HasPerk through the probe. |
+| `perk_requirements_conditions_v1` | pending | None to report them; whether AddPerk enforces them: addperk a perk whose level is above the player's. |
+| `perk_damage_dealt_before_resistance_v1` | pending | A hit of known D with and without a damage-dealt perk, at resistance 0 and above. |
+| `perk_damage_taken_after_loss_v1` | pending | The same hit on the player with and without a damage-taken perk, at two resistances. |
+| `perk_xp_gain_after_formula_v1` | pending | RewardPlayerXP of a known amount with and without an XP perk. |
+| `perk_effect_magnitude_consumed_v1` | pending | Consume an ingestible with a known effect with and without a magnitude perk. |
+| `perk_effect_duration_consumed_v1` | pending | Consume an ingestible with a known duration with and without a duration perk; time its end. |
+| `cond_fn_277_base_actor_value_v1` | pending | A perk requirement on an attribute: the condition's result at two base values. |
 | `cond_fn_47_item_count_v1` | pending | A purpose-built stage log entry conditioned on function 47 of an item on the player >= 1 (notification): set the stage before and after additem of the item. |
 | `cond_fn_561_ref_type_v1` | pending | A purpose-built quest with an alias filled by a find-matching-reference search conditioned on function 561 of one location reference type: start it in a location holding one reference of that type and one without; the alias holds the first. |
 | `cond_fn_426_voice_type_v1` | pending | A purpose-built alias fill conditioned on function 426 of one voice type, in a cell with one actor of that voice type and one of another: the alias holds the first. |

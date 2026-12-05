@@ -13,6 +13,7 @@ pub mod items;
 pub mod land;
 pub mod layout;
 pub mod pack;
+pub mod perks;
 pub mod quest;
 pub mod scen;
 mod semantics;

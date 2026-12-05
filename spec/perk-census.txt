@@ -1,0 +1,1075 @@
+# perk_census: counts, codes and bands of the winning PERK records (spec/perks.md).
+# Lines marked "the caller's" rest on the caller's naming (--av, --point), not on a public source.
+# the caller names entry point 2: vats
+# the caller names entry point 8: barter
+# the caller names entry point 14: dialogue
+# the caller names entry point 22: xp
+# the caller names entry point 29: effect-magnitude
+# the caller names entry point 30: effect-duration
+# the caller names entry point 35: damage-dealt
+# the caller names entry point 36: damage-taken
+# the caller names entry point 59: lock
+# the caller names entry point 60: barter
+# the caller names entry point 62: lock
+# the caller names entry point 91: lock
+# the caller names entry point 92: hacking
+# the caller names entry point 98: hacking
+# the caller names entry point 108: vats
+# the caller names entry point 110: vats
+# the caller names entry point 123: vats
+# the caller names entry point 127: hacking
+# the caller names entry point 132: crafting
+# the caller names entry point 140: vats
+# the caller names entry point 151: vats
+# the caller names entry point 152: vats
+# the caller names entry point 153: vats
+617	1 PERK	DATA byte 0 (trait)	0
+419	1 PERK	DATA byte 1 (minimum level)	0
+30	1 PERK	DATA byte 1 (minimum level)	1-9
+46	1 PERK	DATA byte 1 (minimum level)	10-19
+49	1 PERK	DATA byte 1 (minimum level)	20-29
+63	1 PERK	DATA byte 1 (minimum level)	30-49
+10	1 PERK	DATA byte 1 (minimum level)	50 or more
+282	1 PERK	DATA byte 2 (ranks)	1
+7	1 PERK	DATA byte 2 (ranks)	10
+13	1 PERK	DATA byte 2 (ranks)	2
+109	1 PERK	DATA byte 2 (ranks)	3
+79	1 PERK	DATA byte 2 (ranks)	4
+61	1 PERK	DATA byte 2 (ranks)	5
+1	1 PERK	DATA byte 2 (ranks)	8
+65	1 PERK	DATA byte 2 (ranks)	9
+273	1 PERK	DATA byte 3 (playable)	0
+344	1 PERK	DATA byte 3 (playable)	1
+477	1 PERK	DATA byte 4 (hidden)	0
+140	1 PERK	DATA byte 4 (hidden)	1
+294	1 PERK	NNAM chains by length (from a perk no NNAM names)	1
+3	1 PERK	NNAM chains by length (from a perk no NNAM names), back to a perk seen	5
+323	1 PERK	NNAM names	PERK
+64	1 PERK	entries	0
+390	1 PERK	entries	1
+106	1 PERK	entries	2
+23	1 PERK	entries	3
+10	1 PERK	entries	4
+24	1 PERK	entries	5 or more
+48	1 PERK	function 277's actor value in own conditions	the caller's agility
+46	1 PERK	function 277's actor value in own conditions	the caller's charisma
+45	1 PERK	function 277's actor value in own conditions	the caller's endurance
+43	1 PERK	function 277's actor value in own conditions	the caller's intelligence
+45	1 PERK	function 277's actor value in own conditions	the caller's luck
+44	1 PERK	function 277's actor value in own conditions	the caller's perception
+49	1 PERK	function 277's actor value in own conditions	the caller's strength
+320	1 PERK	own conditions by function	277
+22	1 PERK	own conditions by function	70
+308	1 PERK	perks named by an NNAM only in a ring
+320	1 PERK	perks whose own conditions ask function	277
+22	1 PERK	perks whose own conditions ask function	70
+617	1 PERK	records
+35	1 PERK	with a VMAD
+320	1 PERK	with own conditions
+55	2 ability	DATA names	SPEL
+3	2 ability	archetype 0 spell entries by actor value	another actor value (rank 1)
+1	2 ability	archetype 0 spell entries by actor value	another actor value (rank 2)
+1	2 ability	archetype 0 spell entries by actor value	another actor value (rank 3)
+27	2 ability	spell entries	1
+11	2 ability	spell entries	2
+3	2 ability	spell entries	3
+5	2 ability	spell entries	4
+9	2 ability	spell entries	5
+7	2 ability	spell entries by archetype	0
+7	2 ability	spell entries by archetype	1
+110	2 ability	spell entries by archetype	34
+1	2 ability	spell entries by archetype	35
+125	2 ability	spell entries by duration	0
+94	2 ability	spell entries with conditions
+886	2 entries	PRKE byte 1 (rank)	0
+10	2 entries	PRKE byte 1 (rank)	1
+10	2 entries	PRKE byte 1 (rank)	2
+10	2 entries	PRKE byte 1 (rank)	3
+10	2 entries	PRKE byte 1 (rank)	4
+7	2 entries	PRKE byte 1 (rank)	5
+7	2 entries	PRKE byte 1 (rank)	6
+7	2 entries	PRKE byte 1 (rank)	7
+6	2 entries	PRKE byte 1 (rank)	8
+4	2 entries	PRKE byte 1 (rank)	9
+673	2 entries	PRKE byte 2 (priority)	0
+146	2 entries	PRKE byte 2 (priority)	1-9
+121	2 entries	PRKE byte 2 (priority)	10-99
+17	2 entries	PRKE byte 2 (priority)	100 or more
+96	2 entries	by type (PRKE byte 0)	0
+55	2 entries	by type (PRKE byte 0)	1
+806	2 entries	by type (PRKE byte 0)	2
+96	2 quest stage	DATA names	QUST
+96	2 quest stage	the uint16 at 4 is a stage the quest holds	yes
+83	3 entry points	DATA tab count	1
+213	3 entry points	DATA tab count	2
+495	3 entry points	DATA tab count	3
+15	3 entry points	DATA tab count	4
+12	3 entry points	EPF3 words	0
+2	3 entry points	EPF3 words	1
+11	3 entry points	EPF3 words	2
+1	3 entry points	EPF3 words	3
+29	3 entry points	EPFD's first word names, by EPFT	5	SPEL
+70	3 entry points	EPFD's first word names, by EPFT	8	AVIF
+44	3 entry points	EPFT 1 float by function	1	0
+28	3 entry points	EPFT 1 float by function	1	1
+5	3 entry points	EPFT 1 float by function	1	10 to below 100
+4	3 entry points	EPFT 1 float by function	1	100 or more
+10	3 entry points	EPFT 1 float by function	1	2 to below 10
+15	3 entry points	EPFT 1 float by function	1	above 0, below 1
+3	3 entry points	EPFT 1 float by function	1	above 1, below 2
+1	3 entry points	EPFT 1 float by function	2	-1
+5	3 entry points	EPFT 1 float by function	2	1
+22	3 entry points	EPFT 1 float by function	2	10 to below 100
+9	3 entry points	EPFT 1 float by function	2	100 or more
+6	3 entry points	EPFT 1 float by function	2	2 to below 10
+2	3 entry points	EPFT 1 float by function	2	above -1, below 0
+52	3 entry points	EPFT 1 float by function	2	above 0, below 1
+5	3 entry points	EPFT 1 float by function	2	above 1, below 2
+2	3 entry points	EPFT 1 float by function	2	below -1
+17	3 entry points	EPFT 1 float by function	3	0
+14	3 entry points	EPFT 1 float by function	3	1
+2	3 entry points	EPFT 1 float by function	3	10 to below 100
+11	3 entry points	EPFT 1 float by function	3	100 or more
+77	3 entry points	EPFT 1 float by function	3	2 to below 10
+126	3 entry points	EPFT 1 float by function	3	above 0, below 1
+219	3 entry points	EPFT 1 float by function	3	above 1, below 2
+1	3 entry points	EPFT 8 second word as a float by function	12	1
+11	3 entry points	EPFT 8 second word as a float by function	13	1
+1	3 entry points	EPFT 8 second word as a float by function	14	-1
+1	3 entry points	EPFT 8 second word as a float by function	14	1
+22	3 entry points	EPFT 8 second word as a float by function	14	above -1, below 0
+18	3 entry points	EPFT 8 second word as a float by function	14	above 0, below 1
+2	3 entry points	EPFT 8 second word as a float by function	5	1
+14	3 entry points	EPFT 8 second word as a float by function	5	above 0, below 1
+679	3 entry points	EPFT code and EPFD size	1	4
+26	3 entry points	EPFT code and EPFD size	4	none
+29	3 entry points	EPFT code and EPFD size	5	4
+70	3 entry points	EPFT code and EPFD size	8	8
+2	3 entry points	EPFT code and EPFD size	none	none
+679	3 entry points	EPFT codes	1
+26	3 entry points	EPFT codes	4
+29	3 entry points	EPFT codes	5
+70	3 entry points	EPFT codes	8
+2	3 entry points	EPFT codes	none
+389	3 entry points	PRKC run-on	0
+297	3 entry points	PRKC run-on	1
+61	3 entry points	PRKC run-on	2
+8	3 entry points	PRKC run-on	3
+806	3 entry points	PRKC tabs present against DATA's tab count	at most the count
+109	3 entry points	function code and EPFT code	1	1
+29	3 entry points	function code and EPFT code	10	5
+1	3 entry points	function code and EPFT code	12	8
+11	3 entry points	function code and EPFT code	13	8
+42	3 entry points	function code and EPFT code	14	8
+104	3 entry points	function code and EPFT code	2	1
+466	3 entry points	function code and EPFT code	3	1
+16	3 entry points	function code and EPFT code	5	8
+2	3 entry points	function code and EPFT code	6	none
+26	3 entry points	function code and EPFT code	9	4
+109	3 entry points	function codes	1
+29	3 entry points	function codes	10
+1	3 entry points	function codes	12
+11	3 entry points	function codes	13
+42	3 entry points	function codes	14
+104	3 entry points	function codes	2
+466	3 entry points	function codes	3
+16	3 entry points	function codes	5
+2	3 entry points	function codes	6
+26	3 entry points	function codes	9
+2	3 entry points	tab conditions by run-on and function	0	1
+11	3 entry points	tab conditions by run-on and function	0	136
+88	3 entry points	tab conditions by run-on and function	0	14
+1	3 entry points	tab conditions by run-on and function	0	159
+1	3 entry points	tab conditions by run-on and function	0	182
+32	3 entry points	tab conditions by run-on and function	0	214
+1	3 entry points	tab conditions by run-on and function	0	224
+1	3 entry points	tab conditions by run-on and function	0	242
+3	3 entry points	tab conditions by run-on and function	0	25
+3	3 entry points	tab conditions by run-on and function	0	286
+2	3 entry points	tab conditions by run-on and function	0	289
+2	3 entry points	tab conditions by run-on and function	0	359
+1	3 entry points	tab conditions by run-on and function	0	407
+1	3 entry points	tab conditions by run-on and function	0	416
+47	3 entry points	tab conditions by run-on and function	0	430
+174	3 entry points	tab conditions by run-on and function	0	448
+1	3 entry points	tab conditions by run-on and function	0	45
+1	3 entry points	tab conditions by run-on and function	0	453
+1	3 entry points	tab conditions by run-on and function	0	47
+1	3 entry points	tab conditions by run-on and function	0	560
+5	3 entry points	tab conditions by run-on and function	0	562
+1	3 entry points	tab conditions by run-on and function	0	568
+1	3 entry points	tab conditions by run-on and function	0	569
+2	3 entry points	tab conditions by run-on and function	0	58
+6	3 entry points	tab conditions by run-on and function	0	59
+2	3 entry points	tab conditions by run-on and function	0	625
+1	3 entry points	tab conditions by run-on and function	0	640
+2	3 entry points	tab conditions by run-on and function	0	673
+45	3 entry points	tab conditions by run-on and function	0	682
+3	3 entry points	tab conditions by run-on and function	0	69
+1	3 entry points	tab conditions by run-on and function	0	707
+10	3 entry points	tab conditions by run-on and function	0	709
+7	3 entry points	tab conditions by run-on and function	0	71
+1	3 entry points	tab conditions by run-on and function	0	711
+6	3 entry points	tab conditions by run-on and function	0	72
+4	3 entry points	tab conditions by run-on and function	0	722
+1	3 entry points	tab conditions by run-on and function	0	736
+18	3 entry points	tab conditions by run-on and function	0	74
+1	3 entry points	tab conditions by run-on and function	0	757
+1	3 entry points	tab conditions by run-on and function	0	758
+1	3 entry points	tab conditions by run-on and function	0	759
+1	3 entry points	tab conditions by run-on and function	0	760
+1	3 entry points	tab conditions by run-on and function	0	761
+1	3 entry points	tab conditions by run-on and function	0	762
+1	3 entry points	tab conditions by run-on and function	0	763
+1	3 entry points	tab conditions by run-on and function	0	769
+80	3 entry points	tab conditions by run-on and function	0	77
+6	3 entry points	tab conditions by run-on and function	0	773
+22	3 entry points	tab conditions by run-on and function	0	80
+2	3 entry points	tab conditions by run-on and function	0	803
+5	3 entry points	tab conditions by run-on and function	0	813
+9	3 entry points	tab conditions by run-on and function	1	1
+3	3 entry points	tab conditions by run-on and function	1	127
+28	3 entry points	tab conditions by run-on and function	1	14
+1	3 entry points	tab conditions by run-on and function	1	203
+2	3 entry points	tab conditions by run-on and function	1	304
+6	3 entry points	tab conditions by run-on and function	1	323
+1	3 entry points	tab conditions by run-on and function	1	327
+1	3 entry points	tab conditions by run-on and function	1	353
+1	3 entry points	tab conditions by run-on and function	1	354
+1	3 entry points	tab conditions by run-on and function	1	365
+3	3 entry points	tab conditions by run-on and function	1	432
+4	3 entry points	tab conditions by run-on and function	1	448
+1	3 entry points	tab conditions by run-on and function	1	45
+1	3 entry points	tab conditions by run-on and function	1	453
+15	3 entry points	tab conditions by run-on and function	1	46
+1	3 entry points	tab conditions by run-on and function	1	49
+2	3 entry points	tab conditions by run-on and function	1	5
+3	3 entry points	tab conditions by run-on and function	1	507
+399	3 entry points	tab conditions by run-on and function	1	560
+3	3 entry points	tab conditions by run-on and function	1	578
+1	3 entry points	tab conditions by run-on and function	1	580
+2	3 entry points	tab conditions by run-on and function	1	59
+1	3 entry points	tab conditions by run-on and function	1	659
+7	3 entry points	tab conditions by run-on and function	1	69
+60	3 entry points	tab conditions by run-on and function	1	693
+8	3 entry points	tab conditions by run-on and function	1	70
+15	3 entry points	tab conditions by run-on and function	1	71
+39	3 entry points	tab conditions by run-on and function	1	72
+1	3 entry points	tab conditions by run-on and function	1	723
+1	3 entry points	tab conditions by run-on and function	1	736
+1	3 entry points	tab conditions by run-on and function	1	77
+9	3 entry points	tab conditions by run-on and function	1	773
+2	3 entry points	tab conditions by run-on and function	1	802
+1	3 entry points	tab conditions by run-on and function	2	1
+7	3 entry points	tab conditions by run-on and function	2	14
+1	3 entry points	tab conditions by run-on and function	2	214
+1	3 entry points	tab conditions by run-on and function	2	354
+2	3 entry points	tab conditions by run-on and function	2	361
+2	3 entry points	tab conditions by run-on and function	2	365
+8	3 entry points	tab conditions by run-on and function	2	430
+3	3 entry points	tab conditions by run-on and function	2	448
+4	3 entry points	tab conditions by run-on and function	2	46
+2	3 entry points	tab conditions by run-on and function	2	49
+74	3 entry points	tab conditions by run-on and function	2	560
+2	3 entry points	tab conditions by run-on and function	2	561
+6	3 entry points	tab conditions by run-on and function	2	70
+1	3 entry points	tab conditions by run-on and function	2	71
+3	3 entry points	tab conditions by run-on and function	2	72
+6	3 entry points	tab conditions by run-on and function	2	736
+8	3 entry points	tab conditions by run-on and function	3	736
+23	3 entry points	with EPF2, by EPFT	4
+804	3 entry points	with EPFB
+1	4 by entry point	  0	EPFT	1
+1	4 by entry point	  0	entries
+1	4 by entry point	  0	function	3
+1	4 by entry point	  0	model	not decided (neither the data nor the caller)
+1	4 by entry point	  0	perks
+1	4 by entry point	  0	tabs	1
+1	4 by entry point	  1	EPFT	1
+1	4 by entry point	  1	entries
+1	4 by entry point	  1	function	2
+1	4 by entry point	  1	model	not decided (neither the data nor the caller)
+1	4 by entry point	  1	perks
+1	4 by entry point	  1	tabs	3
+37	4 by entry point	  2	EPFT	1
+37	4 by entry point	  2	entries
+37	4 by entry point	  2	function	2
+1	4 by entry point	  2	model	VATS (not modelled) (the caller's role)
+11	4 by entry point	  2	perks
+37	4 by entry point	  2	tabs	3
+1	4 by entry point	  3	EPFT	1
+1	4 by entry point	  3	entries
+1	4 by entry point	  3	function	1
+1	4 by entry point	  3	model	not decided (neither the data nor the caller)
+1	4 by entry point	  3	perks
+1	4 by entry point	  3	tabs	2
+2	4 by entry point	  4	EPFD actor value	another actor value
+2	4 by entry point	  4	EPFD names	AVIF
+11	4 by entry point	  4	EPFT	1
+2	4 by entry point	  4	EPFT	8
+13	4 by entry point	  4	entries
+2	4 by entry point	  4	function	1
+2	4 by entry point	  4	function	14
+9	4 by entry point	  4	function	3
+1	4 by entry point	  4	model	not decided (neither the data nor the caller)
+12	4 by entry point	  4	perks
+13	4 by entry point	  4	tabs	3
+1	4 by entry point	  6	EPFT	1
+1	4 by entry point	  6	entries
+1	4 by entry point	  6	function	1
+1	4 by entry point	  6	model	not decided (neither the data nor the caller)
+1	4 by entry point	  6	perks
+1	4 by entry point	  6	tabs	1
+22	4 by entry point	  8	EPFT	1
+22	4 by entry point	  8	entries
+22	4 by entry point	  8	function	3
+1	4 by entry point	  8	model	barter (not modelled) (the caller's role)
+15	4 by entry point	  8	perks
+22	4 by entry point	  8	tabs	2
+14	4 by entry point	 11	EPFD actor value	another actor value
+14	4 by entry point	 11	EPFD names	AVIF
+5	4 by entry point	 11	EPFT	1
+14	4 by entry point	 11	EPFT	8
+19	4 by entry point	 11	entries
+1	4 by entry point	 11	function	1
+1	4 by entry point	 11	function	2
+3	4 by entry point	 11	function	3
+14	4 by entry point	 11	function	5
+1	4 by entry point	 11	model	not decided (neither the data nor the caller)
+3	4 by entry point	 11	perks
+19	4 by entry point	 11	tabs	2
+26	4 by entry point	 14	EPFT	4
+26	4 by entry point	 14	entries
+26	4 by entry point	 14	function	9
+1	4 by entry point	 14	model	dialogue (not modelled) (the caller's role)
+24	4 by entry point	 14	perks
+26	4 by entry point	 14	tabs	2
+2	4 by entry point	 15	EPFT	1
+2	4 by entry point	 15	entries
+2	4 by entry point	 15	function	1
+1	4 by entry point	 15	model	not decided (neither the data nor the caller)
+2	4 by entry point	 15	perks
+2	4 by entry point	 15	tabs	1
+12	4 by entry point	 18	EPFT	1
+12	4 by entry point	 18	entries
+11	4 by entry point	 18	function	2
+1	4 by entry point	 18	function	3
+1	4 by entry point	 18	model	not decided (neither the data nor the caller)
+9	4 by entry point	 18	perks
+12	4 by entry point	 18	tabs	3
+42	4 by entry point	 22	EPFT	1
+42	4 by entry point	 22	entries
+42	4 by entry point	 22	function	3
+1	4 by entry point	 22	model	actor values: XP (the caller's role)
+13	4 by entry point	 22	perks
+42	4 by entry point	 22	tabs	3
+4	4 by entry point	 26	EPFT	1
+4	4 by entry point	 26	entries
+4	4 by entry point	 26	function	3
+1	4 by entry point	 26	model	not decided (neither the data nor the caller)
+4	4 by entry point	 26	perks
+4	4 by entry point	 26	tabs	2
+2	4 by entry point	 27	EPFD actor value	another actor value
+2	4 by entry point	 27	EPFD names	AVIF
+2	4 by entry point	 27	EPFT	8
+2	4 by entry point	 27	entries
+2	4 by entry point	 27	function	14
+1	4 by entry point	 27	model	not decided (neither the data nor the caller)
+2	4 by entry point	 27	perks
+2	4 by entry point	 27	tabs	2
+1	4 by entry point	 29	EPFD actor value	another actor value
+1	4 by entry point	 29	EPFD names	AVIF
+20	4 by entry point	 29	EPFT	1
+1	4 by entry point	 29	EPFT	8
+21	4 by entry point	 29	entries
+1	4 by entry point	 29	function	14
+14	4 by entry point	 29	function	2
+6	4 by entry point	 29	function	3
+1	4 by entry point	 29	model	effects (the caller's role)
+13	4 by entry point	 29	perks
+21	4 by entry point	 29	tabs	3
+1	4 by entry point	 30	EPFD actor value	another actor value
+1	4 by entry point	 30	EPFD names	AVIF
+8	4 by entry point	 30	EPFT	1
+1	4 by entry point	 30	EPFT	8
+9	4 by entry point	 30	entries
+1	4 by entry point	 30	function	14
+2	4 by entry point	 30	function	2
+6	4 by entry point	 30	function	3
+1	4 by entry point	 30	model	effects (the caller's role)
+9	4 by entry point	 30	perks
+9	4 by entry point	 30	tabs	3
+1	4 by entry point	 32	EPFT	1
+1	4 by entry point	 32	entries
+1	4 by entry point	 32	function	1
+1	4 by entry point	 32	model	not decided (neither the data nor the caller)
+1	4 by entry point	 32	perks
+1	4 by entry point	 32	tabs	2
+1	4 by entry point	 33	EPFT	1
+1	4 by entry point	 33	entries
+1	4 by entry point	 33	function	2
+1	4 by entry point	 33	model	not decided (neither the data nor the caller)
+1	4 by entry point	 33	perks
+1	4 by entry point	 33	tabs	2
+12	4 by entry point	 35	EPFD actor value	another actor value
+12	4 by entry point	 35	EPFD names	AVIF
+178	4 by entry point	 35	EPFT	1
+12	4 by entry point	 35	EPFT	8
+190	4 by entry point	 35	entries
+2	4 by entry point	 35	function	1
+1	4 by entry point	 35	function	12
+1	4 by entry point	 35	function	13
+9	4 by entry point	 35	function	14
+2	4 by entry point	 35	function	2
+174	4 by entry point	 35	function	3
+1	4 by entry point	 35	function	5
+1	4 by entry point	 35	model	damage (the caller's role)
+120	4 by entry point	 35	perks
+190	4 by entry point	 35	tabs	3
+11	4 by entry point	 36	EPFD actor value	another actor value
+11	4 by entry point	 36	EPFD names	AVIF
+63	4 by entry point	 36	EPFT	1
+11	4 by entry point	 36	EPFT	8
+74	4 by entry point	 36	entries
+12	4 by entry point	 36	function	1
+3	4 by entry point	 36	function	13
+8	4 by entry point	 36	function	14
+51	4 by entry point	 36	function	3
+1	4 by entry point	 36	model	damage (the caller's role)
+53	4 by entry point	 36	perks
+74	4 by entry point	 36	tabs	3
+2	4 by entry point	 37	EPFD actor value	another actor value
+2	4 by entry point	 37	EPFD names	AVIF
+7	4 by entry point	 37	EPFT	1
+2	4 by entry point	 37	EPFT	8
+9	4 by entry point	 37	entries
+2	4 by entry point	 37	function	14
+7	4 by entry point	 37	function	3
+1	4 by entry point	 37	model	not decided (neither the data nor the caller)
+9	4 by entry point	 37	perks
+9	4 by entry point	 37	tabs	3
+1	4 by entry point	 39	EPFD actor value	another actor value
+1	4 by entry point	 39	EPFD names	AVIF
+1	4 by entry point	 39	EPFT	8
+1	4 by entry point	 39	entries
+1	4 by entry point	 39	function	14
+1	4 by entry point	 39	model	not decided (neither the data nor the caller)
+1	4 by entry point	 39	perks
+1	4 by entry point	 39	tabs	1
+2	4 by entry point	 41	EPFD actor value	another actor value
+2	4 by entry point	 41	EPFD names	AVIF
+10	4 by entry point	 41	EPFT	1
+2	4 by entry point	 41	EPFT	8
+12	4 by entry point	 41	entries
+7	4 by entry point	 41	function	1
+2	4 by entry point	 41	function	13
+3	4 by entry point	 41	function	3
+1	4 by entry point	 41	model	not decided (neither the data nor the caller)
+11	4 by entry point	 41	perks
+12	4 by entry point	 41	tabs	2
+1	4 by entry point	 42	EPFD actor value	another actor value
+1	4 by entry point	 42	EPFD names	AVIF
+1	4 by entry point	 42	EPFT	1
+1	4 by entry point	 42	EPFT	8
+2	4 by entry point	 42	entries
+1	4 by entry point	 42	function	1
+1	4 by entry point	 42	function	13
+1	4 by entry point	 42	model	not decided (neither the data nor the caller)
+2	4 by entry point	 42	perks
+2	4 by entry point	 42	tabs	2
+12	4 by entry point	 44	EPFT	1
+12	4 by entry point	 44	entries
+12	4 by entry point	 44	function	1
+1	4 by entry point	 44	model	not decided (neither the data nor the caller)
+2	4 by entry point	 44	perks
+12	4 by entry point	 44	tabs	3
+1	4 by entry point	 45	EPFT	1
+1	4 by entry point	 45	entries
+1	4 by entry point	 45	function	3
+1	4 by entry point	 45	model	not decided (neither the data nor the caller)
+1	4 by entry point	 45	perks
+1	4 by entry point	 45	tabs	3
+1	4 by entry point	 47	EPFD actor value	another actor value
+1	4 by entry point	 47	EPFD names	AVIF
+3	4 by entry point	 47	EPFT	1
+1	4 by entry point	 47	EPFT	8
+1	4 by entry point	 47	EPFT	none
+5	4 by entry point	 47	entries
+1	4 by entry point	 47	function	1
+1	4 by entry point	 47	function	14
+2	4 by entry point	 47	function	3
+1	4 by entry point	 47	function	6
+1	4 by entry point	 47	model	not decided (neither the data nor the caller)
+5	4 by entry point	 47	perks
+5	4 by entry point	 47	tabs	2
+1	4 by entry point	 48	EPFD actor value	another actor value
+1	4 by entry point	 48	EPFD names	AVIF
+18	4 by entry point	 48	EPFT	1
+1	4 by entry point	 48	EPFT	8
+19	4 by entry point	 48	entries
+1	4 by entry point	 48	function	1
+1	4 by entry point	 48	function	14
+17	4 by entry point	 48	function	3
+1	4 by entry point	 48	model	not decided (neither the data nor the caller)
+10	4 by entry point	 48	perks
+19	4 by entry point	 48	tabs	2
+1	4 by entry point	 50	EPFT	1
+1	4 by entry point	 50	entries
+1	4 by entry point	 50	function	1
+1	4 by entry point	 50	model	not decided (neither the data nor the caller)
+1	4 by entry point	 50	perks
+1	4 by entry point	 50	tabs	2
+26	4 by entry point	 51	EPFD names	SPEL
+26	4 by entry point	 51	EPFT	5
+26	4 by entry point	 51	entries
+26	4 by entry point	 51	function	10
+1	4 by entry point	 51	model	effects: a spell (the data: EPFD names a SPEL)
+25	4 by entry point	 51	perks
+26	4 by entry point	 51	tabs	3
+4	4 by entry point	 56	EPFT	1
+4	4 by entry point	 56	entries
+4	4 by entry point	 56	function	2
+1	4 by entry point	 56	model	not decided (neither the data nor the caller)
+4	4 by entry point	 56	perks
+4	4 by entry point	 56	tabs	3
+5	4 by entry point	 57	EPFT	1
+5	4 by entry point	 57	entries
+5	4 by entry point	 57	function	2
+1	4 by entry point	 57	model	not decided (neither the data nor the caller)
+5	4 by entry point	 57	perks
+5	4 by entry point	 57	tabs	2
+4	4 by entry point	 58	EPFD actor value	another actor value
+4	4 by entry point	 58	EPFD names	AVIF
+5	4 by entry point	 58	EPFT	1
+4	4 by entry point	 58	EPFT	8
+9	4 by entry point	 58	entries
+1	4 by entry point	 58	function	1
+1	4 by entry point	 58	function	13
+3	4 by entry point	 58	function	14
+4	4 by entry point	 58	function	3
+1	4 by entry point	 58	model	not decided (neither the data nor the caller)
+9	4 by entry point	 58	perks
+9	4 by entry point	 58	tabs	1
+1	4 by entry point	 59	EPFD actor value	another actor value
+1	4 by entry point	 59	EPFD names	AVIF
+6	4 by entry point	 59	EPFT	1
+1	4 by entry point	 59	EPFT	8
+7	4 by entry point	 59	entries
+1	4 by entry point	 59	function	14
+6	4 by entry point	 59	function	3
+1	4 by entry point	 59	model	locks (not modelled) (the caller's role)
+3	4 by entry point	 59	perks
+7	4 by entry point	 59	tabs	2
+9	4 by entry point	 60	EPFT	1
+9	4 by entry point	 60	entries
+9	4 by entry point	 60	function	3
+1	4 by entry point	 60	model	barter (not modelled) (the caller's role)
+9	4 by entry point	 60	perks
+9	4 by entry point	 60	tabs	2
+2	4 by entry point	 61	EPFT	1
+2	4 by entry point	 61	entries
+2	4 by entry point	 61	function	1
+1	4 by entry point	 61	model	not decided (neither the data nor the caller)
+2	4 by entry point	 61	perks
+2	4 by entry point	 61	tabs	3
+6	4 by entry point	 62	EPFT	1
+6	4 by entry point	 62	entries
+6	4 by entry point	 62	function	1
+1	4 by entry point	 62	model	locks (not modelled) (the caller's role)
+6	4 by entry point	 62	perks
+6	4 by entry point	 62	tabs	1
+1	4 by entry point	 65	EPFT	1
+1	4 by entry point	 65	entries
+1	4 by entry point	 65	function	1
+1	4 by entry point	 65	model	not decided (neither the data nor the caller)
+1	4 by entry point	 65	perks
+1	4 by entry point	 65	tabs	1
+1	4 by entry point	 68	EPFT	1
+1	4 by entry point	 68	entries
+1	4 by entry point	 68	function	1
+1	4 by entry point	 68	model	not decided (neither the data nor the caller)
+1	4 by entry point	 68	perks
+1	4 by entry point	 68	tabs	2
+1	4 by entry point	 69	EPFD names	SPEL
+1	4 by entry point	 69	EPFT	5
+1	4 by entry point	 69	entries
+1	4 by entry point	 69	function	10
+1	4 by entry point	 69	model	effects: a spell (the data: EPFD names a SPEL)
+1	4 by entry point	 69	perks
+1	4 by entry point	 69	tabs	1
+1	4 by entry point	 76	EPFT	1
+1	4 by entry point	 76	entries
+1	4 by entry point	 76	function	3
+1	4 by entry point	 76	model	not decided (neither the data nor the caller)
+1	4 by entry point	 76	perks
+1	4 by entry point	 76	tabs	2
+1	4 by entry point	 79	EPFD actor value	another actor value
+1	4 by entry point	 79	EPFD names	AVIF
+1	4 by entry point	 79	EPFT	1
+1	4 by entry point	 79	EPFT	8
+2	4 by entry point	 79	entries
+1	4 by entry point	 79	function	14
+1	4 by entry point	 79	function	3
+1	4 by entry point	 79	model	not decided (neither the data nor the caller)
+1	4 by entry point	 79	perks
+2	4 by entry point	 79	tabs	3
+3	4 by entry point	 82	EPFT	1
+3	4 by entry point	 82	entries
+1	4 by entry point	 82	function	1
+2	4 by entry point	 82	function	3
+1	4 by entry point	 82	model	not decided (neither the data nor the caller)
+3	4 by entry point	 82	perks
+3	4 by entry point	 82	tabs	2
+1	4 by entry point	 89	EPFT	1
+1	4 by entry point	 89	entries
+1	4 by entry point	 89	function	1
+1	4 by entry point	 89	model	not decided (neither the data nor the caller)
+1	4 by entry point	 89	perks
+1	4 by entry point	 89	tabs	2
+9	4 by entry point	 91	EPFT	1
+9	4 by entry point	 91	entries
+4	4 by entry point	 91	function	2
+5	4 by entry point	 91	function	3
+1	4 by entry point	 91	model	locks (not modelled) (the caller's role)
+5	4 by entry point	 91	perks
+9	4 by entry point	 91	tabs	2
+3	4 by entry point	 92	EPFT	1
+3	4 by entry point	 92	entries
+3	4 by entry point	 92	function	2
+1	4 by entry point	 92	model	hacking (not modelled) (the caller's role)
+3	4 by entry point	 92	perks
+3	4 by entry point	 92	tabs	2
+2	4 by entry point	 93	EPFD actor value	another actor value
+2	4 by entry point	 93	EPFD names	AVIF
+5	4 by entry point	 93	EPFT	1
+2	4 by entry point	 93	EPFT	8
+7	4 by entry point	 93	entries
+1	4 by entry point	 93	function	14
+5	4 by entry point	 93	function	3
+1	4 by entry point	 93	function	5
+1	4 by entry point	 93	model	not decided (neither the data nor the caller)
+7	4 by entry point	 93	perks
+7	4 by entry point	 93	tabs	4
+2	4 by entry point	 94	EPFT	1
+2	4 by entry point	 94	entries
+2	4 by entry point	 94	function	3
+1	4 by entry point	 94	model	not decided (neither the data nor the caller)
+2	4 by entry point	 94	perks
+2	4 by entry point	 94	tabs	4
+7	4 by entry point	 95	EPFT	1
+7	4 by entry point	 95	entries
+7	4 by entry point	 95	function	2
+1	4 by entry point	 95	model	not decided (neither the data nor the caller)
+7	4 by entry point	 95	perks
+7	4 by entry point	 95	tabs	2
+4	4 by entry point	 96	EPFD actor value	another actor value
+4	4 by entry point	 96	EPFD names	AVIF
+3	4 by entry point	 96	EPFT	1
+4	4 by entry point	 96	EPFT	8
+7	4 by entry point	 96	entries
+4	4 by entry point	 96	function	14
+3	4 by entry point	 96	function	3
+1	4 by entry point	 96	model	not decided (neither the data nor the caller)
+7	4 by entry point	 96	perks
+7	4 by entry point	 96	tabs	1
+1	4 by entry point	 97	EPFT	1
+1	4 by entry point	 97	entries
+1	4 by entry point	 97	function	1
+1	4 by entry point	 97	model	not decided (neither the data nor the caller)
+1	4 by entry point	 97	perks
+1	4 by entry point	 97	tabs	1
+4	4 by entry point	 98	EPFT	1
+4	4 by entry point	 98	entries
+4	4 by entry point	 98	function	1
+1	4 by entry point	 98	model	hacking (not modelled) (the caller's role)
+4	4 by entry point	 98	perks
+4	4 by entry point	 98	tabs	1
+12	4 by entry point	 99	EPFT	1
+12	4 by entry point	 99	entries
+12	4 by entry point	 99	function	3
+1	4 by entry point	 99	model	not decided (neither the data nor the caller)
+12	4 by entry point	 99	perks
+12	4 by entry point	 99	tabs	2
+1	4 by entry point	100	EPFT	1
+1	4 by entry point	100	entries
+1	4 by entry point	100	function	3
+1	4 by entry point	100	model	not decided (neither the data nor the caller)
+1	4 by entry point	100	perks
+1	4 by entry point	100	tabs	1
+4	4 by entry point	101	EPFT	1
+4	4 by entry point	101	entries
+4	4 by entry point	101	function	1
+1	4 by entry point	101	model	not decided (neither the data nor the caller)
+4	4 by entry point	101	perks
+4	4 by entry point	101	tabs	1
+2	4 by entry point	102	EPFD actor value	another actor value
+2	4 by entry point	102	EPFD names	AVIF
+2	4 by entry point	102	EPFT	8
+2	4 by entry point	102	entries
+2	4 by entry point	102	function	14
+1	4 by entry point	102	model	not decided (neither the data nor the caller)
+2	4 by entry point	102	perks
+2	4 by entry point	102	tabs	1
+2	4 by entry point	105	EPFT	1
+2	4 by entry point	105	entries
+2	4 by entry point	105	function	1
+1	4 by entry point	105	model	not decided (neither the data nor the caller)
+2	4 by entry point	105	perks
+2	4 by entry point	105	tabs	2
+2	4 by entry point	106	EPFT	1
+2	4 by entry point	106	entries
+2	4 by entry point	106	function	1
+1	4 by entry point	106	model	not decided (neither the data nor the caller)
+2	4 by entry point	106	perks
+2	4 by entry point	106	tabs	1
+3	4 by entry point	107	EPFT	1
+3	4 by entry point	107	entries
+3	4 by entry point	107	function	2
+1	4 by entry point	107	model	not decided (neither the data nor the caller)
+3	4 by entry point	107	perks
+3	4 by entry point	107	tabs	3
+4	4 by entry point	108	EPFT	1
+4	4 by entry point	108	entries
+4	4 by entry point	108	function	1
+1	4 by entry point	108	model	VATS (not modelled) (the caller's role)
+4	4 by entry point	108	perks
+4	4 by entry point	108	tabs	3
+2	4 by entry point	109	EPFT	1
+2	4 by entry point	109	entries
+2	4 by entry point	109	function	1
+1	4 by entry point	109	model	not decided (neither the data nor the caller)
+2	4 by entry point	109	perks
+2	4 by entry point	109	tabs	3
+4	4 by entry point	110	EPFT	1
+4	4 by entry point	110	entries
+4	4 by entry point	110	function	1
+1	4 by entry point	110	model	VATS (not modelled) (the caller's role)
+4	4 by entry point	110	perks
+4	4 by entry point	110	tabs	1
+1	4 by entry point	111	EPFT	1
+1	4 by entry point	111	entries
+1	4 by entry point	111	function	1
+1	4 by entry point	111	model	not decided (neither the data nor the caller)
+1	4 by entry point	111	perks
+1	4 by entry point	111	tabs	3
+1	4 by entry point	112	EPFD actor value	another actor value
+1	4 by entry point	112	EPFD names	AVIF
+1	4 by entry point	112	EPFT	1
+1	4 by entry point	112	EPFT	8
+2	4 by entry point	112	entries
+1	4 by entry point	112	function	13
+1	4 by entry point	112	function	3
+1	4 by entry point	112	model	not decided (neither the data nor the caller)
+2	4 by entry point	112	perks
+2	4 by entry point	112	tabs	4
+1	4 by entry point	113	EPFD actor value	another actor value
+1	4 by entry point	113	EPFD names	AVIF
+3	4 by entry point	113	EPFT	1
+1	4 by entry point	113	EPFT	8
+4	4 by entry point	113	entries
+1	4 by entry point	113	function	13
+3	4 by entry point	113	function	3
+1	4 by entry point	113	model	not decided (neither the data nor the caller)
+4	4 by entry point	113	perks
+4	4 by entry point	113	tabs	4
+2	4 by entry point	114	EPFT	1
+2	4 by entry point	114	entries
+2	4 by entry point	114	function	1
+1	4 by entry point	114	model	not decided (neither the data nor the caller)
+2	4 by entry point	114	perks
+2	4 by entry point	114	tabs	2
+1	4 by entry point	115	EPFD actor value	another actor value
+1	4 by entry point	115	EPFD names	AVIF
+21	4 by entry point	115	EPFT	1
+1	4 by entry point	115	EPFT	8
+22	4 by entry point	115	entries
+1	4 by entry point	115	function	14
+21	4 by entry point	115	function	3
+1	4 by entry point	115	model	not decided (neither the data nor the caller)
+13	4 by entry point	115	perks
+22	4 by entry point	115	tabs	3
+1	4 by entry point	116	EPFT	1
+1	4 by entry point	116	entries
+1	4 by entry point	116	function	2
+1	4 by entry point	116	model	not decided (neither the data nor the caller)
+1	4 by entry point	116	perks
+1	4 by entry point	116	tabs	1
+1	4 by entry point	117	EPFT	1
+1	4 by entry point	117	entries
+1	4 by entry point	117	function	1
+1	4 by entry point	117	model	not decided (neither the data nor the caller)
+1	4 by entry point	117	perks
+1	4 by entry point	117	tabs	1
+2	4 by entry point	118	EPFT	1
+2	4 by entry point	118	entries
+1	4 by entry point	118	function	1
+1	4 by entry point	118	function	3
+1	4 by entry point	118	model	not decided (neither the data nor the caller)
+2	4 by entry point	118	perks
+2	4 by entry point	118	tabs	3
+1	4 by entry point	119	EPFT	1
+1	4 by entry point	119	entries
+1	4 by entry point	119	function	3
+1	4 by entry point	119	model	not decided (neither the data nor the caller)
+1	4 by entry point	119	perks
+1	4 by entry point	119	tabs	1
+2	4 by entry point	120	EPFT	1
+2	4 by entry point	120	entries
+1	4 by entry point	120	function	1
+1	4 by entry point	120	function	3
+1	4 by entry point	120	model	not decided (neither the data nor the caller)
+2	4 by entry point	120	perks
+2	4 by entry point	120	tabs	1
+3	4 by entry point	121	EPFT	1
+3	4 by entry point	121	entries
+3	4 by entry point	121	function	3
+1	4 by entry point	121	model	not decided (neither the data nor the caller)
+3	4 by entry point	121	perks
+3	4 by entry point	121	tabs	2
+2	4 by entry point	122	EPFT	1
+2	4 by entry point	122	entries
+2	4 by entry point	122	function	2
+1	4 by entry point	122	model	not decided (neither the data nor the caller)
+2	4 by entry point	122	perks
+2	4 by entry point	122	tabs	2
+6	4 by entry point	123	EPFT	1
+6	4 by entry point	123	entries
+1	4 by entry point	123	function	2
+5	4 by entry point	123	function	3
+1	4 by entry point	123	model	VATS (not modelled) (the caller's role)
+5	4 by entry point	123	perks
+6	4 by entry point	123	tabs	1
+2	4 by entry point	124	EPFD actor value	another actor value
+2	4 by entry point	124	EPFD names	AVIF
+7	4 by entry point	124	EPFT	1
+2	4 by entry point	124	EPFT	8
+9	4 by entry point	124	entries
+1	4 by entry point	124	function	1
+1	4 by entry point	124	function	13
+1	4 by entry point	124	function	14
+6	4 by entry point	124	function	3
+1	4 by entry point	124	model	not decided (neither the data nor the caller)
+9	4 by entry point	124	perks
+9	4 by entry point	124	tabs	1
+5	4 by entry point	125	EPFT	1
+5	4 by entry point	125	entries
+3	4 by entry point	125	function	1
+1	4 by entry point	125	function	2
+1	4 by entry point	125	function	3
+1	4 by entry point	125	model	not decided (neither the data nor the caller)
+5	4 by entry point	125	perks
+5	4 by entry point	125	tabs	2
+2	4 by entry point	126	EPFT	1
+2	4 by entry point	126	entries
+2	4 by entry point	126	function	2
+1	4 by entry point	126	model	not decided (neither the data nor the caller)
+2	4 by entry point	126	perks
+2	4 by entry point	126	tabs	1
+2	4 by entry point	127	EPFT	1
+2	4 by entry point	127	entries
+1	4 by entry point	127	function	1
+1	4 by entry point	127	function	3
+1	4 by entry point	127	model	hacking (not modelled) (the caller's role)
+2	4 by entry point	127	perks
+2	4 by entry point	127	tabs	1
+3	4 by entry point	128	EPFT	1
+1	4 by entry point	128	EPFT	none
+4	4 by entry point	128	entries
+3	4 by entry point	128	function	1
+1	4 by entry point	128	function	6
+1	4 by entry point	128	model	not decided (neither the data nor the caller)
+4	4 by entry point	128	perks
+4	4 by entry point	128	tabs	2
+1	4 by entry point	129	EPFT	1
+1	4 by entry point	129	entries
+1	4 by entry point	129	function	2
+1	4 by entry point	129	model	not decided (neither the data nor the caller)
+1	4 by entry point	129	perks
+1	4 by entry point	129	tabs	2
+3	4 by entry point	130	EPFT	1
+3	4 by entry point	130	entries
+3	4 by entry point	130	function	3
+1	4 by entry point	130	model	not decided (neither the data nor the caller)
+3	4 by entry point	130	perks
+3	4 by entry point	130	tabs	3
+1	4 by entry point	131	EPFT	1
+1	4 by entry point	131	entries
+1	4 by entry point	131	function	1
+1	4 by entry point	131	model	not decided (neither the data nor the caller)
+1	4 by entry point	131	perks
+1	4 by entry point	131	tabs	1
+1	4 by entry point	132	EPFT	1
+1	4 by entry point	132	entries
+1	4 by entry point	132	function	1
+1	4 by entry point	132	model	crafting (not modelled) (the caller's role)
+1	4 by entry point	132	perks
+1	4 by entry point	132	tabs	1
+1	4 by entry point	133	EPFT	1
+1	4 by entry point	133	entries
+1	4 by entry point	133	function	1
+1	4 by entry point	133	model	not decided (neither the data nor the caller)
+1	4 by entry point	133	perks
+1	4 by entry point	133	tabs	1
+8	4 by entry point	134	EPFT	1
+8	4 by entry point	134	entries
+2	4 by entry point	134	function	1
+6	4 by entry point	134	function	3
+1	4 by entry point	134	model	not decided (neither the data nor the caller)
+8	4 by entry point	134	perks
+8	4 by entry point	134	tabs	2
+2	4 by entry point	135	EPFT	1
+2	4 by entry point	135	entries
+2	4 by entry point	135	function	3
+1	4 by entry point	135	model	not decided (neither the data nor the caller)
+2	4 by entry point	135	perks
+2	4 by entry point	135	tabs	1
+1	4 by entry point	136	EPFD names	SPEL
+1	4 by entry point	136	EPFT	5
+1	4 by entry point	136	entries
+1	4 by entry point	136	function	10
+1	4 by entry point	136	model	effects: a spell (the data: EPFD names a SPEL)
+1	4 by entry point	136	perks
+1	4 by entry point	136	tabs	3
+1	4 by entry point	137	EPFT	1
+1	4 by entry point	137	entries
+1	4 by entry point	137	function	1
+1	4 by entry point	137	model	not decided (neither the data nor the caller)
+1	4 by entry point	137	perks
+1	4 by entry point	137	tabs	1
+1	4 by entry point	138	EPFT	1
+1	4 by entry point	138	entries
+1	4 by entry point	138	function	1
+1	4 by entry point	138	model	not decided (neither the data nor the caller)
+1	4 by entry point	138	perks
+1	4 by entry point	138	tabs	1
+1	4 by entry point	139	EPFT	1
+1	4 by entry point	139	entries
+1	4 by entry point	139	function	1
+1	4 by entry point	139	model	not decided (neither the data nor the caller)
+1	4 by entry point	139	perks
+1	4 by entry point	139	tabs	1
+2	4 by entry point	140	EPFT	1
+2	4 by entry point	140	entries
+2	4 by entry point	140	function	1
+1	4 by entry point	140	model	VATS (not modelled) (the caller's role)
+2	4 by entry point	140	perks
+2	4 by entry point	140	tabs	1
+4	4 by entry point	141	EPFT	1
+4	4 by entry point	141	entries
+4	4 by entry point	141	function	3
+1	4 by entry point	141	model	not decided (neither the data nor the caller)
+4	4 by entry point	141	perks
+4	4 by entry point	141	tabs	2
+1	4 by entry point	142	EPFT	1
+1	4 by entry point	142	entries
+1	4 by entry point	142	function	1
+1	4 by entry point	142	model	not decided (neither the data nor the caller)
+1	4 by entry point	142	perks
+1	4 by entry point	142	tabs	1
+1	4 by entry point	143	EPFT	1
+1	4 by entry point	143	entries
+1	4 by entry point	143	function	1
+1	4 by entry point	143	model	not decided (neither the data nor the caller)
+1	4 by entry point	143	perks
+1	4 by entry point	143	tabs	3
+1	4 by entry point	144	EPFT	1
+1	4 by entry point	144	entries
+1	4 by entry point	144	function	3
+1	4 by entry point	144	model	not decided (neither the data nor the caller)
+1	4 by entry point	144	perks
+1	4 by entry point	144	tabs	1
+1	4 by entry point	145	EPFT	1
+1	4 by entry point	145	entries
+1	4 by entry point	145	function	1
+1	4 by entry point	145	model	not decided (neither the data nor the caller)
+1	4 by entry point	145	perks
+1	4 by entry point	145	tabs	2
+1	4 by entry point	146	EPFT	1
+1	4 by entry point	146	entries
+1	4 by entry point	146	function	1
+1	4 by entry point	146	model	not decided (neither the data nor the caller)
+1	4 by entry point	146	perks
+1	4 by entry point	146	tabs	2
+1	4 by entry point	148	EPFT	1
+1	4 by entry point	148	entries
+1	4 by entry point	148	function	3
+1	4 by entry point	148	model	not decided (neither the data nor the caller)
+1	4 by entry point	148	perks
+1	4 by entry point	148	tabs	2
+1	4 by entry point	149	EPFT	1
+1	4 by entry point	149	entries
+1	4 by entry point	149	function	3
+1	4 by entry point	149	model	not decided (neither the data nor the caller)
+1	4 by entry point	149	perks
+1	4 by entry point	149	tabs	2
+2	4 by entry point	151	EPFT	1
+2	4 by entry point	151	entries
+2	4 by entry point	151	function	3
+1	4 by entry point	151	model	VATS (not modelled) (the caller's role)
+2	4 by entry point	151	perks
+2	4 by entry point	151	tabs	2
+1	4 by entry point	152	EPFT	1
+1	4 by entry point	152	entries
+1	4 by entry point	152	function	3
+1	4 by entry point	152	model	VATS (not modelled) (the caller's role)
+1	4 by entry point	152	perks
+1	4 by entry point	152	tabs	2
+1	4 by entry point	153	EPFT	1
+1	4 by entry point	153	entries
+1	4 by entry point	153	function	3
+1	4 by entry point	153	model	VATS (not modelled) (the caller's role)
+1	4 by entry point	153	perks
+1	4 by entry point	153	tabs	2
+1	4 by entry point	154	EPFT	1
+1	4 by entry point	154	entries
+1	4 by entry point	154	function	2
+1	4 by entry point	154	model	not decided (neither the data nor the caller)
+1	4 by entry point	154	perks
+1	4 by entry point	154	tabs	2
+1	4 by entry point	155	EPFD names	SPEL
+1	4 by entry point	155	EPFT	5
+1	4 by entry point	155	entries
+1	4 by entry point	155	function	10
+1	4 by entry point	155	model	effects: a spell (the data: EPFD names a SPEL)
+1	4 by entry point	155	perks
+1	4 by entry point	155	tabs	3
+57	5 by model	VATS (not modelled)	the caller's role	entries
+8	5 by model	VATS (not modelled)	the caller's role	entry points
+28	5 by model	VATS (not modelled)	the caller's role	perks
+42	5 by model	actor values: XP	the caller's role	entries
+1	5 by model	actor values: XP	the caller's role	entry points
+13	5 by model	actor values: XP	the caller's role	perks
+31	5 by model	barter (not modelled)	the caller's role	entries
+2	5 by model	barter (not modelled)	the caller's role	entry points
+16	5 by model	barter (not modelled)	the caller's role	perks
+1	5 by model	crafting (not modelled)	the caller's role	entries
+1	5 by model	crafting (not modelled)	the caller's role	entry points
+1	5 by model	crafting (not modelled)	the caller's role	perks
+264	5 by model	damage	the caller's role	entries
+2	5 by model	damage	the caller's role	entry points
+168	5 by model	damage	the caller's role	perks
+26	5 by model	dialogue (not modelled)	the caller's role	entries
+1	5 by model	dialogue (not modelled)	the caller's role	entry points
+24	5 by model	dialogue (not modelled)	the caller's role	perks
+30	5 by model	effects	the caller's role	entries
+2	5 by model	effects	the caller's role	entry points
+21	5 by model	effects	the caller's role	perks
+29	5 by model	effects: a spell	the data: EPFD names a SPEL	entries
+4	5 by model	effects: a spell	the data: EPFD names a SPEL	entry points
+28	5 by model	effects: a spell	the data: EPFD names a SPEL	perks
+105	5 by model	entry points used
+9	5 by model	hacking (not modelled)	the caller's role	entries
+3	5 by model	hacking (not modelled)	the caller's role	entry points
+6	5 by model	hacking (not modelled)	the caller's role	perks
+22	5 by model	locks (not modelled)	the caller's role	entries
+3	5 by model	locks (not modelled)	the caller's role	entry points
+9	5 by model	locks (not modelled)	the caller's role	perks
+295	5 by model	not decided	neither the data nor the caller	entries
+78	5 by model	not decided	neither the data nor the caller	entry points
+190	5 by model	not decided	neither the data nor the caller	perks
+4398	6 NPC_	PRKR entries
+4398	6 NPC_	PRKR names	PERK
+29	6 NPC_	PRKR naming a perk with an ability
+4398	6 NPC_	PRKR rank byte	1
+2278	6 NPC_	bases listing perks
+2104	6 NPC_	bases listing perks, templated

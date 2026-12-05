@@ -179,7 +179,8 @@ behaviour, and its outputs say so in `JUMP` lines. What a jump assumes, none of 
 | Directive item | Applied to the inventory model (`--set-item-count`; the jump turns `--inventories` on when the run gives `--player-base`, else the line is not applied): the holder holds N of the item as `additem` or `removeitem` to N would leave it, read by function 47 and the item natives (`inventory_set_by_caller_v1`) | the harness's `GetItemCount` read-out after the same console lines (spec/items.md, Measurement wanted) |
 | Directives av, level | Applied to the actor-value store (`--set-actor-value`, `--player-level`; the jump turns `--actor-values` on when the run gives `--player-base` and the six roles, else the lines are not applied): the base set as `setav` sets it and the level as `setlevel` sets it, read by functions 14 and 80 and the natives (`av_set_by_caller_v1`) | the harness's read-outs of `GetValue`, `GetBaseValue` and the level after the same console lines (spec/actor-values.md, Measurement wanted) |
 | Directive actor | The actor stands there from second 0 (`--assume-actor-at`), whatever its package would do | the actor's position read in the real game after the jump |
-| Directives global, perk, faction, lock, unlock, weather, hour, seek | Not applied: no such state yet; the run goes on without them | (when the state exists) the same read-outs on both sides |
+| Directive perk | With `--perks`, the perk model's `AddPerk` at the start (every use of the perk a pending rule, spec/perks.md); without it not applied | the same read-outs on both sides after `addperk` |
+| Directives global, faction, lock, unlock, weather, hour, seek | Not applied: no such state yet; the run goes on without them | (when the state exists) the same read-outs on both sides |
 
 ## The pad (`--play-pad`)
 
