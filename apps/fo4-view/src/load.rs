@@ -556,7 +556,7 @@ pub struct Sources {
 /// its root, or takes the ones another thread holds for it.
 pub fn open(manifest: &str, data: &str) -> AnyResult<Sources> {
     let mut manifest = Manifest::load(Path::new(manifest))?;
-    manifest.root = Path::new(data).canonicalize()?;
+    manifest.root = canonical(Path::new(data))?;
     let fo4_plugin::shared::Opened { store, vfs, .. } = fo4_plugin::shared::open(&manifest)?;
     if !store.diagnostics.is_empty() {
         return Err("PluginDiagnostics: inspect records with fo4-unpack before rendering".into());
@@ -2259,10 +2259,28 @@ fn texture_line(r: &fo4_render::terrain::TexturedReport) -> String {
     }
 }
 
+/// `path` made absolute with its links resolved. On Windows the drive form
+/// (`C:\...`) is kept instead of the verbatim one `canonicalize` gives
+/// (`\\?\C:\...`), which no path a person writes starts with: an output
+/// under `build` given as an absolute path would be refused, and a path
+/// inside the game data would not be seen to be inside it.
+pub fn canonical(path: &Path) -> std::io::Result<std::path::PathBuf> {
+    let c = path.canonicalize()?;
+    #[cfg(windows)]
+    {
+        if let Some(rest) = c.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+            if rest.as_bytes().get(1) == Some(&b':') {
+                return Ok(std::path::PathBuf::from(rest));
+            }
+        }
+    }
+    Ok(c)
+}
+
 /// A new file for `arg`: under `./build`, no `..`, no symbolic link on the
 /// way, outside the game data, never overwriting.
 pub fn output_file(arg: &str, data_root: Option<&Path>) -> AnyResult<std::fs::File> {
-    let cwd = std::env::current_dir()?.canonicalize()?;
+    let cwd = canonical(&std::env::current_dir()?)?;
     let path = Path::new(arg);
     if path.components().any(|c| matches!(c, Component::ParentDir)) {
         return Err("RenderOutputParentTraversal".into());
@@ -2486,5 +2504,16 @@ mod tests {
     fn output_outside_build_or_with_parent_steps_is_refused() {
         assert!(output_file("elsewhere/a.png", None).is_err());
         assert!(output_file("build/../a.png", None).is_err());
+    }
+    #[test]
+    fn an_absolute_output_under_build_is_taken() {
+        let cwd = canonical(&std::env::current_dir().unwrap()).unwrap();
+        assert!(!cwd.to_string_lossy().starts_with(r"\\?\"), "{cwd:?}");
+        let name = format!("output-file-absolute-{}.txt", std::process::id());
+        let path = std::env::current_dir().unwrap().join("build").join(&name);
+        let f = output_file(path.to_str().unwrap(), Some(Path::new("elsewhere")));
+        assert!(f.is_ok(), "{:?}", f.err());
+        drop(f);
+        std::fs::remove_file(&path).unwrap();
     }
 }
