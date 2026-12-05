@@ -49,6 +49,14 @@ pub fn walker(l: &Log, report: &mut String) {
         "walker: {} ticks, {} slices ({} standing), {} points, {} blocked, {} stepped, {} airborne",
         l.ticks, l.slices, l.standing_slices, l.points, l.blocked, l.stepped, l.airborne
     );
+    if let Some([over, open, not]) = l.burden {
+        let _ = writeln!(
+            report,
+            "walker: over-encumbered in {over} ticks (ground speed {} units a second, {}), its state open in {open}, not over in {not}",
+            fo4_vm::invstore::OVER_ENCUMBERED_SPEED,
+            fo4_vm::rules::INVENTORY_OVER_ENCUMBERED
+        );
+    }
     let _ = writeln!(
         report,
         "cost: walker ticks {:.6} s in all, {:.3} us a tick",

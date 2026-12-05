@@ -22,6 +22,16 @@ fn store_words() -> Vec<String> {
         .collect()
 }
 
+/// IT1's readings for every configuration (`FO4_ITEM_SWITCHES`, words;
+/// optional, none by default).
+fn item_switches() -> Vec<String> {
+    std::env::var("FO4_ITEM_SWITCHES")
+        .unwrap_or_default()
+        .split_whitespace()
+        .map(str::to_string)
+        .collect()
+}
+
 /// How many holders of one kind start determined, with some items open,
 /// or with every count open (by reason).
 #[derive(Default)]
@@ -34,6 +44,8 @@ struct Tally {
     open_items: u64,
     /// Holders with at least one item open for this reason.
     open_why: BTreeMap<&'static str, u64>,
+    /// Holders whose ammo counts are open (`--item-listed-weapon-ammo`).
+    ammo_open: u64,
 }
 
 impl Tally {
@@ -46,6 +58,7 @@ impl Tally {
         }
         self.items += inv.counts.values().filter(|n| **n > 0).count() as u64;
         self.open_items += inv.open.len() as u64;
+        self.ammo_open += u64::from(inv.ammo_open.is_some());
         let whys: std::collections::BTreeSet<&'static str> = inv.open.values().copied().collect();
         for why in whys {
             *self.open_why.entry(why).or_default() += 1;
@@ -66,6 +79,13 @@ impl Tally {
         }
         for (why, n) in &self.open_why {
             println!("{what}: holders with an item open, {n}: {why}");
+        }
+        if self.ammo_open > 0 {
+            println!(
+                "{what}: holders whose ammo counts are open, {}: {}",
+                self.ammo_open,
+                invstore::AMMO_OPEN
+            );
         }
     }
 }
@@ -91,6 +111,7 @@ fn holders_start_from_their_records_and_a_situation_sets_a_count() {
         a.extend(words.iter().cloned());
         a.push("--inventories".into());
         a.extend(extra);
+        a.extend(item_switches());
         fo4_vm::run::parse(a).unwrap()
     };
     let start = |extra: Vec<String>| {
@@ -157,6 +178,35 @@ fn holders_start_from_their_records_and_a_situation_sets_a_count() {
             }
             t.print(&format!("{tag}: {what}"));
         }
+        // Containers whose record holds only fixed entries (no leveled
+        // list): IT1 found a never-opened one's weight and value equal to
+        // the sums over those entries (inventory_unopened_container_sums_it1_v1).
+        // Its own rule set: the configuration's rules line stays as it was.
+        let mut sums_used = Used::new();
+        let (mut fixed, mut summed) = (0u64, 0u64);
+        for k in &containers {
+            let only_fixed = fo4_vm::bind::base_of(&store, k, &b)
+                .ok()
+                .flatten()
+                .and_then(|base| store.raw_with_plugin(&base, &b).ok().flatten())
+                .and_then(|(r, p)| fo4_plugin::items::item_entries(&r, store.order(), p, &b).ok())
+                .is_some_and(|es| {
+                    es.iter().all(|e| {
+                        e.item
+                            .as_ref()
+                            .is_some_and(|i| store.signature(i) != Some(*b"LVLI"))
+                    })
+                });
+            if !only_fixed {
+                continue;
+            }
+            fixed += 1;
+            let h = Holder::Ref(k.clone());
+            let w = inv.carried_weight(&store, max, &h, Some(&mut avs), &mut sums_used);
+            let v = inv.held_value(&store, max, &h, Some(&mut avs), &mut sums_used);
+            summed += u64::from(w.is_ok() && v.is_ok());
+        }
+        println!("{tag}: containers whose record holds only fixed entries {fixed}, weight and value both summed from the records {summed}");
         println!("{tag}: draws {}", inv.draws.len());
         println!("{tag}: rules {used:?}");
     }

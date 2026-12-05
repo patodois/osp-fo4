@@ -169,7 +169,7 @@ pub const XESP_BIT1: &str = "xesp_flag_bit1_not_presence_v1";
 pub const XESP_PROPAGATES: &str = "xesp_script_change_propagates_v1";
 
 /// Every rule above.
-pub const ALL: [&str; 255] = [
+pub const ALL: [&str; 259] = [
     ARITHMETIC,
     COMPARE,
     NOT_COPY_CAST,
@@ -406,6 +406,10 @@ pub const ALL: [&str; 255] = [
     INVENTORY_EVENTS,
     INVENTORY_WEIGHT,
     INVENTORY_SET_BY_CALLER,
+    INVENTORY_MAX_COUNT_PICK_FIRST,
+    INVENTORY_MAX_COUNT_CAP_AFTER,
+    INVENTORY_EQUIP_SETTLE,
+    INVENTORY_UNOPENED_COUNTS,
     COND_FN_47,
     QUEST_CURRENT_HIGHEST,
     COND_SCENE_SUBJECT_PLAYER,
@@ -431,7 +435,7 @@ pub const ALL: [&str; 255] = [
 /// published by the measuring repository, results/e1-windows-2026-12-05.json
 /// at commit 99a1348 and results/av1-windows-2026-12-05.json at commit
 /// a156b5d), kept apart from [`ALL`], whose rules are pending.
-pub const MEASURED: [&str; 7] = [
+pub const MEASURED: [&str; 15] = [
     AV_PLAYER_HEALTH_E1,
     AV_PLAYER_ACTION_POINTS_E1,
     AV_PLAYER_CARRY_WEIGHT_E1,
@@ -439,6 +443,27 @@ pub const MEASURED: [&str; 7] = [
     AV_REWARD_XP,
     AV_VALUE_LAYERS,
     AV_LEVEL_RELATIVE_ZERO,
+    INVENTORY_ENTRY_CHANCE,
+    INVENTORY_LIST_GLOBAL,
+    INVENTORY_MAX_COUNT_FIRST,
+    INVENTORY_FIELDS_NO_EFFECT,
+    INVENTORY_LISTED_WEAPON_AMMO,
+    INVENTORY_TEMPLATE_OWN,
+    INVENTORY_UNOPENED_SUMS,
+    INVENTORY_OVER_ENCUMBERED,
+];
+
+/// The rules of [`MEASURED`] that IT1 measured (results/it1-windows-2026-12-05.json
+/// of the measuring repository at commit 073b9cd).
+pub const MEASURED_IT1: [&str; 8] = [
+    INVENTORY_ENTRY_CHANCE,
+    INVENTORY_LIST_GLOBAL,
+    INVENTORY_MAX_COUNT_FIRST,
+    INVENTORY_FIELDS_NO_EFFECT,
+    INVENTORY_LISTED_WEAPON_AMMO,
+    INVENTORY_TEMPLATE_OWN,
+    INVENTORY_UNOPENED_SUMS,
+    INVENTORY_OVER_ENCUMBERED,
 ];
 
 /// The rules of [`MEASURED`] that AV1 measured.
@@ -1112,6 +1137,50 @@ pub const INVENTORY_WEIGHT: &str = "inventory_carried_weight_v1";
 /// leaves the holder with N of the item, as `additem` or `removeitem` to N
 /// in the real game's console would.
 pub const INVENTORY_SET_BY_CALLER: &str = "inventory_set_by_caller_v1";
+/// IT1 (`--item-entry-chance`): an LVLO entry's byte 10, b, is a chance of
+/// nothing of b/100 for that entry each time it is given when b is at most
+/// 100; above 100 it is ignored.
+pub const INVENTORY_ENTRY_CHANCE: &str = "inventory_leveled_entry_chance_it1_v1";
+/// IT1 (`--item-list-global`): a list's LVLG global's live value replaces
+/// its LVLD as the chance of nothing.
+pub const INVENTORY_LIST_GLOBAL: &str = "inventory_leveled_global_it1_v1";
+/// IT1 (`--item-list-max-count`): LVLM M on a use-all list whose eligible
+/// entries each give an item for certain gives the first M of them in
+/// record order.
+pub const INVENTORY_MAX_COUNT_FIRST: &str = "inventory_leveled_max_count_first_it1_v1";
+/// IT1 (`--item-list-fields-no-effect`): LLKC and ONAM change no draw.
+pub const INVENTORY_FIELDS_NO_EFFECT: &str = "inventory_leveled_keyword_chance_name_it1_v1";
+/// IT1 (`--item-listed-weapon-ammo`): a weapon a leveled list gives comes
+/// with ammo, of a kind and count not established: the holder's ammo
+/// counts are open.
+pub const INVENTORY_LISTED_WEAPON_AMMO: &str = "inventory_listed_weapon_ammo_it1_v1";
+/// IT1 (`--item-template-own`): an actor base with a template whose ACBS
+/// template flags are not zero and lack bit 8 (0x100) holds its own
+/// entries and outfit.
+pub const INVENTORY_TEMPLATE_OWN: &str = "inventory_template_no_inventory_bit_own_it1_v1";
+/// IT1: a container never opened weighs, and is worth, the sums of count
+/// times the record's weight and value over its record's fixed entries.
+pub const INVENTORY_UNOPENED_SUMS: &str = "inventory_unopened_container_sums_it1_v1";
+/// IT1 (`--item-over-encumbered`): the player is over-encumbered when the
+/// carried weight is greater than the carry weight (equal is not), and the
+/// ground speed is then 92.5 units a second.
+pub const INVENTORY_OVER_ENCUMBERED: &str = "inventory_over_encumbered_it1_v1";
+/// Pending (`--item-list-max-count-open pick-first`): LVLM M on a use-all
+/// list whose entries may give nothing gives M of its eligible entries
+/// picked uniformly.
+pub const INVENTORY_MAX_COUNT_PICK_FIRST: &str = "inventory_leveled_max_count_pick_first_v1";
+/// Pending (`--item-list-max-count-open cap-after`): every eligible entry
+/// is given and, when more than M gave something, M of those picked
+/// uniformly are kept.
+pub const INVENTORY_MAX_COUNT_CAP_AFTER: &str = "inventory_leveled_max_count_cap_after_v1";
+/// Pending (`--item-equip-settle`): an EquipItem's worn state (the item
+/// put on and what it takes off) is undetermined until 1 s of the run's
+/// clock has passed.
+pub const INVENTORY_EQUIP_SETTLE: &str = "inventory_equip_settles_within_second_v1";
+/// Pending: a container never opened holds its record's fixed entries,
+/// though the script extender's listing shows none (IT1); its counts are
+/// those of `inventory_start_records_v1`.
+pub const INVENTORY_UNOPENED_COUNTS: &str = "inventory_unopened_container_counts_v1";
 /// Condition function 47: the count of the item its first parameter names
 /// held by the subject, from the inventory model.
 pub const COND_FN_47: &str = "cond_fn_47_item_count_v1";

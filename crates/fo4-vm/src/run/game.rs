@@ -1546,9 +1546,24 @@ impl<'r, 'v> NewGame<'r, 'v> {
         loop {
             match self.turn()? {
                 Turn::Ran => {}
-                Turn::NeedInput => return Ok(()),
+                Turn::NeedInput => {
+                    self.read_burden();
+                    return Ok(());
+                }
                 Turn::Stopped => return self.close(),
             }
+        }
+    }
+
+    /// The player's over-encumbered state read again for the driver
+    /// (`--item-over-encumbered`; nothing with it off).
+    fn read_burden(&mut self) {
+        let now = self.now();
+        let max = self.m.limits.max_memory;
+        let s = &mut self.vm.world.runstate;
+        s.items.now = now;
+        for r in crate::invstore_run::refresh_burden(s, self.store, max) {
+            self.vm.rules.insert(r);
         }
     }
 
@@ -2361,6 +2376,7 @@ pub(super) fn items_setup(
     let mut s = crate::invstore::Inventories::default();
     s.on = true;
     s.seed = then.item_seed;
+    s.readings = then.item_readings;
     s.player_base = player_base;
     s.max = max;
     for ((h, item), n) in &then.set_item_counts {
@@ -2392,6 +2408,7 @@ pub(super) fn items_census_lines(then: &Then) -> Vec<String> {
                 .into(),
         );
     }
+    out.extend(then.item_readings.census_lines());
     out
 }
 

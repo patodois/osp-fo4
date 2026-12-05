@@ -12,6 +12,7 @@ mod events;
 mod fight;
 mod graph;
 mod home;
+mod it1;
 mod items;
 mod kw;
 mod load3d;

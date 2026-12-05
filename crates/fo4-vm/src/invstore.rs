@@ -34,6 +34,12 @@
 //!   read), what a container holds after a reset, what an actor wears
 //!   beyond its outfit, and every effect of the weight carried
 //!   (encumbrance is not measured).
+//! - **IT1's readings** ([`Readings`], each off by default; `spec/items.md`,
+//!   IT1): measured rules for an entry's byte 10, LVLG, LVLM on a use-all
+//!   list of items, LLKC and ONAM, the ammo a listed weapon brings, a
+//!   templated base without the inventory bit, and over-encumbrance; two
+//!   pending variants for LVLM where IT1 could not decide, and a pending
+//!   timing rule for `EquipItem`.
 use crate::{
     avstore::{ActorValues, Holder},
     bind, rules,
@@ -59,6 +65,153 @@ pub const MAX_DRAWS: i64 = 4096;
 pub const SOURCE_WORDS: &str =
     "drawn by the declared random source (FNV-1a 64 of --item-leveled-seed, the holder, the list and the draw's number), not the game's draw";
 
+/// LVLM's reading where IT1 could not decide (a use-all list whose
+/// entries may give nothing), each a pending rule.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MaxCountOpen {
+    /// `inventory_leveled_max_count_pick_first_v1`: M of the eligible
+    /// entries picked uniformly, then given.
+    PickFirst,
+    /// `inventory_leveled_max_count_cap_after_v1`: every eligible entry
+    /// given, then M of those that gave something kept, picked uniformly.
+    CapAfter,
+}
+
+/// IT1's readings (`spec/items.md`, IT1), each behind its own switch, off
+/// by default; with every one off the model is the item step's.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Readings {
+    /// `--item-entry-chance` (`inventory_leveled_entry_chance_it1_v1`).
+    pub entry_chance: bool,
+    /// `--item-list-global` (`inventory_leveled_global_it1_v1`).
+    pub list_global: bool,
+    /// `--item-list-max-count` (`inventory_leveled_max_count_first_it1_v1`).
+    pub max_count: bool,
+    /// `--item-list-max-count-open pick-first|cap-after` (pending; with
+    /// `max_count`).
+    pub max_count_open: Option<MaxCountOpen>,
+    /// `--item-list-fields-no-effect`
+    /// (`inventory_leveled_keyword_chance_name_it1_v1`).
+    pub fields_no_effect: bool,
+    /// `--item-listed-weapon-ammo` (`inventory_listed_weapon_ammo_it1_v1`).
+    pub weapon_ammo: bool,
+    /// `--item-template-own`
+    /// (`inventory_template_no_inventory_bit_own_it1_v1`).
+    pub template_own: bool,
+    /// `--item-equip-settle` (`inventory_equip_settles_within_second_v1`,
+    /// pending).
+    pub equip_settle: bool,
+    /// `--item-over-encumbered` (`inventory_over_encumbered_it1_v1`).
+    pub over_encumbered: bool,
+}
+
+/// The switches of [`Readings`], each with its census words.
+const READING_SWITCHES: [(&str, &str); 8] = [
+    ("--item-entry-chance", "an LVLO entry's byte 10, b, is that entry's chance of nothing of b/100 when b is at most 100, ignored above (IT1, measured)"),
+    ("--item-list-global", "a list's LVLG global's live value replaces its LVLD (IT1, measured)"),
+    ("--item-list-max-count", "LVLM M on a use-all list whose eligible entries each give an item for certain gives the first M in record order (IT1, measured)"),
+    ("--item-list-fields-no-effect", "LLKC and ONAM change no draw (IT1, measured)"),
+    ("--item-listed-weapon-ammo", "a weapon a leveled list gives comes with ammo whose kind and count are not established: the holder's ammo counts are open (IT1, measured)"),
+    ("--item-template-own", "an actor base with a template whose template flags lack bit 0x100 holds its own entries and outfit (IT1, measured)"),
+    ("--item-equip-settle", "an EquipItem's worn state is undetermined until 1 s of the run's clock has passed (pending)"),
+    ("--item-over-encumbered", "the player is over-encumbered when the carried weight is greater than the carry weight, and walks at 92.5 units a second (IT1, measured)"),
+];
+
+impl Readings {
+    /// Takes the switches out of `a` (the stage sweep's, `cond_blockers`'
+    /// and `quest_run`'s command lines).
+    pub fn take(a: &mut Vec<String>) -> Result<Self, &'static str> {
+        let mut r = Self::default();
+        let mut flag = |name: &str| {
+            let on = a.iter().any(|x| x == name);
+            a.retain(|x| x != name);
+            on
+        };
+        r.entry_chance = flag("--item-entry-chance");
+        r.list_global = flag("--item-list-global");
+        r.max_count = flag("--item-list-max-count");
+        r.fields_no_effect = flag("--item-list-fields-no-effect");
+        r.weapon_ammo = flag("--item-listed-weapon-ammo");
+        r.template_own = flag("--item-template-own");
+        r.equip_settle = flag("--item-equip-settle");
+        r.over_encumbered = flag("--item-over-encumbered");
+        if let Some(i) = a.iter().position(|x| x == "--item-list-max-count-open") {
+            let usage =
+                "--item-list-max-count-open pick-first|cap-after (with --item-list-max-count)";
+            r.max_count_open = Some(match a.get(i + 1).map(String::as_str) {
+                Some("pick-first") => MaxCountOpen::PickFirst,
+                Some("cap-after") => MaxCountOpen::CapAfter,
+                _ => return Err(usage),
+            });
+            a.drain(i..i + 2);
+            if !r.max_count {
+                return Err(usage);
+            }
+        }
+        Ok(r)
+    }
+    /// Whether any reading is on.
+    pub fn any(&self) -> bool {
+        *self != Self::default()
+    }
+    /// The number of command-line words the readings took.
+    pub fn words(&self) -> usize {
+        [
+            self.entry_chance,
+            self.list_global,
+            self.max_count,
+            self.fields_no_effect,
+            self.weapon_ammo,
+            self.template_own,
+            self.equip_settle,
+            self.over_encumbered,
+        ]
+        .into_iter()
+        .filter(|x| *x)
+        .count()
+            + 2 * usize::from(self.max_count_open.is_some())
+    }
+    /// The census lines of the switches on.
+    pub fn census_lines(&self) -> Vec<String> {
+        let on = [
+            self.entry_chance,
+            self.list_global,
+            self.max_count,
+            self.fields_no_effect,
+            self.weapon_ammo,
+            self.template_own,
+            self.equip_settle,
+            self.over_encumbered,
+        ];
+        let mut out: Vec<String> = READING_SWITCHES
+            .iter()
+            .zip(on)
+            .filter(|(_, o)| *o)
+            .map(|((s, what), _)| format!("switch: {what} ({s})"))
+            .collect();
+        match self.max_count_open {
+            Some(MaxCountOpen::PickFirst) => out.push("switch: LVLM M on a use-all list whose entries may give nothing gives M eligible entries picked uniformly by the declared source (pending; --item-list-max-count-open pick-first)".into()),
+            Some(MaxCountOpen::CapAfter) => out.push("switch: LVLM M on a use-all list whose entries may give nothing keeps M of the entries that gave something, picked uniformly by the declared source (pending; --item-list-max-count-open cap-after)".into()),
+            None => {}
+        }
+        out
+    }
+}
+
+/// The ground speed of an over-encumbered player, units a second (IT1: 10
+/// segments at 92.5 with the carried weight one unit over; M1's walk speed
+/// is 92.6).
+pub const OVER_ENCUMBERED_SPEED: f64 = 92.5;
+
+/// The reason a listed weapon's ammo gives (`--item-listed-weapon-ammo`).
+pub const AMMO_OPEN: &str =
+    "a weapon a leveled list gave comes with ammo whose kind and count are not established (IT1)";
+
+/// The reason a worn state within a second of `EquipItem` gives
+/// (`--item-equip-settle`).
+pub const SETTLING: &str =
+    "the worn state settles within 1 s of EquipItem and that second has not passed (pending)";
+
 /// What one holder holds and wears.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Inv {
@@ -72,6 +225,11 @@ pub struct Inv {
     pub worn: BTreeSet<String>,
     /// Items whose worn state is open, with the reason.
     pub worn_open: BTreeMap<String, &'static str>,
+    /// Every ammo count is open, with the reason (a listed weapon brought
+    /// ammo, `--item-listed-weapon-ammo`), but those the caller set.
+    pub ammo_open: Option<&'static str>,
+    /// Ammo items whose count the caller set after their ammo opened.
+    pub ammo_set: BTreeSet<String>,
 }
 
 /// The model (kept in `crate::runstate::RunState`).
@@ -100,7 +258,42 @@ pub struct Inventories {
     pub lost_all: bool,
     /// The memory bound of a record read (the manifest's).
     pub max: u64,
+    /// IT1's readings (`Readings`), off by default.
+    pub readings: Readings,
+    /// Globals' values the run set (`--global-values`), by record key, for
+    /// LVLG's live value; the caller keeps them current.
+    pub live_globals: BTreeMap<String, f32>,
+    /// Globals the run set to an undetermined value.
+    pub open_globals: BTreeSet<String>,
+    /// The run's present second (the caller keeps it current), for
+    /// `--item-equip-settle`.
+    pub now: f64,
+    /// When `EquipItem` changed (holder, item)'s worn state.
+    settling: BTreeMap<(String, String), f64>,
+    /// The player's over-encumbered state (`--item-over-encumbered`) as the
+    /// run last read it: `None` with the switch off.
+    pub burden: Option<Result<bool, &'static str>>,
 }
+
+/// How LVLM caps a use-all list in one round.
+#[derive(Debug, Clone, Copy)]
+enum Cap {
+    All,
+    First(usize),
+    Pick(usize),
+    After(usize),
+}
+
+/// The reason a list field the model does not read gives.
+pub const UNREAD_FIELD: &str =
+    "the list carries a field whose meaning is not read (LVLM not zero, LVLG, LLKC, LVSG or ONAM)";
+/// The reason a list with LVSG gives under IT1's readings.
+pub const LVSG_OPEN: &str =
+    "the list carries LVSG (an epic-chance global): IT1 left its effect unexplained";
+/// The reason LVLM gives on a use-all list whose entries may give nothing
+/// without a pending variant chosen.
+pub const LVLM_OPEN: &str =
+    "LVLM on a use-all list whose entries may give nothing: IT1 could not tell pick-first from cap-after (--item-list-max-count-open)";
 
 /// The reason a change on an undetermined holder gives.
 pub const LOST: &str =
@@ -151,6 +344,15 @@ const ITEM_TYPES: [&[u8; 4]; 12] = [
 /// The reason an inventory whose base is templated gives.
 pub const TEMPLATED: &str =
     "a templated actor base: which template gives the inventory is not established";
+/// The ACBS template flag IT1 names the inventory bit: a templated base
+/// without it holds its own entries (`--item-template-own`).
+pub const TEMPLATE_INVENTORY_BIT: u16 = 0x100;
+/// The reason a templated base with the inventory bit gives.
+pub const TEMPLATED_INVENTORY: &str =
+    "a templated actor base whose template flags hold the inventory bit (0x100): what its template gives is not measured";
+/// The reason a templated base with no template flag gives.
+pub const TEMPLATED_NO_FLAGS: &str =
+    "a templated actor base with no template flag set: what its template gives is not established";
 
 impl Inventories {
     /// The inventory of a holder, started from the records the first time
@@ -215,7 +417,23 @@ impl Inventories {
             b"CONT" if !actor => {}
             b"NPC_" if actor => {
                 if r.subrecords.iter().any(|s| s.signature == *b"TPLT") {
-                    return all_open(TEMPLATED);
+                    if !self.readings.template_own {
+                        return all_open(TEMPLATED);
+                    }
+                    let flags = fo4_plugin::stats::ActorLevel::decode(&r, store.order(), plugin)
+                        .ok()
+                        .flatten()
+                        .map(|a| a.template_flags);
+                    match flags {
+                        Some(f) if f != 0 && f & TEMPLATE_INVENTORY_BIT == 0 => {
+                            used.insert(rules::INVENTORY_TEMPLATE_OWN);
+                        }
+                        Some(f) if f & TEMPLATE_INVENTORY_BIT != 0 => {
+                            return all_open(TEMPLATED_INVENTORY)
+                        }
+                        Some(_) => return all_open(TEMPLATED_NO_FLAGS),
+                        None => return all_open("a templated actor base whose ACBS could not be read"),
+                    }
                 }
             }
             b"LVLN" => return all_open("a leveled actor base: which actor it gives is not drawn"),
@@ -297,6 +515,13 @@ impl Inventories {
             }
             Some(s) if ITEM_TYPES.contains(&&s) => {
                 *inv.counts.entry(k).or_default() += n;
+                // A weapon a list gives brings ammo (IT1); a weapon given
+                // directly does not (IT1's AddItem of a weapon).
+                if self.readings.weapon_ammo && s == *b"WEAP" && depth > 0 && n > 0 {
+                    used.insert(rules::INVENTORY_LISTED_WEAPON_AMMO);
+                    inv.ammo_open = Some(AMMO_OPEN);
+                    inv.ammo_set.clear();
+                }
             }
             Some(_) => {
                 inv.open.insert(
@@ -381,11 +606,26 @@ impl Inventories {
             inv.all_open = Some("the leveled list could not be read");
             return;
         };
-        if l.lvlm.unwrap_or(0) != 0 || l.global.is_some() || !l.unread_fields.is_empty() {
-            return undecided(
-                inv,
-                "the list carries a field whose meaning is not read (LVLM not zero, LVLG, LLKC, LVSG or ONAM)",
-            );
+        let rd = self.readings;
+        let lvlm = l.lvlm.unwrap_or(0);
+        if !(rd.entry_chance || rd.list_global || rd.max_count || rd.fields_no_effect) {
+            if lvlm != 0 || l.global.is_some() || !l.unread_fields.is_empty() {
+                return undecided(inv, UNREAD_FIELD);
+            }
+        } else {
+            if l.unread_fields.contains(&"LVSG") {
+                return undecided(inv, LVSG_OPEN);
+            }
+            let named = l.unread_fields.iter().any(|f| *f == "LLKC" || *f == "ONAM");
+            if (lvlm != 0 && !rd.max_count)
+                || (l.global.is_some() && !rd.list_global)
+                || (named && !rd.fields_no_effect)
+            {
+                return undecided(inv, UNREAD_FIELD);
+            }
+            if named {
+                used.insert(rules::INVENTORY_FIELDS_NO_EFFECT);
+            }
         }
         let flags = l.flags.unwrap_or(0);
         if flags & !(items::LVLF_ALL_LEVELS | items::LVLF_EACH | items::LVLF_USE_ALL) != 0 {
@@ -408,7 +648,7 @@ impl Inventories {
                 eligible.retain(|e| e.level == top);
             }
         }
-        if eligible.iter().any(|e| e.unread[2] != 0) {
+        if !rd.entry_chance && eligible.iter().any(|e| e.unread[2] != 0) {
             return undecided(inv, "an entry's byte 10 is not zero and is not read");
         }
         let each = flags & items::LVLF_EACH != 0;
@@ -416,19 +656,76 @@ impl Inventories {
         if rounds > MAX_DRAWS {
             return undecided(inv, "more draws than the model makes at once");
         }
-        let none = l.chance_none.unwrap_or(0);
+        let none = match (&l.global, rd.list_global) {
+            (Some(g), true) => match self.global_now(store, max, g) {
+                Ok(v) => {
+                    used.insert(rules::INVENTORY_LIST_GLOBAL);
+                    v
+                }
+                Err(why) => return undecided(inv, why),
+            },
+            _ => l.chance_none.unwrap_or(0),
+        };
         let use_all = flags & items::LVLF_USE_ALL != 0;
         let lk = bind::record_key(list);
-        let eligible: Vec<(Option<FormKey>, i64)> = eligible
+        // Each eligible entry: its item, count and own chance of nothing
+        // (byte 10 at most 100 with `--item-entry-chance`; 0 otherwise).
+        let eligible: Vec<(Option<FormKey>, i64, u8)> = eligible
             .iter()
-            .map(|e| (e.item.clone(), i64::from(e.count)))
+            .map(|e| {
+                let b = e.unread[2];
+                let chance = if rd.entry_chance && b <= 100 { b } else { 0 };
+                (e.item.clone(), i64::from(e.count), chance)
+            })
             .collect();
+        if eligible.iter().any(|e| e.2 != 0) {
+            used.insert(rules::INVENTORY_ENTRY_CHANCE);
+        }
+        // LVLM (with `--item-list-max-count`; checked above otherwise).
+        let cap = if lvlm == 0 {
+            Cap::All
+        } else if !use_all {
+            return undecided(
+                inv,
+                "LVLM on a list that does not give every entry (LVLF bit 2 clear): IT1 measured LVLM only with it set",
+            );
+        } else if usize::from(lvlm) >= eligible.len() {
+            used.insert(rules::INVENTORY_MAX_COUNT_FIRST);
+            Cap::All
+        } else if eligible.iter().all(|(item, count, chance)| {
+            *count > 0
+                && *chance == 0
+                && item
+                    .as_ref()
+                    .and_then(|i| store.signature(i))
+                    .is_some_and(|s| ITEM_TYPES.contains(&&s))
+        }) {
+            used.insert(rules::INVENTORY_MAX_COUNT_FIRST);
+            Cap::First(usize::from(lvlm))
+        } else {
+            match rd.max_count_open {
+                Some(MaxCountOpen::PickFirst) => {
+                    used.insert(rules::INVENTORY_MAX_COUNT_PICK_FIRST);
+                    Cap::Pick(usize::from(lvlm))
+                }
+                Some(MaxCountOpen::CapAfter) => {
+                    used.insert(rules::INVENTORY_MAX_COUNT_CAP_AFTER);
+                    Cap::After(usize::from(lvlm))
+                }
+                None => return undecided(inv, LVLM_OPEN),
+            }
+        };
         for _ in 0..rounds {
             if none >= 100 {
                 continue;
             }
             let needs_pick = !use_all && eligible.len() > 1;
-            let n = if none > 0 || needs_pick {
+            let chance_roll = eligible.iter().any(|e| (1..100).contains(&e.2));
+            let n = if none > 0
+                || needs_pick
+                || chance_roll
+                || matches!(cap, Cap::Pick(_) | Cap::After(_))
+            {
                 let Some(seed) = self.seed else {
                     return undecided(
                         inv,
@@ -456,8 +753,18 @@ impl Inventories {
                     continue;
                 }
             }
-            let picked: Vec<(Option<FormKey>, i64)> = if use_all || eligible.len() <= 1 {
-                eligible.clone()
+            let picked: Vec<usize> = if use_all {
+                match cap {
+                    Cap::First(m) => (0..m).collect(),
+                    Cap::Pick(m) => {
+                        let (seed, no) = n.expect("a pick has a number");
+                        used.insert(rules::INVENTORY_DRAW_SEEDED);
+                        self.choose(seed, holder, &lk, no, eligible.len(), m, "max count pick")
+                    }
+                    Cap::All | Cap::After(_) => (0..eligible.len()).collect(),
+                }
+            } else if eligible.len() <= 1 {
+                (0..eligible.len()).collect()
             } else {
                 let (seed, no) = n.expect("a pick has a number");
                 used.insert(rules::INVENTORY_DRAW_SEEDED);
@@ -467,25 +774,158 @@ impl Inventories {
                     i + 1,
                     eligible.len()
                 ));
-                vec![eligible[i].clone()]
+                vec![i]
             };
-            for (item, count) in picked {
-                match item {
-                    Some(i) => self.give(
+            let mut gave: Vec<Inv> = Vec::new();
+            for i in picked {
+                let (item, count, chance) = eligible[i].clone();
+                if self.entry_nothing(chance, n, holder, &lk, i, used) {
+                    continue;
+                }
+                let Some(item) = item else {
+                    inv.all_open = Some("a leveled entry names no record");
+                    continue;
+                };
+                if let Cap::After(_) = cap {
+                    let mut part = Inv::default();
+                    self.give(
                         store,
                         max,
-                        inv,
+                        &mut part,
                         holder,
-                        &i,
+                        &item,
                         count.saturating_mul(mult),
                         Some(level),
                         depth + 1,
                         used,
-                    ),
-                    None => inv.all_open = Some("a leveled entry names no record"),
+                    );
+                    if part.all_open.is_some() || !part.open.is_empty() {
+                        return undecided(
+                            inv,
+                            "LVLM cap-after: whether an entry gave something is open",
+                        );
+                    }
+                    if part.counts.values().any(|c| *c > 0) {
+                        gave.push(part);
+                    }
+                } else {
+                    self.give(
+                        store,
+                        max,
+                        inv,
+                        holder,
+                        &item,
+                        count.saturating_mul(mult),
+                        Some(level),
+                        depth + 1,
+                        used,
+                    );
+                }
+            }
+            if let Cap::After(m) = cap {
+                let keep: Vec<usize> = if gave.len() > m {
+                    let (seed, no) = n.expect("a cap has a number");
+                    used.insert(rules::INVENTORY_DRAW_SEEDED);
+                    self.choose(seed, holder, &lk, no, gave.len(), m, "max count keep")
+                } else {
+                    (0..gave.len()).collect()
+                };
+                for i in keep {
+                    let part = &gave[i];
+                    for (k, c) in &part.counts {
+                        *inv.counts.entry(k.clone()).or_default() += c;
+                    }
+                    if part.ammo_open.is_some() {
+                        inv.ammo_open = part.ammo_open;
+                        inv.ammo_set.clear();
+                    }
                 }
             }
         }
+    }
+
+    /// An entry's own chance of nothing (`--item-entry-chance`): 0 gives,
+    /// 100 never gives, between them the declared source rolls.
+    fn entry_nothing(
+        &mut self,
+        chance: u8,
+        n: Option<(u64, u64)>,
+        holder: &str,
+        lk: &str,
+        i: usize,
+        used: &mut Used,
+    ) -> bool {
+        if chance == 0 {
+            return false;
+        }
+        if chance >= 100 {
+            return true;
+        }
+        let Some((seed, no)) = n else {
+            return false;
+        };
+        used.insert(rules::INVENTORY_DRAW_SEEDED);
+        let roll = draw(seed, holder, lk, no, &format!("entry {i}")) % 100;
+        let nothing = roll < u64::from(chance);
+        self.draws.push(format!(
+            "{holder} {lk} draw {no}: entry {} chance of nothing {chance}, roll {roll}: {} ({SOURCE_WORDS})",
+            i + 1,
+            if nothing { "nothing" } else { "something" }
+        ));
+        nothing
+    }
+
+    /// `m` of `n` indices picked uniformly without replacement by the
+    /// declared source, in index order.
+    #[allow(clippy::too_many_arguments)]
+    fn choose(
+        &mut self,
+        seed: u64,
+        holder: &str,
+        lk: &str,
+        no: u64,
+        n: usize,
+        m: usize,
+        what: &str,
+    ) -> Vec<usize> {
+        let mut pool: Vec<usize> = (0..n).collect();
+        let mut out = Vec::new();
+        for j in 0..m.min(n) {
+            let k =
+                (draw(seed, holder, lk, no, &format!("{what} {j}")) % pool.len() as u64) as usize;
+            out.push(pool.remove(k));
+        }
+        out.sort_unstable();
+        self.draws.push(format!(
+            "{holder} {lk} draw {no}: {what}, {} of {n}: entries {} ({SOURCE_WORDS})",
+            out.len(),
+            out.iter()
+                .map(|i| (i + 1).to_string())
+                .collect::<Vec<_>>()
+                .join(", ")
+        ));
+        out
+    }
+
+    /// A list global's live value as a chance of nothing
+    /// (`--item-list-global`): the run's value when it set one
+    /// (`--global-values`), else the record's, rounded and held to 0 to
+    /// 100.
+    fn global_now(&self, store: &Store, max: u64, g: &FormKey) -> Result<u8, &'static str> {
+        let k = bind::record_key(g);
+        if self.open_globals.contains(&k) {
+            return Err("the list's global was set to an undetermined value");
+        }
+        let v = match self.live_globals.get(&k) {
+            Some(v) => *v,
+            None => crate::data::global_fltv(store, g, max)
+                .map_err(|_| "the list's global's stored value could not be read")?,
+        };
+        let r = v.round();
+        if !r.is_finite() {
+            return Err("the list's global's value is not finite");
+        }
+        Ok(r.clamp(0.0, 100.0) as u8)
     }
 
     /// The count of `item` (a record key) `who` holds.
@@ -511,12 +951,18 @@ impl Inventories {
         if self.lost_all || self.lost_items.contains(item) {
             return Err(LOST);
         }
+        let ammo = store.signature(&ik) == Some(*b"AMMO");
         let inv = self.start(store, max, who, avs, used);
         if let Some(why) = inv.all_open {
             return Err(why);
         }
         if let Some(why) = inv.open.get(item) {
             return Err(why);
+        }
+        if let (true, Some(why)) = (ammo, inv.ammo_open) {
+            if !inv.ammo_set.contains(item) {
+                return Err(why);
+            }
         }
         Ok(inv.counts.get(item).copied().unwrap_or(0))
     }
@@ -589,12 +1035,19 @@ impl Inventories {
         avs: Option<&mut ActorValues>,
         used: &mut Used,
     ) -> Result<i64, &'static str> {
+        let ammo =
+            crate::data::key_record(item).and_then(|f| store.signature(&f)) == Some(*b"AMMO");
         let inv = self.start(store, max, who, avs, used);
         if let Some(why) = inv.all_open {
             return Err(why);
         }
         if let Some(why) = inv.open.get(item) {
             return Err(why);
+        }
+        if let (true, Some(why)) = (ammo, inv.ammo_open) {
+            if !inv.ammo_set.contains(item) {
+                return Err(why);
+            }
         }
         let have = inv.counts.get(item).copied().unwrap_or(0);
         let taken = have.min(n.max(0));
@@ -634,6 +1087,10 @@ impl Inventories {
             for (k, why) in inv.open {
                 t.open.insert(k, why);
             }
+            if inv.ammo_open.is_some() {
+                t.ammo_open = inv.ammo_open;
+                t.ammo_set.clear();
+            }
         }
     }
 
@@ -649,7 +1106,16 @@ impl Inventories {
         used: &mut Used,
     ) -> Result<bool, &'static str> {
         let lost = self.lost_all || self.lost_items.contains(item);
+        let settling = self.readings.equip_settle
+            && self
+                .settling
+                .get(&(hkey(who), item.to_string()))
+                .is_some_and(|t| self.now - t < 1.0);
         let inv = self.start(store, max, who, avs, used);
+        if settling {
+            used.insert(rules::INVENTORY_EQUIP_SETTLE);
+            return Err(SETTLING);
+        }
         if inv.worn.contains(item) {
             return Ok(true);
         }
@@ -717,6 +1183,12 @@ impl Inventories {
                 _ => {}
             }
         }
+        if self.readings.equip_settle {
+            used.insert(rules::INVENTORY_EQUIP_SETTLE);
+            for w in off.iter().chain(std::iter::once(&ik)) {
+                self.settling.insert((hkey(who), w.clone()), self.now);
+            }
+        }
         let inv = self.held.get_mut(&hkey(who)).expect("started above");
         for w in off {
             inv.worn.remove(&w);
@@ -760,6 +1232,9 @@ impl Inventories {
     ) {
         let inv = self.start(store, max, who, avs, used);
         inv.open.remove(item);
+        if inv.ammo_open.is_some() {
+            inv.ammo_set.insert(item.to_string());
+        }
         if n <= 0 {
             inv.counts.remove(item);
             inv.worn.remove(item);
@@ -809,6 +1284,9 @@ impl Inventories {
         if !inv.open.is_empty() {
             return Err("an item's count is open");
         }
+        if let Some(why) = inv.ammo_open {
+            return Err(why);
+        }
         let mut sum = 0.0f64;
         for (k, n) in &inv.counts {
             if *n <= 0 {
@@ -824,6 +1302,67 @@ impl Inventories {
         Ok(sum)
     }
 
+    /// The value `who` holds: the sum over what it holds of the count times
+    /// the record's value, open as [`Inventories::carried_weight`] is. For a
+    /// container never opened IT1 found the game's weight and value equal
+    /// to these sums over the record's fixed entries
+    /// (`inventory_unopened_container_sums_it1_v1`).
+    pub fn held_value(
+        &mut self,
+        store: &Store,
+        max: u64,
+        who: &Holder,
+        avs: Option<&mut ActorValues>,
+        used: &mut Used,
+    ) -> Result<i64, &'static str> {
+        let inv = self.start(store, max, who, avs, used).clone();
+        if let Some(why) = inv.all_open {
+            return Err(why);
+        }
+        if !inv.open.is_empty() {
+            return Err("an item's count is open");
+        }
+        if let Some(why) = inv.ammo_open {
+            return Err(why);
+        }
+        let mut sum = 0i64;
+        for (k, n) in &inv.counts {
+            if *n <= 0 {
+                continue;
+            }
+            let f = crate::data::key_record(k).ok_or("an item is not a record key")?;
+            let vw = self
+                .value_weight(store, max, &f)?
+                .ok_or("an item's value is not read for its type (a weapon among them)")?;
+            sum = sum.saturating_add(n.saturating_mul(i64::from(vw.value)));
+        }
+        Ok(sum)
+    }
+
+    /// The player's over-encumbered state (`--item-over-encumbered`,
+    /// `inventory_over_encumbered_it1_v1`): the carried weight greater than
+    /// the store's carry weight; equal is not over.
+    pub fn player_over(
+        &mut self,
+        store: &Store,
+        max: u64,
+        avs: &mut ActorValues,
+        used: &mut Used,
+    ) -> Result<bool, &'static str> {
+        if !avs.on {
+            return Err("the actor-value store is off: the carry weight is not known");
+        }
+        let w = self.carried_weight(store, max, &Holder::Player, Some(&mut *avs), used)?;
+        let k = avs
+            .roles
+            .get(&crate::avstore::Role::CarryWeight)
+            .cloned()
+            .ok_or("the carry weight's record is not named (--actor-value-role carry-weight)")?;
+        let c = avs.value(store, max, &Holder::Player, &k, used)?;
+        used.insert(rules::INVENTORY_OVER_ENCUMBERED);
+        Ok(over_encumbered(w, f64::from(c)))
+    }
+
     /// What `who` holds, for reports: (counts, open items, all open).
     pub fn held(
         &mut self,
@@ -835,6 +1374,12 @@ impl Inventories {
     ) -> Inv {
         self.start(store, max, who, avs, used).clone()
     }
+}
+
+/// IT1's rule: over-encumbered when the carried weight is greater than the
+/// carry weight; equal is not over.
+pub fn over_encumbered(carried: f64, carry: f64) -> bool {
+    carried > carry
 }
 
 /// The player's carried weight against the store's carry weight, for a
@@ -862,7 +1407,17 @@ pub fn player_weight_line(
             .map_or("?".to_string(), |v| format!("{v}")),
         _ => "? (the actor-value store is off)".to_string(),
     };
+    if !inv.readings.over_encumbered {
+        return format!(
+            "items (the model's answer, not the game's): carried weight {w}, carry weight {c}; what the game does when the first exceeds the second is not measured"
+        );
+    }
+    let over = match inv.player_over(store, max, avs, &mut used) {
+        Ok(true) => "over-encumbered".to_string(),
+        Ok(false) => "not over-encumbered".to_string(),
+        Err(why) => format!("over-encumbered open ({why})"),
+    };
     format!(
-        "items (the model's answer, not the game's): carried weight {w}, carry weight {c}; what the game does when the first exceeds the second is not measured"
+        "items (the model's answer, not the game's): carried weight {w}, carry weight {c}; {over} (IT1: over when the first is greater than the second)"
     )
 }

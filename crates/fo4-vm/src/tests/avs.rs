@@ -600,6 +600,8 @@ fn the_measured_rules_are_supported_and_listed_apart_from_the_pending() {
         assert_eq!(cols[5], "supported", "{r}");
         let file = if rules::MEASURED_AV1.contains(&r) {
             "av1-windows-2026-12-05.json"
+        } else if rules::MEASURED_IT1.contains(&r) {
+            "it1-windows-2026-12-05.json"
         } else {
             "e1-windows-2026-12-05.json"
         };

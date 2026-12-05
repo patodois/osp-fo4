@@ -9,7 +9,9 @@
 //! ```text
 //! cond_blockers MANIFEST OUT.txt [NAMES.txt] [--no-cond-fn-N]... [--no-cond-run-on]
 //!     [--actor-values PLAYER_BASE (--actor-value-role ROLE PLUGIN:OBJECTID)...] [--cond-player-word]
-//!     [--inventories PLAYER_BASE [--item-leveled-seed SEED]]
+//!     [--inventories PLAYER_BASE [--item-leveled-seed SEED] [IT1's readings: --item-entry-chance,
+//!     --item-list-global, --item-list-max-count [--item-list-max-count-open pick-first|cap-after],
+//!     --item-list-fields-no-effect, --item-listed-weapon-ammo, --item-template-own]]
 //!     [--scene-subject-player] [--player-base PLAYER_BASE] [--cond-fn-N]...
 //! ```
 //!
@@ -158,6 +160,7 @@ fn run() -> Result<(), E> {
             );
             a.drain(i..i + 2);
         }
+        s.readings = fo4_vm::invstore::Readings::take(&mut a)?;
         inv_model = Some(s);
     }
     let player_word = a.iter().any(|x| x == "--cond-player-word");
@@ -257,6 +260,10 @@ fn run() -> Result<(), E> {
     }
     let items_on = inv_model.is_some();
     let seed = inv_model.as_ref().and_then(|i| i.seed);
+    let readings = inv_model
+        .as_ref()
+        .map(|i| i.readings.census_lines())
+        .unwrap_or_default();
     if let Some(mut s) = inv_model {
         s.max = m.limits.max_memory;
         facts = facts.with_items(s);
@@ -518,6 +525,9 @@ fn run() -> Result<(), E> {
                 let _ = writeln!(out, "# leveled lists that leave a choice drawn by a declared random source, seed {n}, not the game's draw (--item-leveled-seed)");
             }
             None => out.push_str("# leveled lists that leave a choice leave their items open (no --item-leveled-seed)\n"),
+        }
+        for l in &readings {
+            let _ = writeln!(out, "# {l}");
         }
     }
     if player_word {

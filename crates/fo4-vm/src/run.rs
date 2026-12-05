@@ -404,6 +404,9 @@ pub struct Then {
     /// Counts set in the model (`--set-item-count HOLDER|player ITEM N`, a
     /// situation's `item`).
     pub set_item_counts: Vec<((String, String), i64)>,
+    /// IT1's readings of the inventory model (`--item-entry-chance` and the
+    /// others, `crate::invstore::Readings`), each off by default.
+    pub item_readings: crate::invstore::Readings,
     /// The timeline also writes the run's deaths and who sits where
     /// (`--timeline-deaths`, `--timeline-sits`; `spec/timeline.md`).
     pub timeline_deaths: bool,

@@ -148,6 +148,7 @@ fn native_in(
         return Some(Reply::Value(Val::Object(o)));
     }
     let s = &mut w.runstate;
+    sync(s, now);
     let mut avs = if s.avs.on { Some(&mut s.avs) } else { None };
     let inv = &mut s.items;
     let Some(who) = holder.as_deref().and_then(Holder::of_key) else {
@@ -410,6 +411,31 @@ fn native_in(
     }
 }
 
+/// Gives the model the run's present second and, for LVLG's live value
+/// (`--item-list-global` with `--global-values`), the globals the run set.
+fn sync(s: &mut crate::runstate::RunState, now: f64) {
+    s.items.now = now;
+    if s.items.readings.list_global && s.globals {
+        s.items.live_globals = s.values.clone();
+        s.items.open_globals = s.open_values.clone();
+    }
+}
+
+/// Reads the player's over-encumbered state again
+/// (`--item-over-encumbered`, `inventory_over_encumbered_it1_v1`) into
+/// `Inventories::burden` for a driver to read; the rules it relied on.
+pub fn refresh_burden(s: &mut crate::runstate::RunState, store: &Store, max: u64) -> Used {
+    let mut used = Used::new();
+    if !s.items.on || !s.items.readings.over_encumbered {
+        return used;
+    }
+    let now = s.items.now;
+    sync(s, now);
+    let got = s.items.player_over(store, max, &mut s.avs, &mut used);
+    s.items.burden = Some(got);
+    used
+}
+
 fn object_of(vm: &mut Vm<'_>, store: &Store, k: &str, b: &Budget) -> Option<ObjId> {
     if k == "player" {
         return Some(vm.world.player("actor"));
@@ -543,6 +569,7 @@ pub fn caller_added(store: &Store, w: &mut World, holder: ObjId, item: ObjId, co
         w.objects[holder].key.clone()
     };
     let ik = w.objects[item].key.clone();
+    let now = w.now[crate::world::Clock::Real as usize];
     let s = &mut w.runstate;
     let max = s.items.max;
     let (Some(who), Some(f)) = (
@@ -555,6 +582,7 @@ pub fn caller_added(store: &Store, w: &mut World, holder: ObjId, item: ObjId, co
         return;
     };
     let mut used = Used::new();
+    sync(s, now);
     let avs = if s.avs.on { Some(&mut s.avs) } else { None };
     s.items
         .add(store, max, &who, &f, i64::from(count), avs, &mut used);

@@ -4,7 +4,9 @@ The inventory model of the run (`fo4_vm::invstore`, `fo4_vm::invstore_run`),
 off by default, and the record fields it reads (`fo4_plugin::items`).
 Contents, weights and values come from the records; anything the data does
 not decide is a pending rule in [hypotheses.tsv](hypotheses.tsv) or is left
-open with its reason. Nothing here is measured on the running game.
+open with its reason. IT1 measured some of it in the running game (below,
+[IT1](#it1-what-the-game-measured)); those rules are `supported` and each sits
+behind its own switch, off by default.
 
 ## Switches
 
@@ -15,11 +17,22 @@ open with its reason. Nothing here is measured on the running game.
 | `--set-item-count HOLDER ITEM N` | The caller's count (`inventory_set_by_caller_v1`); a situation's `item` line expands to it. |
 | `--assume-item-count HOLDER ITEM N` | Unchanged: an explicit, labelled caller answer, read before the model by `GetItemCount` and function 47. |
 | `--assume-item-added`, `--assume-container-change` | Unchanged caller actions; with the model on, the item added also changes the model. |
+| `--item-entry-chance` | IT1: an LVLO entry's byte 10 as its chance of nothing (`inventory_leveled_entry_chance_it1_v1`). |
+| `--item-list-global` | IT1: LVLG's live value replaces LVLD (`inventory_leveled_global_it1_v1`). |
+| `--item-list-max-count` | IT1: LVLM on a use-all list of items gives the first M (`inventory_leveled_max_count_first_it1_v1`). |
+| `--item-list-max-count-open pick-first\|cap-after` | Pending, with the switch above: LVLM where entries may give nothing (`inventory_leveled_max_count_pick_first_v1`, `inventory_leveled_max_count_cap_after_v1`). Without it such a list is open. |
+| `--item-list-fields-no-effect` | IT1: LLKC and ONAM change no draw (`inventory_leveled_keyword_chance_name_it1_v1`). |
+| `--item-listed-weapon-ammo` | IT1: a listed weapon brings ammo of unknown kind and count; the holder's ammo counts are open (`inventory_listed_weapon_ammo_it1_v1`). |
+| `--item-template-own` | IT1: a templated actor base without template flag 0x100 holds its own entries (`inventory_template_no_inventory_bit_own_it1_v1`). |
+| `--item-equip-settle` | Pending: `EquipItem`'s worn state is open for 1 s of the run's clock (`inventory_equip_settles_within_second_v1`). |
+| `--item-over-encumbered` | IT1: carried weight above carry weight is over-encumbered, and the play walker moves at 92.5 units a second (`inventory_over_encumbered_it1_v1`). |
 
 The levels the model needs (leveled lists) come from the actor-value store
 (`--actor-values`, [actor-values.md](actor-values.md)). Without it every
 leveled list is open. `quest_run stages` and `cond_blockers` take the same
-switches (`cond_blockers --inventories PLAYER_BASE [--item-leveled-seed SEED]`).
+switches (`cond_blockers --inventories PLAYER_BASE [--item-leveled-seed SEED]`
+and the IT1 readings that bear on a start; `--item-equip-settle` and
+`--item-over-encumbered` matter only in a run).
 
 ## Format sources
 
@@ -70,7 +83,8 @@ supports, and says so.
 - **Leveled lists** (`inventory_leveled_list_v1`): see the rule's text.
   The holder's level is an actor's level from the store, or the player's
   level for a container. A list with LVLM not 0, LVLG, LLKC, LVSG or ONAM,
-  or with unknown LVLF bits, leaves what it could give open.
+  or with unknown LVLF bits, leaves what it could give open, unless IT1's
+  readings (below) are on for its fields; LVSG stays open.
 - **Draws** (`inventory_leveled_draw_seeded_v1`): a declared source, FNV-1a
   over the seed, the holder, the list, the draw number and `pick` or
   `none`. The run's census names the seed and counts the draws. The names
@@ -88,11 +102,46 @@ supports, and says so.
 - **Function 47** (`cond_fn_47_item_count_v1`): the subject's count of the
   item, the caller's `--assume-item-count` first.
 - **Weight** (`inventory_carried_weight_v1`): the player's carried weight
-  is reported beside the store's carry weight (E1). What the game does when
-  the carried weight exceeds the carry weight (encumbrance) is not modelled.
+  is reported beside the store's carry weight (E1). With
+  `--item-over-encumbered` (IT1) a carried weight above the carry weight is
+  over-encumbered and the play walker slows to 92.5 units a second.
 
 Respawn, container resets, vendors, crafting, object modifications, and
 inventories inherited through templates are not modelled.
+
+## IT1: what the game measured
+
+IT1 is published in the measuring repository at commit 073b9cd:
+`results/it1-windows-2026-12-05.json` (sha256 0f97beca…), `docs/it1.md`, rows in
+`results/README.md` (https://github.com/patodois/osp-f4se-measure/blob/073b9cd/results/it1-windows-2026-12-05.json).
+Windows 10, game 1.10.163, a level-1 save, three runs. Draws: 200 a case, each
+an `AddItem` of the list to one empty placed container, read and emptied.
+
+| Rule (switch) | Status | What IT1 found |
+| --- | --- | --- |
+| `inventory_leveled_entry_chance_it1_v1` (`--item-entry-chance`) | supported | Byte 10, b, at most 100 is the entry's chance of nothing b/100: b 66 gave nothing 139 of 200 (132 expected); 60, 90, 95 fit under use-all (p 0.29). Above 100 it is ignored: b 155 with LVLD 50 gave 104/96 (p 0.57). Boundaries in the code: 100 never gives, 101 always does. |
+| `inventory_leveled_global_it1_v1` (`--item-list-global`) | supported | The global's runtime value replaces LVLD: 100 over LVLD 0 gave nothing 200 of 200. The live value is the run's (`--global-values`) else the record's; IT1's 6 globals equalled their records. A value that is not whole is rounded (the analysis's reading, not measured). |
+| `inventory_leveled_max_count_first_it1_v1` (`--item-list-max-count`) | supported | LVLM 3 on a use-all list of six items gave the first three in record order, 200 of 200 at levels 1, 10, 20 and 30. Scoped to use-all lists whose eligible entries each give an item for certain (see the next row). LVLM without use-all stays open. |
+| `inventory_leveled_max_count_pick_first_v1`, `inventory_leveled_max_count_cap_after_v1` (`--item-list-max-count-open`) | pending | Global 95 over LVLD 80 with LVLM 3 on nested lists: 190 of 200 nothing (193 from a placed container). Both variants fit with the global replacing LVLD; IT1's counts cannot tell them apart. First-M in record order was refuted there (9 draws impossible under it), which is why the measured rule is scoped. Without the switch such a list is open, naming both. |
+| `inventory_leveled_keyword_chance_name_it1_v1` (`--item-list-fields-no-effect`) | supported | **LLKC and ONAM have no effect on the draw**: LLKC's list gave its expected set 200 of 200; ONAM with LVLD 75 gave 148/52 (p 0.74). The result's field table marks LLKC as changing the draw only because the LVLM case also carries LLKC; LVLM explains it. Base forms and counts only: an effect on an item's instance would not show. |
+| LVSG (the epic-chance global) | undetermined | Unexplained by IT1: the one case gave its weapon with 60 to 140 rounds of ammo every time, which no model gives; the ammo, not LVSG, may be the difference. A list with LVSG stays open whatever the switches ("IT1 left its effect unexplained"). |
+| `inventory_listed_weapon_ammo_it1_v1` (`--item-listed-weapon-ammo`) | supported | A weapon from a list comes with ammo (60 to 140 rounds in steps of 10 in every draw of that case; a container with lists held 434 rounds of 24 kinds no entry names). How much, and which kind, is not known: the model invents no amount. The holder's every ammo count is open with the reason, its carried weight with it, until the caller sets a count. `AddItem` of a weapon by script gave no ammo, so a weapon given directly brings none. |
+| `inventory_template_no_inventory_bit_own_it1_v1` (`--item-template-own`) | supported | Two actors from templated bases with template flags 129 (no bit 0x100) held their own record's item, worn; the template's candidate disagreed. A base with 0x100 was not tested, and a templated base with no flag set is not covered: both stay open. |
+| `inventory_unopened_container_sums_it1_v1` | supported | Two containers never opened, whose records hold only fixed entries: weight 0 and 3850, value 1500 and 52000, the records' sums exactly (`Inventories::carried_weight`, `held_value`). The script extender listed no item for them. |
+| `inventory_unopened_container_counts_v1` | pending | The decision for a container never opened: the model answers `GetItemCount` with its record's fixed entries (the start rule) and draws its lists when first asked, as for any container. Why: the weight and value sums say the fixed entries are there though unlisted; IT1's never-opened containers had no lists, so when their lists are drawn is not measured, and the listing native is not modelled. |
+| `inventory_over_encumbered_it1_v1` (`--item-over-encumbered`) | supported | Carried weight 209 and 210 against carry weight 210: not over (373.7 and 370.9 units a second); 211: `IsOverEncumbered` 1 at once and 1 s later, 92.5 units a second (M1's walk speed is 92.6). No snapshot actor value changed. The run reads the player's state whenever it waits for input (`Inventories::burden`); the play walker then moves at 92.5 on the ground, the run key ignored, and `play.txt` counts its ticks. Open (and the walker unchanged) when either weight is open or the store is off. |
+| `inventory_equip_settles_within_second_v1` (`--item-equip-settle`) | pending | `EquipItem` of a second armour of the same slot showed in `IsEquipped` 1 s later, not right after. With the switch the worn state of the item and of what it took off is open for 1 s of the run's clock. Off by default: when within that second it changes is not measured. |
+
+Confirmed and unchanged by IT1: the choice, the count and LVLF 0x02, LVLD,
+LVLF 0x01 and 0x04, the level rules; the start of the player and of an
+untemplated actor; `AddItem`, `RemoveItem`, `RemoveAllItems`, `GetContainer`,
+`EquipItem`, `UnequipItem` (the item step's rules stay `pending`: their
+statuses move only with a decision of their own).
+
+Not verified by IT1: LVSG; the ammo's amount and rule; an actor whose template
+flags include the inventory bit; the item-by-item contents of containers never
+opened; the weapon chest's value of 134,235,231; the level held to an
+encounter zone; speeds are one run each.
 
 ## Real data (the ignored test `crates/fo4-play/tests/items_real.rs`)
 
@@ -108,27 +157,36 @@ on:
 - 10,391 placed actors. 9,715 have a templated base and stay open (which
   template gives the inventory is not established). 349 are determined
   without a seed, 393 with seed 1.
+- With IT1's readings on (`--item-entry-chance --item-list-global
+  --item-list-max-count --item-list-fields-no-effect
+  --item-listed-weapon-ammo --item-template-own`): containers determined
+  991 without a seed and 3,713 with seed 1; with either LVLM variant
+  (`--item-list-max-count-open`), 5,753 with seed 1. The largest open cause
+  left is LVSG (11,736 containers with seed 1). Placed actors: 7,933 stay
+  open (7,901 whose base's template flags hold the inventory bit 0x100, 32
+  with no template flag set); 675 are determined without a seed, 767 with
+  seed 1. 35 containers and 23 actors hold a listed weapon whose ammo count
+  is open.
+- 959 containers hold only fixed entries; for 953 of them the model sums
+  both weight and value from the records (for the other 6 the model answers
+  an error: an item's weight or value is not read for its type, a weapon
+  among them, or an entry's count is open; not broken down).
 
 ## Measurement wanted
 
-Through the Papyrus probe's read-outs (item count, equipped, weight):
+IT1 answered the item step's four requests (above). Still wanted, through the
+Papyrus probe's read-outs:
 
-1. **Leveled-list draws.** On containers with one leveled list of each
-   kind (one entry, a choice, LVLD 1 to 99, LVLF 1, 2 and 4, an entry with
-   byte 10 not zero, LLKC, LVSG), reset the container many times (at least
-   200) and record `GetItemCount` of every possible item after each reset.
-   This gives the distribution the declared source stands in for, and
-   whether LVLD, byte 10, LLKC and LVSG change it.
-2. **Start inventory.** After a new game, record the player's item counts
-   and `IsEquipped`, and do the same for three placed actors (one
-   untemplated, two templated) and three containers never opened.
-3. **Encumbrance.** Read the player's carried-weight read-out after adding
-   known items, at the carry weight and one unit above it, and record what
-   changes (movement speed, the over-encumbered state).
-4. **Natives.** Read `GetItemCount` before and after `AddItem`, `RemoveItem`
-   (with and without a destination) and `RemoveAllItems`, and read
-   `GetContainer` after an `AddItem` of a placed reference. Read
-   `IsEquipped` after equipping two armours that share a slot bit.
+1. **LVLM where entries may give nothing.** A use-all list with LVLM below
+   its entries whose entries are lists with LVLD near 50: pick-first often
+   gives fewer than M items, cap-after gives M whenever M gave.
+2. **A listed weapon's ammo.** Many draws of one listed weapon, the count and
+   kind of ammo each time; whether the weapon's record or the list decides.
+3. **LVSG.** A list with LVSG and no weapon, so ammo cannot mask it.
+4. **`EquipItem`'s timing.** `IsEquipped` at 0, 0.1, 0.25, 0.5 and 1 s after
+   equipping a second armour of the same slot.
+5. **Templates.** An actor whose base's template flags hold 0x100.
+6. **Containers never opened.** `GetItemCount` of each fixed entry, and the
+   weight of one with leveled lists against its fixed entries' sum.
 
-Each answer moves its rule from `pending` only through a recorded
-measurement.
+Each answer moves its rule only through a recorded measurement.

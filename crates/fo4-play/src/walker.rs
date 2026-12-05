@@ -1390,6 +1390,12 @@ pub struct Log {
     pub blocked: u64,
     /// Ticks undone at the land's edge (`play_walk_held_at_land_edge_v1`).
     pub land_edge: u64,
+    /// With the run's `--item-over-encumbered`: ticks the run had the
+    /// player over-encumbered (walked at
+    /// `fo4_vm::invstore::OVER_ENCUMBERED_SPEED`), ticks its state was
+    /// open (walked as before), and ticks it was not over; `None` when the
+    /// run never read the state.
+    pub burden: Option<[u64; 3]>,
     /// `--play-build-ahead`: grid squares beyond the nearest edge asked
     /// ahead (independent of the thread's pace; the squares beyond the
     /// other near edge and the corner, asked with them, are not counted;
@@ -1880,6 +1886,9 @@ pub struct Walker {
     t: f64,
     last: Option<Point>,
     still: bool,
+    /// The run's over-encumbered state at the last slice
+    /// (`fo4_vm::invstore::Inventories::burden`).
+    burden: Option<Result<bool, &'static str>>,
     visibility: crate::state::Visibility,
     end: f64,
     pub log: Rc<RefCell<Log>>,
@@ -2041,6 +2050,7 @@ impl Walker {
             t: 0.0,
             last: None,
             still: true,
+            burden: None,
             visibility: Default::default(),
             end,
             log: Rc::new(RefCell::new(Log {
@@ -5525,6 +5535,19 @@ impl Walker {
         }
         let to = (self.t + tick).min(next_command.max(self.t + 1e-9));
         let dt = to - self.t;
+        let mut input = self.controls.walker();
+        if let Some(b) = self.burden {
+            let mut log = self.log.borrow_mut();
+            let n = log.burden.get_or_insert([0; 3]);
+            match b {
+                Ok(true) => {
+                    n[0] += 1;
+                    input = over_encumbered_input(input, self.opts.params.walk_speed);
+                }
+                Err(_) => n[1] += 1,
+                Ok(false) => n[2] += 1,
+            }
+        }
         let c = self.character.as_mut().ok_or("PlayNoWalker")?;
         for e in &mut self.elevators {
             e.advance(self.live.space_mut(), c, to)
@@ -5533,7 +5556,7 @@ impl Walker {
         c.settings.tick = dt;
         let before = (c.feet, c.velocity, c.grounded, c.ground);
         let started = std::time::Instant::now();
-        let mut s = c.tick(self.live.space(), self.controls.walker());
+        let mut s = c.tick(self.live.space(), input);
         let took = started.elapsed().as_secs_f64();
         c.settings.tick = tick;
         // `play_walk_held_at_land_edge_v1`: a tick into a square of the
@@ -6216,6 +6239,26 @@ pub fn phases_line(phases: &[(&str, f64)]) -> String {
         .join(", ")
 }
 
+/// The walker's input while the run has the player over-encumbered
+/// (`inventory_over_encumbered_it1_v1`): no running, and the keys' wish
+/// scaled so the ground speed is
+/// [`fo4_vm::invstore::OVER_ENCUMBERED_SPEED`] (IT1's 92.5 units a second)
+/// at the walk speed given; a walk speed at or below it is kept.
+pub fn over_encumbered_input(mut i: fo4_walk::Input, walk_speed: f64) -> fo4_walk::Input {
+    i.run = false;
+    let l = i.forward.hypot(i.right);
+    if l > 1.0 {
+        i.forward /= l;
+        i.right /= l;
+    }
+    if walk_speed > fo4_vm::invstore::OVER_ENCUMBERED_SPEED {
+        let f = fo4_vm::invstore::OVER_ENCUMBERED_SPEED / walk_speed;
+        i.forward *= f;
+        i.right *= f;
+    }
+    i
+}
+
 impl Driver for Walker {
     fn next(&mut self, run: &View<'_, '_>) -> Next {
         let started = std::time::Instant::now();
@@ -6227,6 +6270,7 @@ impl Driver for Walker {
             lap = std::time::Instant::now();
         };
         let _ = self.visibility.update(run.vm);
+        self.burden = run.vm.world.runstate.items.burden;
         mark(&mut phases, "visibility");
         let mut followed = self.build_elevators(run);
         mark(&mut phases, "platforms built");
@@ -6515,6 +6559,47 @@ mod tests {
             plugin: "a.esm".into(),
             object_id: n,
         }
+    }
+
+    #[test]
+    fn over_encumbered_walks_at_the_measured_speed_whatever_the_keys() {
+        let w = floor();
+        let mut params = fo4_walk::Params::PROVISIONAL;
+        params.walk_speed = 300.0;
+        let settings = fo4_walk::Settings::DEFAULT;
+        let ticks = (1.0 / settings.tick).round() as usize;
+        for (forward, right, run) in [(1.0, 0.0, false), (1.0, 1.0, true), (0.0, -1.0, true)] {
+            let mut c = fo4_walk::Character::new(params, settings, [0.0, -500.0, 0.0]).unwrap();
+            c.settle(&w, 600);
+            let start = c.feet;
+            let input = over_encumbered_input(
+                fo4_walk::Input {
+                    forward,
+                    right,
+                    heading: std::f64::consts::FRAC_PI_2,
+                    run,
+                },
+                params.walk_speed,
+            );
+            assert!(!input.run);
+            for _ in 0..ticks {
+                c.tick(&w, input);
+            }
+            let moved = (c.feet[0] - start[0]).hypot(c.feet[1] - start[1]);
+            assert!(
+                (moved - fo4_vm::invstore::OVER_ENCUMBERED_SPEED).abs() < 1e-6,
+                "{moved}"
+            );
+        }
+        // A walk speed already below the measured one is kept.
+        let slow = over_encumbered_input(
+            fo4_walk::Input {
+                forward: 1.0,
+                ..fo4_walk::Input::default()
+            },
+            80.0,
+        );
+        assert_eq!(slow.forward, 1.0);
     }
 
     fn slices(w: &mut Walker, start: &Point) -> Vec<Slice> {

@@ -387,10 +387,15 @@ source (`--item-leveled-seed`, never the game's draw), and answers function 47, 
 `GetContainer`, follows `AddItem`, `RemoveItem`, `RemoveAllItems`, `EquipItem` and `UnequipItem`, and raises the item
 and container events under their switches; `--assume-item-count` stays a labelled override read first, and a
 situation's `item` line sets the model. In the stage sweep `GetItemCount` stops 7 stage fragments instead of 26 and
-no cascade instead of 7; `GetContainer` (3) and `IsEquipped` (1) still stop. Open: templated actor bases (9,715 of
-10,391 placed actors stay open), lists carrying LVLM, LVLG, LLKC, LVSG or ONAM and LVLO byte 10 (most containers keep
-some item open), weapons' weight, encumbrance, respawn and resets, and the measurement batch the spec's last section
-names.
+no cascade instead of 7; `GetContainer` (3) and `IsEquipped` (1) still stop. IT1 (the game measured, spec/items.md)
+gives readings behind their own switches, off by default: an entry's chance byte, a list's global, LVLM on a use-all
+list whose entries each give for certain (the first M), LLKC and ONAM without effect, a listed weapon's ammo count
+left open, templated bases without the inventory bit from their own record, and over-encumbrance (walk speed in the
+walker); the nested LVLM case keeps two pending variants and the equip settle is a pending timing rule. With them on,
+seed 1, containers determined go from 1,308 to 3,713 (5,753 under either LVLM variant) and actors from 393 to 767;
+the stage sweep, `cond_blockers` and the replay stop on nothing new or less. Open: LVSG (11,736 containers), bases
+with the inventory bit (7,901 actors), a listed weapon's ammo, weapons' weight, respawn and resets, and the
+measurement batch the spec's last section names.
 
 Condition functions and state natives (spec/conditions.md, The state step; mechanics step 3): ten function indexes
 read from the run's state or the records, each behind `--cond-fn-N` and off by default (45 a named placeholder that
