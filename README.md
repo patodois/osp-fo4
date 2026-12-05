@@ -360,10 +360,10 @@ own path is set aside; `play.txt` differs in its timing lines and in the
 last digit of an activation's printed direction (the system's sine and
 cosine).
 
-Known problem (first live session, 8 GB shared with an integrated GPU): after about
-three minutes of play the window runs out of graphics memory and the renderer
-is lost; the record and outputs are still written. Short sessions and headless
-replays are not affected. Being worked on; help is welcome.
+The first live session on such a machine lost the graphics device after about
+three minutes (graphics memory grew every frame on Direct3D 12); the cause is
+fixed and a 16-minute record now replays in the window to its end. Sessions
+longer than that are not verified yet.
 
 What to expect: the window uses Direct3D 12 (set `WGPU_BACKEND=vulkan`
 to try Vulkan; one integrated GPU's Vulkan driver crashed while the window
