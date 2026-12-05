@@ -117,6 +117,9 @@ impl Plugin for ViewerPlugin {
         if render_size_env().is_some() {
             app.add_systems(PostUpdate, fit_present);
         }
+        if no_indirect() {
+            app.add_systems(PostUpdate, cameras_without_indirect);
+        }
         if let Some(ms) = frame_sleep_ms() {
             app.add_systems(Last, move || {
                 std::thread::sleep(std::time::Duration::from_millis(ms))
@@ -223,15 +226,44 @@ pub fn render_plugin(synchronous_pipeline_compilation: bool) -> RenderPlugin {
         synchronous_pipeline_compilation,
         ..default()
     };
-    if cfg!(windows) && std::env::var_os("WGPU_BACKEND").is_none() {
-        plugin.render_creation = bevy::render::settings::RenderCreation::Automatic(Box::new(
-            bevy::render::settings::WgpuSettings {
-                backends: Some(bevy::render::settings::Backends::DX12),
-                ..default()
-            },
-        ));
+    if cfg!(windows) {
+        let mut settings = bevy::render::settings::WgpuSettings::default();
+        if std::env::var_os("WGPU_BACKEND").is_none() {
+            settings.backends = Some(bevy::render::settings::Backends::DX12);
+        }
+        if no_indirect() && std::env::var_os("WGPU_VALIDATION_INDIRECT_CALL").is_none() {
+            settings
+                .instance_flags
+                .remove(bevy::render::settings::InstanceFlags::VALIDATION_INDIRECT_CALL);
+        }
+        plugin.render_creation =
+            bevy::render::settings::RenderCreation::Automatic(Box::new(settings));
     }
     plugin
+}
+
+/// With [`no_indirect`], every camera of the app draws without indirect
+/// draws (`NoIndirectDrawing`): the scene's, its shadow views (Bevy gives
+/// them their camera's), and the overlays' (water tint, walk lines, HUD,
+/// the scaled picture's). Then nothing calls for wgpu's indirect-call
+/// validation, which [`render_plugin`] leaves out on Windows: on Direct3D 12
+/// it grew the process's graphics memory every frame even with the scene's
+/// camera alone drawing directly (`docs/next-steps.md`, Windows step 2).
+fn cameras_without_indirect(
+    mut commands: Commands,
+    cameras: Query<
+        Entity,
+        (
+            Added<Camera>,
+            Without<bevy::render::view::NoIndirectDrawing>,
+        ),
+    >,
+) {
+    for e in &cameras {
+        commands
+            .entity(e)
+            .insert(bevy::render::view::NoIndirectDrawing);
+    }
 }
 
 /// `FO4_VIEW_WINDOW=WIDTHxHEIGHT[,novsync]` (measurement only): the
@@ -2221,7 +2253,14 @@ fn spawn_window_scene(world: &mut World) {
         c.insert(soft_depth_camera());
     }
     if no_indirect() {
-        println!("window: no indirect draws");
+        println!(
+            "window: no indirect draws{}",
+            if cfg!(windows) {
+                " (and no indirect-call validation)"
+            } else {
+                ""
+            }
+        );
         c.insert(bevy::render::view::NoIndirectDrawing);
     }
 }
@@ -5840,17 +5879,21 @@ fn cpu_instances() -> bool {
     std::env::var("FO4_VIEW_CPU_INSTANCES").is_ok_and(|v| v == "1")
 }
 
-/// Whether the window's camera draws without indirect draws
+/// Whether the window's cameras draw without indirect draws
 /// (`NoIndirectDrawing`, as the headless frames do; the per-instance data
-/// is still built on the GPU): on Windows by default, elsewhere not;
+/// is still built on the GPU) and, on Windows, without wgpu's
+/// indirect-call validation ([`render_plugin`],
+/// [`cameras_without_indirect`]): on Windows by default, elsewhere not;
 /// `FO4_VIEW_NO_INDIRECT=1` or `0` says so on any system. Viewer policy,
 /// measured on the Windows step's machine (an integrated GPU sharing 8 GB,
 /// Direct3D 12), the free-fly window held still on the opening's start
 /// cell at 960x540: with indirect draws the process's GPU shared memory
 /// grew 7.9 MB/s (private bytes 10.0 MB/s) while wgpu's allocator held a
-/// flat total, and a play session lost the device after about three
-/// minutes; without them it grew 0.95 MB/s (1.5 MB/s), the same as a
-/// window drawing almost nothing, at 57 frames a second instead of 36
+/// flat total and wgpu's objects held flat counts, and a play session lost
+/// the device after about three minutes; with the scene's camera alone
+/// drawing directly it still grew 1.2 MB/s (1.8 MB/s), and a replay lost
+/// the device after 13 minutes; without the validation as well it held
+/// within 0.1 MB/s, at 57 frames a second instead of 36
 /// (`docs/next-steps.md`, Windows step 2).
 fn no_indirect() -> bool {
     match std::env::var("FO4_VIEW_NO_INDIRECT").as_deref() {
