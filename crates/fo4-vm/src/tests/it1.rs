@@ -12,69 +12,79 @@ use crate::{
 use fo4_core::{Budget, Limits, ReadAt};
 use fo4_plugin::typed::Store;
 
-const M1: u32 = 0xA00;
-const M2: u32 = 0xA01;
-const K1: u32 = 0xA02;
-const P1: u32 = 0xA03;
-const A1: u32 = 0xA04;
-const A2: u32 = 0xA05;
-const W1: u32 = 0xA06;
-const AM: u32 = 0xA07;
+pub(super) const M1: u32 = 0xA00;
+pub(super) const M2: u32 = 0xA01;
+pub(super) const K1: u32 = 0xA02;
+pub(super) const P1: u32 = 0xA03;
+pub(super) const A1: u32 = 0xA04;
+pub(super) const A2: u32 = 0xA05;
+pub(super) const W1: u32 = 0xA06;
+pub(super) const AM: u32 = 0xA07;
 /// A misc item of weight 1.
-const ONE: u32 = 0xA08;
+pub(super) const ONE: u32 = 0xA08;
 /// One entry of M1 whose byte 10 is 50, 100 and 101.
-const L_E50: u32 = 0xA10;
-const L_E100: u32 = 0xA11;
-const L_E101: u32 = 0xA12;
+pub(super) const L_E50: u32 = 0xA10;
+pub(super) const L_E100: u32 = 0xA11;
+pub(super) const L_E101: u32 = 0xA12;
 /// LVLD 0 with a global of 100; LVLD 100 with a global of 0.
-const L_G100: u32 = 0xA13;
-const L_G0: u32 = 0xA14;
-const G100: u32 = 0xA15;
-const G0: u32 = 0xA16;
+pub(super) const L_G100: u32 = 0xA13;
+pub(super) const L_G0: u32 = 0xA14;
+pub(super) const G100: u32 = 0xA15;
+pub(super) const G0: u32 = 0xA16;
 /// Use-all, LVLM 3, six items.
-const L_MAX: u32 = 0xA17;
+pub(super) const L_MAX: u32 = 0xA17;
 /// LVLM 1 without use-all.
-const L_MAX_PICK: u32 = 0xA18;
+pub(super) const L_MAX_PICK: u32 = 0xA18;
 /// Use-all, LVLM 1: the list L_E50 (may give nothing) and M2.
-const L_MAXN: u32 = 0xA19;
+pub(super) const L_MAXN: u32 = 0xA19;
 /// LLKC and ONAM; LVSG.
-const L_KW: u32 = 0xA1A;
-const L_SG: u32 = 0xA1B;
+pub(super) const L_KW: u32 = 0xA1A;
+pub(super) const L_SG: u32 = 0xA1B;
 /// One weapon.
-const L_WP: u32 = 0xA1C;
-const RACE: u32 = 0xA30;
-const PB: u32 = 0xA31;
-const N1: u32 = 0xA32;
+pub(super) const L_WP: u32 = 0xA1C;
+pub(super) const RACE: u32 = 0xA30;
+pub(super) const PB: u32 = 0xA31;
+pub(super) const N1: u32 = 0xA32;
 /// Templated bases: template flags 0x81, 0x181 and 0.
-const NT_OWN: u32 = 0xA33;
-const NT_INV: u32 = 0xA34;
-const NT_ZERO: u32 = 0xA35;
-const C_FIX: u32 = 0xA40;
-const CELL: u32 = 0xA50;
-const R_FIX: u32 = 0xA51;
-const A_OWN: u32 = 0xA52;
-const A_INV: u32 = 0xA53;
-const A_ZERO: u32 = 0xA54;
+pub(super) const NT_OWN: u32 = 0xA33;
+pub(super) const NT_INV: u32 = 0xA34;
+pub(super) const NT_ZERO: u32 = 0xA35;
+pub(super) const C_FIX: u32 = 0xA40;
+pub(super) const CELL: u32 = 0xA50;
+pub(super) const R_FIX: u32 = 0xA51;
+pub(super) const A_OWN: u32 = 0xA52;
+pub(super) const A_INV: u32 = 0xA53;
+pub(super) const A_ZERO: u32 = 0xA54;
 /// The carry weight's actor value (no record: the tests set its base).
-const CW: u32 = 0xA60;
+pub(super) const CW: u32 = 0xA60;
+/// A weapon whose DNAM names AM; one with a template (OBTE) naming AM2.
+pub(super) const W_GUN: u32 = 0xA70;
+pub(super) const W_TPL: u32 = 0xA71;
+pub(super) const AM2: u32 = 0xA72;
+/// One W_GUN; use-all, LVLM 1: the list L_GUN and M2.
+pub(super) const L_GUN: u32 = 0xA73;
+pub(super) const L_GUNM: u32 = 0xA74;
+/// A container holding W_GUN, and its placed reference.
+pub(super) const C_GUN: u32 = 0xA75;
+pub(super) const R_GUN: u32 = 0xA76;
 
-const MAX: u64 = 1 << 24;
+pub(super) const MAX: u64 = 1 << 24;
 
-fn w(v: u32) -> Vec<u8> {
+pub(super) fn w(v: u32) -> Vec<u8> {
     v.to_le_bytes().to_vec()
 }
-fn vw(value: i32, weight: f32, extra: usize) -> Vec<u8> {
+pub(super) fn vw(value: i32, weight: f32, extra: usize) -> Vec<u8> {
     let mut d = value.to_le_bytes().to_vec();
     d.extend(weight.to_le_bytes());
     d.extend(vec![0u8; extra]);
     sub(b"DATA", &d)
 }
-fn cnto(item: u32, n: i32) -> Vec<u8> {
+pub(super) fn cnto(item: u32, n: i32) -> Vec<u8> {
     let mut d = w(item);
     d.extend(n.to_le_bytes());
     sub(b"CNTO", &d)
 }
-fn lvlo(item: u32, byte10: u8) -> Vec<u8> {
+pub(super) fn lvlo(item: u32, byte10: u8) -> Vec<u8> {
     let mut d = 1u16.to_le_bytes().to_vec();
     d.extend([0, 0]);
     d.extend(w(item));
@@ -82,7 +92,14 @@ fn lvlo(item: u32, byte10: u8) -> Vec<u8> {
     d.extend([byte10, 0]);
     sub(b"LVLO", &d)
 }
-fn lvli(id: u32, none: u8, lvlm: u8, flags: u8, entries: &[Vec<u8>], extra: &[u8]) -> Vec<u8> {
+pub(super) fn lvli(
+    id: u32,
+    none: u8,
+    lvlm: u8,
+    flags: u8,
+    entries: &[Vec<u8>],
+    extra: &[u8],
+) -> Vec<u8> {
     let mut d = sub(b"EDID", b"L\0");
     d.extend(sub(b"LVLD", &[none]));
     d.extend(sub(b"LVLM", &[lvlm]));
@@ -112,7 +129,7 @@ fn glob(id: u32, v: f32) -> Vec<u8> {
     )
 }
 
-fn store() -> Store {
+pub(super) fn store() -> Store {
     let misc = [
         record(b"MISC", M1, &[sub(b"EDID", b"M\0"), vw(5, 0.5, 0)].concat()),
         record(b"MISC", M2, &[sub(b"EDID", b"M\0"), vw(1, 2.0, 0)].concat()),
@@ -141,7 +158,38 @@ fn store() -> Store {
         W1,
         &[sub(b"EDID", b"W\0"), sub(b"DNAM", &[0; 132])].concat(),
     );
-    let ammo = record(b"AMMO", AM, &[sub(b"EDID", b"B\0"), vw(1, 0.0, 0)].concat());
+    let mut gun = w(AM);
+    gun.extend([0u8; 128]);
+    let mut tpl = w(AM2);
+    tpl.extend([0u8; 128]);
+    let weap = [
+        weap,
+        record(
+            b"WEAP",
+            W_GUN,
+            &[sub(b"EDID", b"W\0"), sub(b"DNAM", &gun)].concat(),
+        ),
+        record(
+            b"WEAP",
+            W_TPL,
+            &[
+                sub(b"EDID", b"W\0"),
+                sub(b"OBTE", &w(0)),
+                sub(b"DNAM", &tpl),
+            ]
+            .concat(),
+        ),
+    ]
+    .concat();
+    let ammo = [
+        record(b"AMMO", AM, &[sub(b"EDID", b"B\0"), vw(1, 0.0, 0)].concat()),
+        record(
+            b"AMMO",
+            AM2,
+            &[sub(b"EDID", b"B\0"), vw(1, 0.0, 0)].concat(),
+        ),
+    ]
+    .concat();
     let keym = record(b"KEYM", K1, &[sub(b"EDID", b"K\0"), vw(0, 0.0, 0)].concat());
     let alch = record(
         b"ALCH",
@@ -177,13 +225,23 @@ fn store() -> Store {
         ),
         lvli(L_SG, 0, 0, 0, &[lvlo(M1, 0)], &sub(b"LVSG", &w(G100))),
         lvli(L_WP, 0, 0, 0, &[lvlo(W1, 0)], &[]),
+        lvli(L_GUN, 0, 0, 0, &[lvlo(W_GUN, 0)], &[]),
+        lvli(L_GUNM, 0, 1, 4, &[lvlo(L_GUN, 0), lvlo(M2, 0)], &[]),
     ]
     .concat();
-    let cont = record(
-        b"CONT",
-        C_FIX,
-        &[sub(b"EDID", b"C\0"), cnto(M1, 3), cnto(A1, 1)].concat(),
-    );
+    let cont = [
+        record(
+            b"CONT",
+            C_FIX,
+            &[sub(b"EDID", b"C\0"), cnto(M1, 3), cnto(A1, 1)].concat(),
+        ),
+        record(
+            b"CONT",
+            C_GUN,
+            &[sub(b"EDID", b"C\0"), cnto(W_GUN, 1)].concat(),
+        ),
+    ]
+    .concat();
     let race = record(b"RACE", RACE, &sub(b"EDID", b"R\0"));
     let npc = |id: u32, flags: u16, templated: bool, items: &[Vec<u8>]| {
         let mut d = [sub(b"EDID", b"N\0"), acbs(flags), sub(b"RNAM", &w(RACE))].concat();
@@ -205,6 +263,7 @@ fn store() -> Store {
     .concat();
     let refs = [
         record(b"REFR", R_FIX, &sub(b"NAME", &w(C_FIX))),
+        record(b"REFR", R_GUN, &sub(b"NAME", &w(C_GUN))),
         record(b"ACHR", A_OWN, &sub(b"NAME", &w(NT_OWN))),
         record(b"ACHR", A_INV, &sub(b"NAME", &w(NT_INV))),
         record(b"ACHR", A_ZERO, &sub(b"NAME", &w(NT_ZERO))),
@@ -255,12 +314,12 @@ fn store() -> Store {
     .unwrap()
 }
 
-fn rk(id: u32) -> String {
+pub(super) fn rk(id: u32) -> String {
     crate::bind::record_key(&key(id))
 }
 
 /// The store on for levels (the player at 1) and the carry weight's role.
-fn avs() -> ActorValues {
+pub(super) fn avs() -> ActorValues {
     let mut a = ActorValues::default();
     a.on = true;
     a.player_base = Some(key(PB));
@@ -269,7 +328,7 @@ fn avs() -> ActorValues {
     a
 }
 
-fn model(seed: Option<u64>, readings: Readings) -> Inventories {
+pub(super) fn model(seed: Option<u64>, readings: Readings) -> Inventories {
     let mut i = Inventories::default();
     i.on = true;
     i.seed = seed;
@@ -281,7 +340,7 @@ fn model(seed: Option<u64>, readings: Readings) -> Inventories {
 
 /// Gives `list` to the player once and returns the counts of `items`
 /// (each `Err` with its reason when open).
-fn give(
+pub(super) fn give(
     s: &Store,
     m: &mut Inventories,
     list: u32,
@@ -296,7 +355,7 @@ fn give(
         .collect()
 }
 
-fn all_lists() -> Readings {
+pub(super) fn all_lists() -> Readings {
     Readings {
         entry_chance: true,
         list_global: true,

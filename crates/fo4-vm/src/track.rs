@@ -1590,6 +1590,24 @@ fn placed(store: &Store, max: u64, w: &mut World, o: ObjId) -> Spot {
     placed_at(store, max, w, o, now)
 }
 
+/// Whether the run itself placed a placed reference by now: a native of the
+/// run moved it, or (with `--actor-positions`) the caller's assumed move at
+/// or before the present second did; otherwise [`spot`] reads its record's
+/// place (`cond_fn_67_359_current_place_c1_v1`).
+pub fn run_placed(store: &Store, max: u64, w: &mut World, o: ObjId) -> bool {
+    let Ok(o) = reference_of(store, max, w, o) else {
+        return false;
+    };
+    if w.place.moved.contains(&o) || w.place.moved_at.contains_key(&o) {
+        return true;
+    }
+    let t = w.now[Clock::Real as usize];
+    let Some(k) = w.objects[o].key.as_deref().and_then(key_record) else {
+        return false;
+    };
+    w.place.sw.actors && w.place.actor_moves.iter().any(|m| m.actor == k && m.t <= t)
+}
+
 /// [`placed`] at second `t`: a placed actor, with `--actor-positions`
 /// (`world_actor_placed_position_v1`), where the caller's last assumed
 /// move at or before `t` put it, else at its stored position; a native

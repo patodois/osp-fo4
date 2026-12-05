@@ -434,6 +434,20 @@ Next: a model of the alias fill search (the candidate as run-on 0 over placed re
 parents' find-matching collection also needs), then 1 (distance, 457 lists alone), 561 (ref type, 276) and 426 (voice
 type, 223) on that candidate; and the measurement batch of the thirteen new rows of `spec/hypotheses.tsv`.
 
+C1 into the engine (spec/conditions.md and spec/items.md, C1): the measured condition functions and natives (46,
+70, 71, 73, 74, 448, 560, `GetFactionRank`, `GetSex`, `HasPerk`, `IsInFaction`) are `supported` within C1's cases;
+behind their own switches, off by default: -2 for a faction not listed (`--faction-rank-not-member`), 67 and 359 only
+where the run placed an actor (`--cond-place-current`), 359 true for the parent and the grandparent
+(`--cond-fn-359-parents`), `HasKeyword` on a base form without its race's keywords (`--keywords-base-form`), a
+weapon's own ammo opened for direct and listed gifts (`--item-weapon-own-ammo`), bases with the inventory bit from
+their own record (`--item-template-inventory-own`); pending, found after the data: the first-gave LVLM variant
+(`--item-list-max-count-open first-gave`) and the two-draws ammo amount (no switch); function 391 a named
+placeholder (`--cond-fn-391`). With every model on, seed 1: containers determined 3,713 (5,753 with first-gave),
+actors 767 to 749, and 1,825 of the 7,901 inventory-bit actors with their own items determined; the stage sweep,
+`cond_blockers`, the replay's timeline and the quest-start test (10 and 10) are unchanged. Next: the ammo amount
+(more weapons, templated ones), the per-flag template records, the fresh run that would judge the post-hoc models,
+and where the AI puts record actors.
+
 Alias fills by search (spec/vm.md, Alias fills by search; mechanics step 4): `--alias-match-conditions` fills an
 alias that stores only conditions by trying every placed reference the data narrows to as run-on 0, with 561 and 562
 read on the candidate and 560 settled on templated bases and object modifications; several matches of a reference

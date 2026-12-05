@@ -1131,6 +1131,24 @@ the function indexes stay bare numbers) and kept as pending rules, one per
 function, each off by default. No editor, definition file, other
 implementation, game executable or game run was opened or searched for.
 
+C1 of the measuring repository (`results/c1-windows-2026-12-05.json` at
+`19f361a`, sha256 6121d3c5…) measured those functions and natives in the
+running game and three of IT1's open inventory cases; the rules it confirmed
+or added cite it in [spec/hypotheses.tsv](../spec/hypotheses.tsv). The C1
+readings (`fo4_vm::cond::C1`, the C1 fields of `fo4_vm::invstore::Readings`)
+read only fields laid out before: SNAM, KWDA, XLCN and PNAM as above, WEAP
+`DNAM`'s ammunition word and `OBTE`/`OBTS` presence (the damage step's
+reading), ACBS template flags. Condition function 391: fopdoc's CTDA page
+(https://tes5edit.github.io/fopdoc/Fallout4/Records/Subrecords/CTDA.html)
+carries the earlier games' function table, which names 391 the player's
+first-person check (its entries for 67, 70, 71, 73 and 74 agree with C1); the
+UESP and Creation Kit wiki pages refused automated reads. Our own read of the
+winning records agrees: 243 conditions use it, on sound descriptors, idles
+and two spells, with no parameters, those whose editor IDs end in a
+first-person suffix comparing it with 1 and those with a third-person suffix
+with 0 (no editor ID is written here). No editor, definition file, other
+implementation, game executable or game run was opened or searched for.
+
 The damage step's readers (`fo4_plugin::damage`, [spec/damage.md](../spec/damage.md)) cite fopdoc's
 Fallout 4 DMGT page (https://tes5edit.github.io/fopdoc/Fallout4/Records/DMGT.html: `DNAM` of 8 bytes,
 meaning unknown) and GMST page (https://tes5edit.github.io/fopdoc/Fallout4/Records/GMST.html: an `f`

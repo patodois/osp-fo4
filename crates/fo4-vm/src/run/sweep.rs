@@ -203,6 +203,8 @@ pub(super) fn stages(
             vm.world.effects.sw = then.effects.clone();
             vm.world.runstate.avs.rads_cut = then.effects.rads_cut;
             super::game::sweep_state_readings(&mut vm, then, base_object.clone());
+            vm.world.runstate.rank_not_member = settings.cond.0.c1.rank_not_member;
+            vm.world.keywords.base_form = settings.cond.0.c1.keywords_base_form;
             super::game::sweep_aliases(&mut vm, then, &aliases);
             let o = quest::quest_object(&mut vm, store, k, &b)?;
             let reply = quest::set_stage(&mut vm, store, o, i32::from(*n));

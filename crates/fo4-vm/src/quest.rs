@@ -1848,6 +1848,30 @@ impl Facts for RunFacts<'_, '_> {
             _ => Err("the run raised no death of the actor: whether it lives is not in the state"),
         }
     }
+    /// A placed reference the run moved, or the caller's assumed move put
+    /// (`crate::track::run_placed`).
+    fn run_placed(&mut self, who: &cond::Party) -> bool {
+        let cond::Party::Record(k) = who else {
+            return false;
+        };
+        let (store, max) = (self.data.store, self.data.max_memory);
+        match record_object(self.w, store, k, "objectreference", &Budget::new(max)) {
+            Ok(o) => crate::track::run_placed(store, max, self.w, o),
+            Err(_) => false,
+        }
+    }
+    /// No `SetFactionRank`, `RemoveFromFaction` or `RemoveFromAllFactions`
+    /// of the run touched the party's membership of the faction.
+    fn faction_unchanged(&mut self, who: &cond::Party, faction: &str) -> bool {
+        let actor = crate::condstate::party_key(who);
+        let s = &self.w.runstate;
+        !s.faction_changes
+            .contains_key(&(actor.clone(), faction.to_string()))
+            && !s
+                .open_factions
+                .contains(&(actor.clone(), faction.to_string()))
+            && !s.factions_emptied.contains(&actor)
+    }
     /// Where the world model places a party (`crate::track::spot`): an
     /// interior cell, or the exterior cell of its worldspace at its place.
     fn state_cell(

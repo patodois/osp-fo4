@@ -248,6 +248,34 @@ pub fn location_is(
     Ok(false)
 }
 
+/// Why a location above the grandparent is open under
+/// `cond_fn_359_parent_grandparent_c1_v1`.
+pub const ABOVE_GRANDPARENT: &str =
+    "the location named is above the current location's grandparent: C1 measured the parent and the grandparent only";
+
+/// How many parent links (`PNAM`) lead from `at` up to `want`: `Some(0)`
+/// when they are one location, `None` when `want` is not in `at`'s chain of
+/// parents.
+pub fn location_steps(
+    store: &Store,
+    max: u64,
+    at: &FormKey,
+    want: &FormKey,
+) -> Result<Option<usize>, &'static str> {
+    if at == want {
+        return Ok(Some(0));
+    }
+    let mut here = at.clone();
+    for n in 1..=crate::chain::MAX_PARENT_LINKS {
+        match crate::chain::parent_location(store, max, &here)? {
+            None => return Ok(None),
+            Some(p) if &p == want => return Ok(Some(n)),
+            Some(p) => here = p,
+        }
+    }
+    Err("the chain of parents is longer than the run follows")
+}
+
 /// The record key a party's handle stands for, `player` for the player.
 pub fn party_key(p: &Party) -> String {
     match p {

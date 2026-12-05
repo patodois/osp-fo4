@@ -339,6 +339,8 @@ pub(super) fn new_game(
     vm.world.runstate.faction_rank_native = then.faction_ranks;
     vm.world.runstate.base_sex = then.base_sex;
     vm.world.runstate.perks_actors = then.perks_actors;
+    vm.world.runstate.rank_not_member = settings.cond.0.c1.rank_not_member;
+    vm.world.keywords.base_form = settings.cond.0.c1.keywords_base_form;
     vm.world.quests.created_refs = then.alias_created;
     vm.world.quests.external_fills = then.alias_external;
     vm.world.scenes.line_scripts = then.line_script_events;

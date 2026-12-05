@@ -20,12 +20,14 @@ behind its own switch, off by default.
 | `--item-entry-chance` | IT1: an LVLO entry's byte 10 as its chance of nothing (`inventory_leveled_entry_chance_it1_v1`). |
 | `--item-list-global` | IT1: LVLG's live value replaces LVLD (`inventory_leveled_global_it1_v1`). |
 | `--item-list-max-count` | IT1: LVLM on a use-all list of items gives the first M (`inventory_leveled_max_count_first_it1_v1`). |
-| `--item-list-max-count-open pick-first\|cap-after` | Pending, with the switch above: LVLM where entries may give nothing (`inventory_leveled_max_count_pick_first_v1`, `inventory_leveled_max_count_cap_after_v1`). Without it such a list is open. |
+| `--item-list-max-count-open pick-first\|cap-after\|first-gave` | Pending, with the switch above: LVLM where entries may give nothing (`inventory_leveled_max_count_pick_first_v1`, `inventory_leveled_max_count_cap_after_v1`; `inventory_leveled_max_count_first_gave_v1`, found after C1's data). Without it such a list is open. |
 | `--item-list-fields-no-effect` | IT1: LLKC and ONAM change no draw (`inventory_leveled_keyword_chance_name_it1_v1`). |
 | `--item-listed-weapon-ammo` | IT1: a listed weapon brings ammo of unknown kind and count; the holder's ammo counts are open (`inventory_listed_weapon_ammo_it1_v1`). |
 | `--item-template-own` | IT1: a templated actor base without template flag 0x100 holds its own entries (`inventory_template_no_inventory_bit_own_it1_v1`). |
 | `--item-equip-settle` | Pending: `EquipItem`'s worn state is open for 1 s of the run's clock (`inventory_equip_settles_within_second_v1`). |
 | `--item-over-encumbered` | IT1: carried weight above carry weight is over-encumbered, and the play walker moves at 92.5 units a second (`inventory_over_encumbered_it1_v1`). |
+| `--item-weapon-own-ammo` | C1: a weapon given (by `AddItem` or a list) opens the count of the ammo its DNAM names; melee brings none; in place of `--item-listed-weapon-ammo` (`inventory_weapon_own_ammo_c1_v1`). |
+| `--item-template-inventory-own` | C1: a templated actor base whose template flags hold 0x100 starts with its own entries and outfit; forms its record does not name are open (`inventory_template_inventory_bit_own_c1_v1`). |
 
 The levels the model needs (leveled lists) come from the actor-value store
 (`--actor-values`, [actor-values.md](actor-values.md)). Without it every
@@ -143,6 +145,24 @@ flags include the inventory bit; the item-by-item contents of containers never
 opened; the weapon chest's value of 134,235,231; the level held to an
 encounter zone; speeds are one run each.
 
+## C1: what the game measured
+
+C1 is published in the measuring repository at commit 19f361a:
+`results/c1-windows-2026-12-05.json` (sha256 6121d3c5…), `docs/c1.md`, rows in
+`results/README.md`. Parts B and C: 200 draws a list and level, 20 a direct gift.
+
+| Rule (switch) | Status | What C1 found |
+| --- | --- | --- |
+| `inventory_weapon_own_ammo_c1_v1` (`--item-weapon-own-ammo`) | supported | A weapon a list gave came with its own ammo in every draw (60 to 140 by 10, and 2 to 10; levels 1 and 20 alike, p 0.41 and 0.65); a melee weapon none; `AddItem` of the weapon alone also gave its own ammo, 30 to 70 by 10 and 1 to 5 (every draw of 20). The amount is not settled, so the model opens that ammo's count and leaves the others known. A weapon with an object template (OBTE, OBTS) or an unread DNAM opens every ammo count: whether its template changes the ammo is not measured. A weapon a holder starts with opens its own ammo with a reason naming it untested. |
+| `inventory_weapon_ammo_two_draws_v1` | pending, found after the data | The list's amount as the sum of two uniform draws over the direct range (p 0.32, 0.74, 0.31, 0.17), fitted after the runs; no switch. |
+| `inventory_template_inventory_bit_own_c1_v1` (`--item-template-inventory-own`) | supported (2 actors) | Two actors whose bases' template flags hold 0x100 held items only from their own record (1 and 2 own-only forms, 0 of 27 template-only), plus 2 and 4 forms neither record names. The model starts them from their own CNTO and outfit and leaves every other form's count open (the template's included). |
+| `inventory_leveled_max_count_first_gave_v1` (`--item-list-max-count-open first-gave`) | pending, found after the data | Each entry's chance rolled, then the first M that gave something kept, in record order: fits both lists of part C (p 0.48, 0.41) and IT1's first M; one list was explained by no variant written before the run. The other two variants stay. |
+
+Not verified by C1: the ammo amount rule (two weapons; 20 direct draws); a
+templated weapon's ammo; a holder's starting weapons; the per-flag template
+records (TPTA) and the forms neither record names; pick first against cap after
+with a list global (C1's global was a constant).
+
 ## Real data (the ignored test `crates/fo4-play/tests/items_real.rs`)
 
 Counts only, from the load order on the Mac, at a new game with the store
@@ -167,6 +187,17 @@ on:
   with no template flag set); 675 are determined without a seed, 767 with
   seed 1. 35 containers and 23 actors hold a listed weapon whose ammo count
   is open.
+- With C1's readings on as well (`--item-weapon-own-ammo
+  --item-template-inventory-own`): containers determined 991 without a seed
+  and 3,713 with seed 1 (unchanged); with `--item-list-max-count-open
+  first-gave` too, 5,753 with seed 1. Actors determined 657 without a seed
+  and 749 with seed 1 (18 fewer: 916 actors start with a weapon whose own
+  ammo is now open). Of the 7,901 actors whose base holds the inventory bit,
+  none is wholly determined (forms the record does not name stay open);
+  1,825 have every item of their own record determined (2,719 with the
+  template reading alone, without the ammo one). Every ammo count is open
+  in 25 containers and 64 actors with seed 1, from a weapon with an object
+  template or a DNAM not read.
 - 959 containers hold only fixed entries; for 953 of them the model sums
   both weight and value from the records (for the other 6 the model answers
   an error: an item's weight or value is not read for its type, a weapon

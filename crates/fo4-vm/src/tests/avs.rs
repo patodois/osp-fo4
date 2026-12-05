@@ -604,6 +604,8 @@ fn the_measured_rules_are_supported_and_listed_apart_from_the_pending() {
             "av1-windows-2026-12-05.json"
         } else if rules::MEASURED_IT1.contains(&r) {
             "it1-windows-2026-12-05.json"
+        } else if rules::MEASURED_C1.contains(&r) {
+            "c1-windows-2026-12-05.json"
         } else {
             "e1-windows-2026-12-05.json"
         };

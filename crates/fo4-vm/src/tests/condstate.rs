@@ -12,41 +12,44 @@ use crate::{
 use fo4_core::{Budget, Limits, ReadAt};
 use fo4_plugin::{actor::Context, condition::Ctda, typed::Store};
 
-const F1: u32 = 0x800;
-const F2: u32 = 0x801;
-const F3: u32 = 0x802;
-const PK: u32 = 0x810;
-const PK2: u32 = 0x811;
-const KW: u32 = 0x820;
-const KW_RACE: u32 = 0x821;
-const KW_NONE: u32 = 0x822;
-const RACE: u32 = 0x830;
+pub(super) const F1: u32 = 0x800;
+pub(super) const F2: u32 = 0x801;
+pub(super) const F3: u32 = 0x802;
+pub(super) const PK: u32 = 0x810;
+pub(super) const PK2: u32 = 0x811;
+pub(super) const KW: u32 = 0x820;
+pub(super) const KW_RACE: u32 = 0x821;
+pub(super) const KW_NONE: u32 = 0x822;
+pub(super) const RACE: u32 = 0x830;
 /// ACBS bit 0 set; in F1 at rank 2 and in F2 at rank -1; perk PK; keyword KW.
-const N1: u32 = 0x840;
+pub(super) const N1: u32 = 0x840;
 /// ACBS bit 0 clear; no lists.
-const N2: u32 = 0x841;
+pub(super) const N2: u32 = 0x841;
 /// Templated on N1.
-const NT: u32 = 0x842;
+pub(super) const NT: u32 = 0x842;
 /// The player's base: in F1 at rank 0, perk PK2.
-const PB: u32 = 0x843;
-const L_TOP: u32 = 0x850;
-const L_BELOW: u32 = 0x851;
-const L_OTHER: u32 = 0x852;
+pub(super) const PB: u32 = 0x843;
+pub(super) const L_TOP: u32 = 0x850;
+pub(super) const L_BELOW: u32 = 0x851;
+pub(super) const L_OTHER: u32 = 0x852;
+/// L_TOP's parent, and its parent in turn.
+pub(super) const L_ROOT: u32 = 0x853;
+pub(super) const L_GREAT: u32 = 0x854;
 /// An interior cell at L_BELOW.
-const C1: u32 = 0x860;
-const A1: u32 = 0x861;
-const A2: u32 = 0x862;
-const AT: u32 = 0x863;
+pub(super) const C1: u32 = 0x860;
+pub(super) const A1: u32 = 0x861;
+pub(super) const A2: u32 = 0x862;
+pub(super) const AT: u32 = 0x863;
 /// An interior cell naming no location.
-const C2: u32 = 0x870;
-const A3: u32 = 0x871;
-const WRLD: u32 = 0x880;
+pub(super) const C2: u32 = 0x870;
+pub(super) const A3: u32 = 0x871;
+pub(super) const WRLD: u32 = 0x880;
 /// The exterior cell at grid square (0, 0), at L_OTHER.
-const CX: u32 = 0x881;
-const AX: u32 = 0x882;
-const GLOB: u32 = 0x890;
+pub(super) const CX: u32 = 0x881;
+pub(super) const AX: u32 = 0x882;
+pub(super) const GLOB: u32 = 0x890;
 
-fn w(v: u32) -> Vec<u8> {
+pub(super) fn w(v: u32) -> Vec<u8> {
     v.to_le_bytes().to_vec()
 }
 fn snam(f: u32, rank: i8) -> Vec<u8> {
@@ -93,7 +96,7 @@ fn npc(id: u32, rest: &[Vec<u8>]) -> Vec<u8> {
     record(b"NPC_", id, &d)
 }
 
-fn store() -> Store {
+pub(super) fn store() -> Store {
     let facts = [F1, F2, F3]
         .map(|f| record(b"FACT", f, &sub(b"EDID", b"F\0")))
         .concat();
@@ -129,7 +132,17 @@ fn store() -> Store {
     ]
     .concat();
     let locs = [
-        record(b"LCTN", L_TOP, &sub(b"EDID", b"L\0")),
+        record(
+            b"LCTN",
+            L_TOP,
+            &[sub(b"EDID", b"L\0"), sub(b"PNAM", &w(L_ROOT))].concat(),
+        ),
+        record(
+            b"LCTN",
+            L_ROOT,
+            &[sub(b"EDID", b"L\0"), sub(b"PNAM", &w(L_GREAT))].concat(),
+        ),
+        record(b"LCTN", L_GREAT, &sub(b"EDID", b"L\0")),
         record(
             b"LCTN",
             L_BELOW,
@@ -236,15 +249,15 @@ fn store() -> Store {
     .unwrap()
 }
 
-const MAX: u64 = 1 << 24;
+pub(super) const MAX: u64 = 1 << 24;
 
-fn rk(id: u32) -> String {
+pub(super) fn rk(id: u32) -> String {
     crate::bind::record_key(&key(id))
 }
 
 /// A CTDA comparing `== value` (byte0 0), run on the reference word
 /// (`run_on` 2) or another run-on word.
-fn ctda(function: u16, value: f32, p1: u32, run_on: u32, reference: u32) -> Ctda {
+pub(super) fn ctda(function: u16, value: f32, p1: u32, run_on: u32, reference: u32) -> Ctda {
     Ctda {
         byte0: 0,
         unused: [0; 3],
@@ -259,21 +272,21 @@ fn ctda(function: u16, value: f32, p1: u32, run_on: u32, reference: u32) -> Ctda
     }
 }
 
-fn cx(s: &Store) -> Context<'_> {
+pub(super) fn cx(s: &Store) -> Context<'_> {
     Context {
         order: s.order(),
         plugin: 0,
     }
 }
 
-fn why(t: &Truth) -> &'static str {
+pub(super) fn why(t: &Truth) -> &'static str {
     match t {
         Truth::Undetermined(w) => w[0].why,
         _ => "decided",
     }
 }
 
-fn state_all() -> Switches {
+pub(super) fn state_all() -> Switches {
     let mut s = Switches::all();
     for (f, _) in STATE {
         assert!(s.state_on(f));
@@ -455,16 +468,23 @@ fn the_state_functions_are_off_by_default_and_each_names_its_pending_rule() {
     let (t, used) = is(74, 3.0, GLOB, 0);
     assert_eq!(t, Truth::True);
     assert!(!used.contains(rules::COND_FN_74_RUN_VALUE));
-    // Every rule the step names is registered pending.
+    // Every rule the step names is registered, pending or measured.
+    // (C1 moved those it confirmed to the measured list.)
     for (_, r) in STATE {
-        assert!(rules::ALL.contains(&r), "{r}");
+        assert!(
+            rules::ALL.contains(&r) || rules::MEASURED.contains(&r),
+            "{r}"
+        );
     }
     for r in [
         rules::FACTION_RANK_NATIVE,
         rules::BASE_SEX_NATIVE,
         rules::PERK_ACTOR_BASE_LIST,
     ] {
-        assert!(rules::ALL.contains(&r), "{r}");
+        assert!(
+            rules::ALL.contains(&r) || rules::MEASURED.contains(&r),
+            "{r}"
+        );
     }
 }
 
@@ -554,7 +574,7 @@ fn function_74_under_its_switch_reads_the_value_the_run_set() {
     assert!(used.contains(rules::COND_FN_74_RUN_VALUE));
 }
 
-fn call(script: &str, name: &str, receiver: usize, args: Vec<Val>) -> NativeCall {
+pub(super) fn call(script: &str, name: &str, receiver: usize, args: Vec<Val>) -> NativeCall {
     NativeCall {
         script: script.into(),
         name: name.into(),

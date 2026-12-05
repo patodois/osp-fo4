@@ -575,8 +575,6 @@ fn every_rule_past_the_museum_is_registered_pending() {
         rules::ITEM_ADDED_EVENT,
         rules::INVENTORY_FILTER_INIT,
         rules::ITEM_ADDED_COUNT,
-        rules::PERK_BASE_LIST,
-        rules::FACTION_BASE_LIST,
         rules::QUEST_CURRENT_HIGHEST,
         rules::COND_SCENE_SUBJECT_PLAYER,
         rules::CAST_NOT_OF_TYPE_NONE,
@@ -585,6 +583,11 @@ fn every_rule_past_the_museum_is_registered_pending() {
     ] {
         assert_eq!(rules::status(r), Some("pending"), "{r}");
         assert!(rules::ALL.contains(&r), "{r}");
+    }
+    // C1 measured these two (results/c1-windows-2026-12-05.json).
+    for r in [rules::PERK_BASE_LIST, rules::FACTION_BASE_LIST] {
+        assert_eq!(rules::status(r), Some("supported"), "{r}");
+        assert!(rules::MEASURED_C1.contains(&r), "{r}");
     }
 }
 

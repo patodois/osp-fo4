@@ -236,8 +236,9 @@ value: a caller assumption, not a rule, counted in the census as such
 Ten function indexes read from the state the engine holds or the records
 give, each behind its own switch (`--cond-fn-N` on `cond_blockers` and
 `quest_run`; `fo4_vm::cond::STATE`, `Switches::state_on`), off by
-default, each under its own pending rule (`cond_fn_N_*` in
-[hypotheses.tsv](hypotheses.tsv)). With every switch off every census
+default, each under its own rule (`cond_fn_N_*` in
+[hypotheses.tsv](hypotheses.tsv); pending, or supported where C1 measured
+it, below). With every switch off every census
 reproduces byte for byte. The subject is read as for function 14
 (run-on 0 in a conversation or, with `--scene-subject-player`, in a
 scene's phase lists; 2 the reference word, the player's under
@@ -272,6 +273,7 @@ template gives which trait is not established.
 | 560 | the run's keyword changes (with a keyword reading on), then `KWDA` of base and race | a keyword absent from records that do not cover every source |
 | 214 | 1 while the subject has the magic effect of parameter 1 active in the effect model (`--effects`; [effects.md](effects.md)), then at the start its base's and race's `SPLO` spells (`--effect-start-spell-lists`) | an application whose conditions or end are open; the start state without its switch; templates |
 | 264 | 1 while the subject has the spell of parameter 1 in the effect model (`AddSpell`, `RemoveSpell`, an addiction), then at the start the `SPLO` lists | an addiction drawn without a seed; the start state without its switch; templates |
+| 391 | never: a named placeholder (the player's first-person check; the camera is a person's choice the run does not hold) | always (`--assume-cond 391=VALUE` still answers) |
 
 Functions 214 and 264 were added by the effect step (`cond_fn_214_magic_effect_v1`, `cond_fn_264_spell_v1`):
 their first parameter names a MGEF, respectively a SPEL, in every condition of the effect census
@@ -298,6 +300,45 @@ lists, 560 in 308, 359 in 65), an alias with no reference at a new game,
 and where the player stands. In the stage sweep the natives these
 readings answer stop no fragment that the readings before did not stop:
 their receivers are alias references the run does not know.
+
+### C1: what the game measured
+
+C1 is published in the measuring repository at commit 19f361a:
+`results/c1-windows-2026-12-05.json` (sha256 6121d3c5…), `docs/c1.md`, rows in
+`results/README.md`. Windows 10, game 1.10.163, five runs; each function read
+by the console's own evaluation and by the Papyrus native of the same meaning.
+All nine rows of part A agree (99 judged cases; the two routes equal in all 103
+cases where both answered). The rows of 46, 70, 71, 73, 74, 448 and 560 and the
+natives `GetFactionRank`, `ActorBase.GetSex`, `HasPerk` (actor and player) and
+`IsInFaction` are `supported` within the cases each row of
+[hypotheses.tsv](hypotheses.tsv) names; templated bases were not tested and stay
+open. The rows of 67 and 359 stay `pending` as the switch-off readings: C1
+found that the record place is not where an actor is.
+
+C1's corrections and additions, each behind its own switch, off by default
+(`fo4_vm::cond::C1`; every mode, `cond_blockers` too but the keyword one):
+
+| Switch | Rule | What C1 found | Not measured |
+| --- | --- | --- | --- |
+| `--faction-rank-not-member` (with `--cond-fn-73` or `--faction-ranks`) | `faction_rank_not_member_c1_v1` | a faction the actor does not list: -2 on both routes, 6 subjects; -1 only for a listed -1 | a faction the run removed the actor from (stays open); templates |
+| `--cond-place-current` (with `--cond-fn-67` or `--cond-fn-359`) | `cond_fn_67_359_current_place_c1_v1` | the game's AI moves record actors: of two, one stood 280 units from its record position, the other in an unloaded exterior (0 for its record's place) | where the AI puts an actor: one the run has not placed (a native's move, or the caller's assumed move under `--actor-positions`) stays open |
+| `--cond-fn-359-parents` (with `--cond-fn-359`) | `cond_fn_359_parent_grandparent_c1_v1` | the parent and the grandparent of the current location give 1 (13 cases) | the great-grandparent and further up (open) |
+| `--keywords-base-form` (with `--keywords-records`; `quest_run` only) | `keyword_base_form_own_c1_v1` | `HasKeyword` on the base form of 6 subjects for a race-only keyword: 0 (on the reference: 1) | a keyword the base's own KWDA lists (answered true from the record); templates |
+
+Function 391 (`--cond-fn-391`, `cond_fn_391_first_person_placeholder_v1`,
+pending): the public condition index list of the earlier game names it the
+player's first-person check, and our own read of the data agrees (243
+conditions, all on sound descriptors, idles and two spells, none with
+parameters; records named for first person compare it with 1, those for third
+person with 0). The run holds no camera, so it stays open with that reason,
+like 45.
+
+Effect with every model on (the before step's switches plus C1's and
+`--cond-fn-391`): `cond_blockers` changes only in its header; the stage sweep
+changes no stage outcome (the 42 effect entries open on 391 now name the
+placeholder's reason); the 537 s replay's timeline is unchanged, and its hello
+line's undetermined functions lose 73 and gain 67 (the companion before the run
+places it); the quest-start test stays at 10 and 10 differences.
 
 ## What is not known
 

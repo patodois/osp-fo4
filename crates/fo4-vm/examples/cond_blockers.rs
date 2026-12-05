@@ -196,6 +196,11 @@ fn run() -> Result<(), E> {
         a.drain(i..i + 2);
     }
     let mut sw = Switches::all();
+    // C1's condition readings (`cond::C1`); the keyword one is a native's.
+    sw.c1 = fo4_vm::cond::C1::take(&mut a);
+    if sw.c1.keywords_base_form {
+        return Err("--keywords-base-form reads a native: quest_run only".into());
+    }
     let mut bad_state = None;
     a.retain(
         |x| match x.strip_prefix("--cond-fn-").map(str::parse::<u16>) {

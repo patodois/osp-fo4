@@ -22,7 +22,7 @@ fn store_words() -> Vec<String> {
         .collect()
 }
 
-/// IT1's readings for every configuration (`FO4_ITEM_SWITCHES`, words;
+/// IT1's and C1's readings for every configuration (`FO4_ITEM_SWITCHES`, words;
 /// optional, none by default).
 fn item_switches() -> Vec<String> {
     std::env::var("FO4_ITEM_SWITCHES")
@@ -44,8 +44,14 @@ struct Tally {
     open_items: u64,
     /// Holders with at least one item open for this reason.
     open_why: BTreeMap<&'static str, u64>,
-    /// Holders whose ammo counts are open (`--item-listed-weapon-ammo`).
-    ammo_open: u64,
+    /// Holders whose every ammo count is open, by reason
+    /// (`--item-listed-weapon-ammo`, `--item-weapon-own-ammo`).
+    ammo_open: BTreeMap<&'static str, u64>,
+    /// Holders whose own record's items are all determined and the forms
+    /// it does not name open (`--item-template-inventory-own`).
+    own_determined: u64,
+    /// Holders whose forms their record does not name are open, by reason.
+    others_open: BTreeMap<&'static str, u64>,
 }
 
 impl Tally {
@@ -53,12 +59,18 @@ impl Tally {
         self.holders += 1;
         match inv.all_open {
             Some(why) => *self.all_open.entry(why).or_default() += 1,
-            None if inv.open.is_empty() => self.determined += 1,
+            None if inv.open.is_empty() && inv.others_open.is_none() => self.determined += 1,
+            None if inv.open.is_empty() => self.own_determined += 1,
             None => self.some_open += 1,
+        }
+        if let Some(why) = inv.others_open {
+            *self.others_open.entry(why).or_default() += 1;
         }
         self.items += inv.counts.values().filter(|n| **n > 0).count() as u64;
         self.open_items += inv.open.len() as u64;
-        self.ammo_open += u64::from(inv.ammo_open.is_some());
+        if let Some(why) = inv.ammo_open {
+            *self.ammo_open.entry(why).or_default() += 1;
+        }
         let whys: std::collections::BTreeSet<&'static str> = inv.open.values().copied().collect();
         for why in whys {
             *self.open_why.entry(why).or_default() += 1;
@@ -77,15 +89,20 @@ impl Tally {
         for (why, n) in &self.all_open {
             println!("{what}: all open, {n}: {why}");
         }
+        if self.own_determined > 0 {
+            println!(
+                "{what}: own record's items all determined, forms it does not name open, {}",
+                self.own_determined
+            );
+        }
+        for (why, n) in &self.others_open {
+            println!("{what}: forms the record does not name open, {n}: {why}");
+        }
         for (why, n) in &self.open_why {
             println!("{what}: holders with an item open, {n}: {why}");
         }
-        if self.ammo_open > 0 {
-            println!(
-                "{what}: holders whose ammo counts are open, {}: {}",
-                self.ammo_open,
-                invstore::AMMO_OPEN
-            );
+        for (why, n) in &self.ammo_open {
+            println!("{what}: holders whose ammo counts are open, {n}: {why}");
         }
     }
 }

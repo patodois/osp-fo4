@@ -147,7 +147,7 @@ pub const LOCATION_KEYWORD: u16 = 562;
 /// its own pending rule. Function 74 is evaluated already; its switch
 /// reads a global the run set under `--global-values` instead of the
 /// stored value. Function 45 is a named placeholder: it is never answered.
-pub const STATE: [(u16, &str); 12] = [
+pub const STATE: [(u16, &str); 13] = [
     (45, rules::COND_FN_45_DETECTION),
     (46, rules::COND_FN_46_RUN_DEAD),
     (67, rules::COND_FN_67_CELL),
@@ -160,11 +160,85 @@ pub const STATE: [(u16, &str); 12] = [
     (560, rules::COND_FN_560_KEYWORD_RECORDS),
     (214, rules::COND_FN_214_MAGIC_EFFECT),
     (264, rules::COND_FN_264_SPELL),
+    (391, rules::COND_FN_391_FIRST_PERSON),
 ];
 
 /// The reason function 45 gives under its placeholder reading: detection is
 /// not modelled.
 pub const DETECTION: &str = "detection is not modelled: a named placeholder, never answered";
+/// The reason function 391 gives under its placeholder reading
+/// (`cond_fn_391_first_person_placeholder_v1`).
+pub const FIRST_PERSON: &str =
+    "the player's camera (first or third person) is a person's choice the run does not hold: a named placeholder, never answered";
+/// The reason a placed actor's place gives under C1's reading of where it
+/// is now (`cond_fn_67_359_current_place_c1_v1`).
+pub const AI_PLACED: &str =
+    "the run has not placed the actor: where the game's AI has put it is not in the state (C1: an actor's record place is not where it is)";
+
+/// C1's readings of the condition functions (results/c1-windows-2026-12-05.json),
+/// each behind its own switch, off by default; with every one off the
+/// evaluator and the natives are the state step's.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct C1 {
+    /// `--faction-rank-not-member` (`faction_rank_not_member_c1_v1`):
+    /// function 73 and `GetFactionRank` give -2 for a faction the actor's
+    /// base does not list and the run did not change.
+    pub rank_not_member: bool,
+    /// `--cond-place-current` (`cond_fn_67_359_current_place_c1_v1`):
+    /// functions 67 and 359 read where the run knows the subject is; a
+    /// placed actor the run has not placed stays open.
+    pub place_current: bool,
+    /// `--cond-fn-359-parents` (`cond_fn_359_parent_grandparent_c1_v1`):
+    /// function 359 is 1 for the parent and the grandparent of the current
+    /// location; further up stays open.
+    pub location_parents: bool,
+    /// `--keywords-base-form` (`keyword_base_form_own_c1_v1`, with
+    /// `--keywords-records`): `HasKeyword` on an actor base answers its own
+    /// keywords, its race's not counted.
+    pub keywords_base_form: bool,
+}
+
+/// C1's switches, each with its census words.
+const C1_SWITCHES: [(&str, &str); 4] = [
+    ("--faction-rank-not-member", "function 73 and GetFactionRank give -2 for a faction the actor's base does not list and the run did not change (C1, measured)"),
+    ("--cond-place-current", "functions 67 and 359 read where the run knows the subject is now; a placed actor the run has not placed is open, its record place not read (C1, measured)"),
+    ("--cond-fn-359-parents", "function 359 is 1 for the parent and the grandparent of the current location; further up is open (C1, measured)"),
+    ("--keywords-base-form", "HasKeyword on an actor base answers its own keywords; its race's do not count (C1, measured)"),
+];
+
+impl C1 {
+    /// Takes the switches out of `a`.
+    pub fn take(a: &mut Vec<String>) -> Self {
+        let mut flag = |name: &str| {
+            let on = a.iter().any(|x| x == name);
+            a.retain(|x| x != name);
+            on
+        };
+        C1 {
+            rank_not_member: flag(C1_SWITCHES[0].0),
+            place_current: flag(C1_SWITCHES[1].0),
+            location_parents: flag(C1_SWITCHES[2].0),
+            keywords_base_form: flag(C1_SWITCHES[3].0),
+        }
+    }
+    fn on(&self) -> [bool; 4] {
+        [
+            self.rank_not_member,
+            self.place_current,
+            self.location_parents,
+            self.keywords_base_form,
+        ]
+    }
+    /// The census lines of the switches on.
+    pub fn census_lines(&self) -> Vec<String> {
+        C1_SWITCHES
+            .iter()
+            .zip(self.on())
+            .filter(|(_, o)| *o)
+            .map(|((s, what), _)| format!("{what} ({s})"))
+            .collect()
+    }
+}
 
 /// The function index of a quest script variable (CIS2 names it;
 /// `cond_fn_629_quest_variable_v1`), which waiting scenes are offered
@@ -205,6 +279,8 @@ pub struct Switches {
     /// The run-on reading (`cond_run_on_subject_v1`): when off, every new
     /// evaluator that reads the subject leaves it undetermined.
     pub run_on_off: bool,
+    /// C1's readings ([`C1`]), off by default.
+    pub c1: C1,
 }
 impl Switches {
     /// Every evaluator on.
@@ -213,6 +289,12 @@ impl Switches {
             off: BTreeSet::new(),
             state: BTreeSet::new(),
             run_on_off: false,
+            c1: C1 {
+                rank_not_member: false,
+                place_current: false,
+                location_parents: false,
+                keywords_base_form: false,
+            },
         }
     }
     /// Every evaluator added after the first five off.
@@ -244,15 +326,18 @@ impl Switches {
     pub fn state(&self, function: u16) -> bool {
         self.state.contains(&function)
     }
-    /// The state step's readings that are on, as text (one line each).
+    /// The state step's readings that are on, then C1's, as text (one
+    /// line each).
     pub fn describe_state(&self) -> Vec<String> {
-        STATE
+        let mut out: Vec<String> = STATE
             .iter()
             .filter(|(f, _)| self.state.contains(f))
             .map(|(f, r)| {
                 format!("function {f} read from the run's state under {r} (--cond-fn-{f})")
             })
-            .collect()
+            .collect();
+        out.extend(self.c1.census_lines());
+        out
     }
     pub fn is_all(&self) -> bool {
         self.off.is_empty() && !self.run_on_off
@@ -543,6 +628,20 @@ pub trait Facts {
         let _ = (who, used);
         Err("positions are not read here")
     }
+    /// Whether the run placed a placed actor itself (a native's move or the
+    /// caller's assumed move), so that where it is now is the run's
+    /// (`cond_fn_67_359_current_place_c1_v1`); no run places one here.
+    fn run_placed(&mut self, who: &Party) -> bool {
+        let _ = who;
+        false
+    }
+    /// Whether the run left a party's membership of a faction as its
+    /// records give it (no `SetFactionRank`, `RemoveFromFaction` or
+    /// `RemoveFromAllFactions` on it); no run changes one here.
+    fn faction_unchanged(&mut self, who: &Party, faction: &str) -> bool {
+        let _ = (who, faction);
+        true
+    }
     /// A global's value for function 74; the state step's reading of a
     /// global the run set overrides [`Facts::global`] where a run keeps it.
     fn global_with(
@@ -824,6 +923,28 @@ pub fn distance_parties(
     Ok((a, b))
 }
 
+/// The cell a party stands in for functions 67 and 359: where the facts
+/// place it, and under C1's reading (`--cond-place-current`) a placed
+/// actor only where the run placed it.
+fn subject_cell(
+    facts: &mut dyn Facts,
+    who: &Party,
+    c1: C1,
+    used: &mut BTreeSet<&'static str>,
+) -> Result<FormKey, &'static str> {
+    if !c1.place_current {
+        return facts.state_cell(who, used);
+    }
+    if let Party::Record(k) = who {
+        if facts.store().signature(k) == Some(*b"ACHR") && !facts.run_placed(who) {
+            return Err(AI_PLACED);
+        }
+    }
+    let cell = facts.state_cell(who, used)?;
+    used.insert(rules::PLACE_CURRENT_C1);
+    Ok(cell)
+}
+
 /// The value of a condition of a function of [`STATE`] (but 74) whose
 /// switch is on, from the subject the run-on word names.
 fn state_value(
@@ -838,7 +959,11 @@ fn state_value(
     if f == 45 {
         return Err(DETECTION);
     }
+    if f == 391 {
+        return Err(FIRST_PERSON);
+    }
     let who = actor_subject(c, ctx, file, facts, used)?;
+    let c1 = facts.switches().c1;
     let rule = STATE
         .iter()
         .find(|(x, _)| *x == f)
@@ -848,7 +973,7 @@ fn state_value(
         46 => facts.state_dead(&who).map(b),
         67 => {
             let want = record(facts, ctx, c.param1, file, b"CELL")?;
-            facts.state_cell(&who, used).map(|at| b(at == want))
+            subject_cell(facts, &who, c1, used).map(|at| b(at == want))
         }
         70 => facts.base_sex(&who).map(|s| b(s == c.param1)),
         71 => {
@@ -859,17 +984,34 @@ fn state_value(
         }
         73 => {
             let k = record(facts, ctx, c.param1, file, b"FACT")?;
-            match facts.faction_rank(&who, &bind::record_key(&k))? {
+            let fk = bind::record_key(&k);
+            match facts.faction_rank(&who, &fk)? {
                 Some(r) => Ok(r as f32),
+                None if c1.rank_not_member && facts.faction_unchanged(&who, &fk) => {
+                    used.insert(rules::FACTION_RANK_NOT_MEMBER_C1);
+                    Ok(-2.0)
+                }
                 None => Err("not in the faction: the value for no membership is not established"),
             }
         }
         359 => {
             let want = record(facts, ctx, c.param1, file, b"LCTN")?;
-            let cell = facts.state_cell(&who, used)?;
+            let cell = subject_cell(facts, &who, c1, used)?;
             let max = facts.max_memory();
             let at = crate::condstate::cell_location(facts.store(), max, &cell)?;
-            crate::condstate::location_is(facts.store(), max, &at, &want).map(b)
+            if c1.location_parents {
+                match crate::condstate::location_steps(facts.store(), max, &at, &want)? {
+                    Some(1 | 2) => {
+                        used.insert(rules::LOCATION_PARENTS_C1);
+                        Ok(1.0)
+                    }
+                    Some(0) => Ok(1.0),
+                    Some(_) => Err(crate::condstate::ABOVE_GRANDPARENT),
+                    None => Ok(0.0),
+                }
+            } else {
+                crate::condstate::location_is(facts.store(), max, &at, &want).map(b)
+            }
         }
         448 => {
             let k = record(facts, ctx, c.param1, file, b"PERK")?;

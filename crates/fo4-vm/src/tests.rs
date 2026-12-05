@@ -4,6 +4,7 @@ use super::*;
 
 mod anim;
 mod avs;
+mod c1;
 mod chain;
 mod cond2;
 mod condstate;

@@ -31,6 +31,10 @@ pub struct Keywords {
     /// `AddKeyword` and `RemoveKeyword` change the reference's keywords
     /// (`rules::KEYWORD_RUNTIME`, `quest_run --keywords-runtime`).
     pub runtime: bool,
+    /// `HasKeyword` on an actor base answers its own keywords, its race's
+    /// not counted (`rules::KEYWORD_BASE_FORM_C1`, `--keywords-base-form`,
+    /// with `records`).
+    pub base_form: bool,
     /// The changes the run made, per object: keyword record key → present
     /// (true after `AddKeyword`, false after `RemoveKeyword`), the last
     /// change winning. Kept whenever either reading is on, so that the
@@ -173,6 +177,25 @@ pub fn of_object(store: &Store, max: u64, w: &World, o: ObjId) -> Base {
     }
 }
 
+/// An actor base's own keywords (`KWDA`), its race's not counted
+/// (`rules::KEYWORD_BASE_FORM_C1`): `None` when the receiver is not an
+/// actor base record; an actor base with a template leaves an absent
+/// keyword open.
+pub fn actor_base_own(store: &Store, max: u64, w: &World, o: ObjId) -> Option<Base> {
+    let k = w.objects[o].key.as_deref().and_then(key_record)?;
+    if store.signature(&k) != Some(*b"NPC_") {
+        return None;
+    }
+    let Ok(Some((r, plugin))) = store.raw_with_plugin(&k, &Budget::new(max)) else {
+        return Some(Base::Open("the base names no winning record"));
+    };
+    let Some(set) = kwda(store, &r, plugin) else {
+        return Some(Base::Open("the base's KWDA is not read"));
+    };
+    let templated = r.subrecords.iter().any(|s| s.signature == *b"TPLT");
+    Some(Base::Read(set, !templated))
+}
+
 /// The keyword record a call names.
 fn keyword_arg(w: &World, v: Option<&Val>) -> Option<String> {
     match v {
@@ -259,6 +282,31 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
             .count("HasKeyword not answered\tthe keyword is not a record");
         return None;
     };
+    if w.keywords.base_form {
+        if let Some(read) = actor_base_own(store, max, w, o) {
+            return match read {
+                Base::Read(set, whole) => {
+                    let has = set.contains(&key);
+                    if !has && !whole {
+                        w.keywords.count(
+                            "HasKeyword not answered\tan actor base with a template: absent from its own keywords",
+                        );
+                        return None;
+                    }
+                    w.keywords.using(rules::KEYWORD_BASE_FORM_C1);
+                    w.keywords.count(format!(
+                        "HasKeyword answered\tfrom an actor base's own keywords (C1)\t{}",
+                        if has { "true" } else { "false" }
+                    ));
+                    Some(Reply::Value(Val::Bool(has)))
+                }
+                Base::Open(why) => {
+                    w.keywords.count(format!("HasKeyword not answered\t{why}"));
+                    None
+                }
+            };
+        }
+    }
     match of_object(store, max, w, o) {
         Base::Read(set, whole) => {
             let has = set.contains(&key);

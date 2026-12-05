@@ -116,6 +116,10 @@ pub struct RunState {
     /// `rules::FACTION_RANK_NATIVE` (`quest_run --faction-ranks`, with
     /// `factions`).
     pub faction_rank_native: bool,
+    /// `rules::FACTION_RANK_NOT_MEMBER_C1` (`--faction-rank-not-member`,
+    /// with `faction_rank_native`): -2 for a faction the base does not list
+    /// and the run did not change.
+    pub rank_not_member: bool,
     /// `rules::BASE_SEX_NATIVE` (`quest_run --base-sex`).
     pub base_sex: bool,
     /// `rules::PERK_ACTOR_BASE_LIST` (`quest_run --perks-actors`, with
@@ -624,6 +628,7 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
                     .count("factions\tGetFactionRank not answered: an undetermined rank");
                 return None;
             }
+            let mut from_records = false;
             let rank = if let Some(member) = w.runstate.faction_changes.get(&pair) {
                 match (member, w.runstate.faction_ranks.get(&pair)) {
                     (true, Some(r)) => Some(*r),
@@ -632,6 +637,7 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
             } else if w.runstate.factions_emptied.contains(&actor) {
                 None
             } else {
+                from_records = true;
                 let base = if actor == "player" {
                     w.player_base_object.clone()?
                 } else {
@@ -646,6 +652,15 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
                         return None;
                     }
                 }
+            };
+            let rank = match rank {
+                None if from_records && w.runstate.rank_not_member => {
+                    w.runstate.using(rules::FACTION_RANK_NOT_MEMBER_C1);
+                    w.runstate
+                        .count("factions\tGetFactionRank answered -2: not listed (C1)");
+                    Some(-2)
+                }
+                r => r,
             };
             let Some(r) = rank else {
                 w.runstate.count(

@@ -169,7 +169,7 @@ pub const XESP_BIT1: &str = "xesp_flag_bit1_not_presence_v1";
 pub const XESP_PROPAGATES: &str = "xesp_script_change_propagates_v1";
 
 /// Every rule above.
-pub const ALL: [&str; 287] = [
+pub const ALL: [&str; 278] = [
     ARITHMETIC,
     COMPARE,
     NOT_COPY_CAST,
@@ -363,8 +363,6 @@ pub const ALL: [&str; 287] = [
     ITEM_ADDED_EVENT,
     INVENTORY_FILTER_INIT,
     ITEM_ADDED_COUNT,
-    PERK_BASE_LIST,
-    FACTION_BASE_LIST,
     ALIAS_CREATED_REFERENCE,
     ALIAS_EXTERNAL_LIVE,
     ALIAS_MATCH_CONDITIONS,
@@ -417,18 +415,8 @@ pub const ALL: [&str; 287] = [
     ACTIVATION_BLOCKED_STATE,
     COLLECTION_UNFILLED_EMPTY,
     COND_FN_45_DETECTION,
-    COND_FN_46_RUN_DEAD,
     COND_FN_67_CELL,
-    COND_FN_70_BASE_SEX,
-    COND_FN_71_FACTION_BASE,
-    COND_FN_73_FACTION_RANK,
-    COND_FN_74_RUN_VALUE,
     COND_FN_359_LOCATION,
-    COND_FN_448_PERK_BASE,
-    COND_FN_560_KEYWORD_RECORDS,
-    FACTION_RANK_NATIVE,
-    BASE_SEX_NATIVE,
-    PERK_ACTOR_BASE_LIST,
     DAMAGE_HIT_HEALTH,
     DAMAGE_PHYSICAL_OUTSIDE_E2,
     DAMAGE_REDUCTION_BOUNDS,
@@ -457,14 +445,18 @@ pub const ALL: [&str; 287] = [
     EFFECT_START_SPELL_LISTS,
     COND_FN_214_MAGIC_EFFECT,
     COND_FN_264_SPELL,
+    INVENTORY_WEAPON_AMMO_TWO_DRAWS,
+    INVENTORY_MAX_COUNT_FIRST_GAVE,
+    COND_FN_391_FIRST_PERSON,
 ];
 
 /// The rules of E1 and AV1 (`supported`: measured in the running game and
 /// published by the measuring repository, results/e1-windows-2026-12-05.json
 /// at commit 99a1348 and results/av1-windows-2026-12-05.json at commit
-/// a156b5d), of IT1 and of E2 (`MEASURED_IT1`, `MEASURED_E2`), kept apart
+/// a156b5d), of IT1, E2 and C1 (`MEASURED_IT1`, `MEASURED_E2`,
+/// `MEASURED_C1`), kept apart
 /// from [`ALL`], whose rules are pending.
-pub const MEASURED: [&str; 16] = [
+pub const MEASURED: [&str; 34] = [
     AV_PLAYER_HEALTH_E1,
     AV_PLAYER_ACTION_POINTS_E1,
     AV_PLAYER_CARRY_WEIGHT_E1,
@@ -481,6 +473,24 @@ pub const MEASURED: [&str; 16] = [
     INVENTORY_UNOPENED_SUMS,
     INVENTORY_OVER_ENCUMBERED,
     DAMAGE_PHYSICAL_E2,
+    COND_FN_46_RUN_DEAD,
+    COND_FN_70_BASE_SEX,
+    COND_FN_71_FACTION_BASE,
+    COND_FN_73_FACTION_RANK,
+    COND_FN_74_RUN_VALUE,
+    COND_FN_448_PERK_BASE,
+    COND_FN_560_KEYWORD_RECORDS,
+    FACTION_RANK_NATIVE,
+    BASE_SEX_NATIVE,
+    PERK_ACTOR_BASE_LIST,
+    PERK_BASE_LIST,
+    FACTION_BASE_LIST,
+    PLACE_CURRENT_C1,
+    LOCATION_PARENTS_C1,
+    FACTION_RANK_NOT_MEMBER_C1,
+    KEYWORD_BASE_FORM_C1,
+    INVENTORY_WEAPON_OWN_AMMO_C1,
+    INVENTORY_TEMPLATE_INVENTORY_OWN_C1,
 ];
 
 /// The rules of [`MEASURED`] that E2 measured (results/e2-windows-2026-12-05.json
@@ -498,6 +508,31 @@ pub const MEASURED_IT1: [&str; 8] = [
     INVENTORY_TEMPLATE_OWN,
     INVENTORY_UNOPENED_SUMS,
     INVENTORY_OVER_ENCUMBERED,
+];
+
+/// The rules of [`MEASURED`] that C1 measured (results/c1-windows-2026-12-05.json
+/// of the measuring repository at commit 19f361a): the condition functions
+/// and natives it confirmed, and the readings it corrected or added, each
+/// within the cases it covered (`spec/hypotheses.tsv` names them).
+pub const MEASURED_C1: [&str; 18] = [
+    COND_FN_46_RUN_DEAD,
+    COND_FN_70_BASE_SEX,
+    COND_FN_71_FACTION_BASE,
+    COND_FN_73_FACTION_RANK,
+    COND_FN_74_RUN_VALUE,
+    COND_FN_448_PERK_BASE,
+    COND_FN_560_KEYWORD_RECORDS,
+    FACTION_RANK_NATIVE,
+    BASE_SEX_NATIVE,
+    PERK_ACTOR_BASE_LIST,
+    PERK_BASE_LIST,
+    FACTION_BASE_LIST,
+    PLACE_CURRENT_C1,
+    LOCATION_PARENTS_C1,
+    FACTION_RANK_NOT_MEMBER_C1,
+    KEYWORD_BASE_FORM_C1,
+    INVENTORY_WEAPON_OWN_AMMO_C1,
+    INVENTORY_TEMPLATE_INVENTORY_OWN_C1,
 ];
 
 /// The rules of [`MEASURED`] that AV1 measured.
@@ -1400,3 +1435,48 @@ pub const COND_FN_214_MAGIC_EFFECT: &str = "cond_fn_214_magic_effect_v1";
 /// every condition of the census) is 1 while the subject has that spell in
 /// the model.
 pub const COND_FN_264_SPELL: &str = "cond_fn_264_spell_v1";
+
+/// C1 (`--cond-place-current`, with `--cond-fn-67` or `--cond-fn-359`):
+/// functions 67 and 359 read where the subject is now as the run knows it
+/// (the player's track; a placed actor the run moved, or the caller's
+/// assumed move); a placed actor's record place is not read, because the
+/// game's AI places it; a placed reference that is not an actor keeps its
+/// record place (`COND_FN_67_CELL`).
+pub const PLACE_CURRENT_C1: &str = "cond_fn_67_359_current_place_c1_v1";
+/// C1 (`--cond-fn-359-parents`, with `--cond-fn-359`): function 359 is 1
+/// when the location it names is the parent or the grandparent of the
+/// subject's current location; further up stays undetermined (not
+/// measured).
+pub const LOCATION_PARENTS_C1: &str = "cond_fn_359_parent_grandparent_c1_v1";
+/// C1 (`--faction-rank-not-member`): function 73 and `GetFactionRank` give
+/// -2 for a faction the actor's untemplated base does not list and the run
+/// did not change (a listed -1 stays -1).
+pub const FACTION_RANK_NOT_MEMBER_C1: &str = "faction_rank_not_member_c1_v1";
+/// C1 (`--keywords-base-form`, with `--keywords-records`): `HasKeyword` on
+/// an actor base (NPC_) answers from that base's own `KWDA`; its race's
+/// keywords do not count there (they do on a reference).
+pub const KEYWORD_BASE_FORM_C1: &str = "keyword_base_form_own_c1_v1";
+/// C1 (`--item-weapon-own-ammo`): a weapon added to an inventory, by a
+/// leveled list or directly, comes with some of its own ammunition (WEAP
+/// `DNAM`), whose count is undetermined; a weapon naming no ammunition
+/// brings none.
+pub const INVENTORY_WEAPON_OWN_AMMO_C1: &str = "inventory_weapon_own_ammo_c1_v1";
+/// Pending, found after C1's data (no switch: the direct range of a weapon
+/// is not read): the ammunition a listed weapon brings is the sum of two
+/// draws, each uniform over the range a direct gift of the same weapon
+/// gives.
+pub const INVENTORY_WEAPON_AMMO_TWO_DRAWS: &str = "inventory_weapon_ammo_two_draws_v1";
+/// C1 (`--item-template-inventory-own`): an actor base with a template
+/// whose template flags hold the inventory bit (0x100) starts with its own
+/// record's entries and outfit, none of the template's; items neither
+/// record names are undetermined (C1 found such forms).
+pub const INVENTORY_TEMPLATE_INVENTORY_OWN_C1: &str = "inventory_template_inventory_bit_own_c1_v1";
+/// Pending, found after C1's data (`--item-list-max-count-open
+/// first-gave`): LVLM M on a use-all list whose entries may give nothing
+/// rolls each eligible entry's chance and keeps the first M that gave
+/// something, in record order.
+pub const INVENTORY_MAX_COUNT_FIRST_GAVE: &str = "inventory_leveled_max_count_first_gave_v1";
+/// Pending (`--cond-fn-391`): function 391 is the player's first-person
+/// camera (1 in first person); the run holds no camera, so its conditions
+/// stay undetermined with that reason (a named placeholder).
+pub const COND_FN_391_FIRST_PERSON: &str = "cond_fn_391_first_person_placeholder_v1";
