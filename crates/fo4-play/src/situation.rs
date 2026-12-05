@@ -3,10 +3,11 @@
 //! format names a start (space, position, heading), forced quest stages,
 //! items, actor values, a level, placed actors and the like; it expands into
 //! the switches the run already takes (`--track` with the start as its first
-//! point, `--then`, `--assume-item-count`, `--assume-actor-at`, and the
-//! actor-value store's `--set-actor-value` and `--player-level`, which need
-//! the run's `--actor-values`). What the engine has no state for yet (an
-//! inventory, perks, factions, globals, locks, weather, the hour) is
+//! point, `--then`, `--assume-actor-at`, the actor-value store's
+//! `--set-actor-value` and `--player-level`, which need the run's
+//! `--actor-values`, and the inventory model's `--set-item-count`, which
+//! needs the run's `--inventories`). What the engine has no state for yet
+//! (perks, factions, globals, locks, weather, the hour) is
 //! accepted and reported as not applied, never dropped in silence. The measuring harness turns the same file into a
 //! console batch for the real game, so both sides reach the situation by a
 //! fresh state and the same forced changes.
@@ -424,9 +425,9 @@ impl Situation {
                     ]),
                     Directive::Cell(_) => Applied::Window("the window's start cell; headless, the start's space alone"),
                     Directive::Stage(q, n) => Applied::Forced(vec!["--then".into(), format!("{q}:{n}")]),
-                    Directive::Item(h, i, n) => Applied::Answer(
-                        vec!["--assume-item-count".into(), h.text(), i.key.clone(), n.to_string()],
-                        "no inventory yet: the count answers the scripts that ask, nothing holds the item",
+                    Directive::Item(h, i, n) => Applied::Applied(
+                        vec!["--set-item-count".into(), h.text(), i.key.clone(), n.to_string()],
+                        "the inventory model's count, as additem or removeitem to N sets it; needs the run's --inventories",
                     ),
                     Directive::Av(h, av, x) => Applied::Applied(
                         vec!["--set-actor-value".into(), h.text(), av.key.clone(), x.to_string()],
@@ -717,9 +718,7 @@ mod tests {
         assert!(lines.contains(&"JUMP applied: level 5 -> --player-level 5 (the actor-value store's player level, as setlevel sets it; needs the run's --actor-values)".to_string()));
         assert!(lines.contains(&"JUMP applied: av player test.esm:00000C01/Health 100 -> --set-actor-value player test.esm:00000C01 100 (the actor-value store's base, as setav sets it; needs the run's --actor-values)".to_string()));
         assert!(lines.contains(&"JUMP forced: stage QuestOne 5 -> --then QuestOne:5".to_string()));
-        assert!(lines
-            .iter()
-            .any(|l| l.starts_with("JUMP caller answer: item player")));
+        assert!(lines.contains(&"JUMP applied: item player test.esm:00000B01 3 -> --set-item-count player test.esm:00000B01 3 (the inventory model's count, as additem or removeitem to N sets it; needs the run's --inventories)".to_string()));
         assert!(lines
             .last()
             .unwrap()
@@ -750,7 +749,7 @@ mod tests {
             "QuestOne:1",
             "--then",
             "QuestOne:5",
-            "--assume-item-count",
+            "--set-item-count",
             "player",
             "test.esm:00000B01",
             "3",

@@ -4187,7 +4187,7 @@ What each directive does in the engine today, in the file's order:
 | `start` | every `--track` of the switches is replaced by a one-point track (`jump-track.txt` in the output folder): the start; the window starts in that space at that point, facing the heading |
 | `stage` | `--then QUEST:N` (after the start jobs, in order) |
 | `actor` | `--assume-actor-at REF SPACE X Y Z@0` |
-| `item` | `--assume-item-count`: a caller answer to the scripts that ask, no state holds it (no inventory yet) |
+| `item` | **applied**: `--set-item-count HOLDER ITEM N` sets the inventory model's count (spec/items.md); it needs the run's `--inventories` |
 | `av`, `level` | **applied**: `--set-actor-value HOLDER AV N` and `--player-level N` set the actor-value store's base and the player's level (spec/actor-values.md); they need the run's `--actor-values` |
 | `cell` | the window's start cell; headless, nothing |
 | `global`, `perk`, `faction`, `lock`, `unlock`, `weather`, `hour` | **not applied: no such state yet**; each is reported, none dropped in silence |

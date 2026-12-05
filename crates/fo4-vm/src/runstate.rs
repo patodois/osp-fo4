@@ -109,6 +109,12 @@ pub struct RunState {
     /// The inventory readings and the filters they keep
     /// (`crate::inventory`).
     pub inventory: crate::inventory::Inventory,
+    /// The inventory model (`crate::invstore`, `quest_run
+    /// --inventories`): off by default.
+    pub items: crate::invstore::Inventories,
+    /// The model's changes waiting for their events
+    /// (`crate::invstore_run::deliver`).
+    pub item_changes: Vec<crate::invstore_run::Change>,
     /// The container and location change readings (`crate::chain`).
     pub chain: crate::chain::Switches,
     /// (real-time second, what happened), in order.
@@ -135,13 +141,14 @@ impl RunState {
             || self.factions
             || !self.actor_values.is_empty()
             || self.avs.on
+            || self.items.on
             || self.inventory.any()
             || self.chain.any()
     }
 }
 
 /// The receiver's record key, `player` for the player's handle.
-fn receiver_key(c: &NativeCall, w: &World) -> Option<String> {
+pub(crate) fn receiver_key(c: &NativeCall, w: &World) -> Option<String> {
     let Some(Val::Object(o)) = &c.receiver else {
         return None;
     };
@@ -151,7 +158,7 @@ fn receiver_key(c: &NativeCall, w: &World) -> Option<String> {
     w.objects.get(*o)?.key.clone()
 }
 
-fn arg_key(v: Option<&Val>, w: &World) -> Option<String> {
+pub(crate) fn arg_key(v: Option<&Val>, w: &World) -> Option<String> {
     match v {
         Some(Val::Object(o)) => w.objects.get(*o)?.key.clone(),
         _ => None,
@@ -175,6 +182,9 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
     }
     if full == crate::chain::IS_CHILD {
         return crate::chain::native(store, max, c, w);
+    }
+    if w.runstate.items.on && crate::invstore_run::NATIVES.contains(&full.as_str()) {
+        return crate::invstore_run::native(store, max, c, w);
     }
     if !NATIVES.contains(&full.as_str()) || !w.runstate.any() {
         return None;

@@ -448,7 +448,8 @@ pub(super) fn act(
 
 /// Under `vm_lock_state_event_script_v1`: raises the lock state change
 /// events the scripts' `Lock` calls left waiting, runs the jobs they bring,
-/// and again for the changes those make (at most 16 rounds).
+/// and again for the changes those make (at most 16 rounds); likewise the
+/// inventory model's item events (`inventory_model_events_v1`).
 pub(super) fn lock_changes(
     vm: &mut Vm<'_>,
     store: &Store,
@@ -458,13 +459,22 @@ pub(super) fn lock_changes(
     b: &Budget,
 ) -> Result<(), E> {
     for _ in 0..16 {
-        if vm.world.runstate.lock_changed.is_empty() {
+        if vm.world.runstate.lock_changed.is_empty() && vm.world.runstate.item_changes.is_empty() {
             break;
         }
-        let before = vm.effects.len();
-        let raised = crate::runstate::deliver_lock_changes(vm, store, b)?;
-        log_raised(vm, &raised, "lock events", before, c, names);
-        top.extend(quest::run_jobs(vm, store, MAX_GAME_JOBS, b));
+        if !vm.world.runstate.lock_changed.is_empty() {
+            let before = vm.effects.len();
+            let raised = crate::runstate::deliver_lock_changes(vm, store, b)?;
+            log_raised(vm, &raised, "lock events", before, c, names);
+            top.extend(quest::run_jobs(vm, store, MAX_GAME_JOBS, b));
+        }
+        // The inventory model's events (`inventory_model_events_v1`).
+        if !vm.world.runstate.item_changes.is_empty() {
+            let before = vm.effects.len();
+            let raised = crate::invstore_run::deliver(vm, store, b)?;
+            log_raised(vm, &raised, "item events", before, c, names);
+            top.extend(quest::run_jobs(vm, store, MAX_GAME_JOBS, b));
+        }
     }
     Ok(())
 }

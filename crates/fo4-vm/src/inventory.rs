@@ -232,6 +232,9 @@ pub fn item_added(
                 .count("item counts\tnot raised: the holder or the item is not a record"),
         }
     }
+    if vm.world.runstate.items.on {
+        crate::invstore_run::caller_added(store, &mut vm.world, holder, item, count);
+    }
     let mut runs = Vec::new();
     if !vm.world.runstate.inventory.events {
         return Ok(Raised { t, what, runs });
@@ -243,6 +246,38 @@ pub fn item_added(
         Val::None,
         source.map(Val::Object).unwrap_or(Val::None),
     ];
+    runs = deliver_filtered(
+        vm,
+        store,
+        holder,
+        item,
+        ON_ITEM_ADDED,
+        args,
+        "items added",
+        b,
+    )?;
+    Ok(Raised { t, what, runs })
+}
+
+/// The event an item removed raises.
+pub const ON_ITEM_REMOVED: &str = "onitemremoved";
+
+/// Delivers an inventory event (`event`, with `args`) about `item` to
+/// each receiver instance of `holder` with a handler whose kept filter is
+/// the item or none (with `rules::INVENTORY_FILTER_INIT`, the filter its
+/// init handler adds counts as kept); counted under `prefix`.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn deliver_filtered(
+    vm: &mut Vm<'_>,
+    store: &Store,
+    holder: ObjId,
+    item: ObjId,
+    event: &str,
+    args: Vec<Val>,
+    prefix: &str,
+    b: &Budget,
+) -> Result<Vec<Delivery>, Box<dyn std::error::Error>> {
+    let mut runs = Vec::new();
     for (o, receiver) in receiver_objects(vm, store, holder, b)? {
         if let Err(e) = vm.attach_scripts(o) {
             runs.push(Delivery {
@@ -254,7 +289,7 @@ pub fn item_added(
         }
         for inst in vm.world.objects[o].instances.clone() {
             let script = vm.world.instances[inst].script.clone();
-            let func = match vm.find_handler(inst, ON_ITEM_ADDED) {
+            let func = match vm.find_handler(inst, event) {
                 Ok(Some(f)) => f,
                 Ok(None) => continue,
                 Err(e) => {
@@ -290,27 +325,27 @@ pub fn item_added(
                 .map(|(_, f)| f.clone())
                 .collect();
             if filters.is_empty() {
-                vm.world
-                    .runstate
-                    .count("items added\tnot delivered: the instance keeps no filter");
+                vm.world.runstate.count(format!(
+                    "{prefix}\tnot delivered: the instance keeps no filter"
+                ));
                 continue;
             }
             if !filters
                 .iter()
                 .any(|f| matches!(f, Val::None) || *f == Val::Object(item))
             {
-                vm.world.runstate.count(
-                    "items added\tnot delivered: no filter the instance keeps names the item",
-                );
+                vm.world.runstate.count(format!(
+                    "{prefix}\tnot delivered: no filter the instance keeps names the item"
+                ));
                 continue;
             }
             let outcome = if func.params.len() == args.len() {
-                vm.world.runstate.count("items added\tdelivered");
-                vm.deliver(inst, ON_ITEM_ADDED, args.clone())
+                vm.world.runstate.count(format!("{prefix}\tdelivered"));
+                vm.deliver(inst, event, args.clone())
             } else {
                 Outcome::Failed(VmError::BadArgument {
                     site: None,
-                    detail: "event onitemadded takes parameters the event does not give".into(),
+                    detail: format!("event {event} takes parameters the event does not give"),
                 })
             };
             runs.push(Delivery {
@@ -320,5 +355,5 @@ pub fn item_added(
             });
         }
     }
-    Ok(Raised { t, what, runs })
+    Ok(runs)
 }

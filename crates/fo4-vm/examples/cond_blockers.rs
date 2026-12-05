@@ -9,7 +9,12 @@
 //! ```text
 //! cond_blockers MANIFEST OUT.txt [NAMES.txt] [--no-cond-fn-N]... [--no-cond-run-on]
 //!     [--actor-values PLAYER_BASE (--actor-value-role ROLE PLUGIN:OBJECTID)...] [--cond-player-word]
+//!     [--inventories PLAYER_BASE [--item-leveled-seed SEED]]
 //! ```
+//!
+//! With `--inventories`, function 47 is read from the inventory model at
+//! the start of a new game (`fo4_vm::invstore`), the levels of leveled
+//! lists from the actor-value store when it is on too.
 //!
 //! With `--actor-values`, functions 14 and 80 are read from the actor-value
 //! store at the start of a new game (`fo4_vm::avstore`): the player's base
@@ -128,6 +133,26 @@ fn run() -> Result<(), E> {
         }
         avs = Some(s);
     }
+    let mut inv_model: Option<fo4_vm::invstore::Inventories> = None;
+    if let Some(i) = a.iter().position(|x| x == "--inventories") {
+        let base = a
+            .get(i + 1)
+            .and_then(|k| fo4_vm::player::parse_key(k))
+            .ok_or("--inventories PLAYER_BASE (as PLUGIN:OBJECTID)")?;
+        a.drain(i..i + 2);
+        let mut s = fo4_vm::invstore::Inventories::default();
+        s.on = true;
+        s.player_base = Some(base);
+        if let Some(i) = a.iter().position(|x| x == "--item-leveled-seed") {
+            s.seed = Some(
+                a.get(i + 1)
+                    .and_then(|n| n.parse().ok())
+                    .ok_or("--item-leveled-seed SEED")?,
+            );
+            a.drain(i..i + 2);
+        }
+        inv_model = Some(s);
+    }
     let player_word = a.iter().any(|x| x == "--cond-player-word");
     a.retain(|x| x != "--cond-player-word");
     let mut sw = Switches::all();
@@ -189,6 +214,12 @@ fn run() -> Result<(), E> {
         let mut used = BTreeSet::new();
         s.player_level = s.start_level(&store, m.limits.max_memory, &mut used).ok();
         facts = facts.with_actor_values(s);
+    }
+    let items_on = inv_model.is_some();
+    let seed = inv_model.as_ref().and_then(|i| i.seed);
+    if let Some(mut s) = inv_model {
+        s.max = m.limits.max_memory;
+        facts = facts.with_items(s);
     }
     // First pass: outcomes and blockers.
     let mut open_by_item: Vec<Option<BTreeSet<u16>>> = Vec::with_capacity(items.len());
@@ -437,6 +468,15 @@ fn run() -> Result<(), E> {
     );
     if av_on {
         out.push_str("# functions 14 and 80 read from the actor-value store at the start of a new game (--actor-values)\n");
+    }
+    if items_on {
+        out.push_str("# function 47 read from the inventory model at the start of a new game (--inventories)\n");
+        match seed {
+            Some(n) => {
+                let _ = writeln!(out, "# leveled lists that leave a choice drawn by a declared random source, seed {n}, not the game's draw (--item-leveled-seed)");
+            }
+            None => out.push_str("# leveled lists that leave a choice leave their items open (no --item-leveled-seed)\n"),
+        }
     }
     if player_word {
         out.push_str("# the first plugin's id 0x14 as a reference word stands for the player (--cond-player-word)\n");

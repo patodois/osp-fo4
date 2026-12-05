@@ -355,6 +355,16 @@ pub struct Then {
     /// Values set in the store as `setav` would (`--set-actor-value
     /// HOLDER|player AVIF N`, a situation's `av`).
     pub set_actor_values: Vec<((String, String), f32)>,
+    /// The inventory model (`crate::invstore`, `--inventories`): function
+    /// 47 and the item natives answered from it.
+    pub inventories: bool,
+    /// The declared random source of leveled lists (`--item-leveled-seed
+    /// SEED`); without it a list that leaves a choice leaves its items
+    /// open.
+    pub item_seed: Option<u64>,
+    /// Counts set in the model (`--set-item-count HOLDER|player ITEM N`, a
+    /// situation's `item`).
+    pub set_item_counts: Vec<((String, String), i64)>,
     /// The timeline also writes the run's deaths and who sits where
     /// (`--timeline-deaths`, `--timeline-sits`; `spec/timeline.md`).
     pub timeline_deaths: bool,

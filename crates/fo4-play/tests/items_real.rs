@@ -1,0 +1,200 @@
+//! Optional read of the inventory model on a user's own installation; the
+//! default tests stay synthetic (`fo4-vm`'s `tests::items`). Read-only: it
+//! runs nothing, it starts holders' inventories from the records and prints
+//! counts only (no record ids, names or editor ids).
+use fo4_core::{Budget, Manifest};
+use fo4_play::situation::Situation;
+use fo4_vm::avstore::Holder;
+use fo4_vm::invstore::{self, Inventories, Used};
+use std::collections::BTreeMap;
+
+/// The words of the run's store switches: `--actor-values`, `--player-base
+/// EDITOR_ID` and the six `--actor-value-role ROLE PLUGIN:OBJECTID`, from
+/// the file `FO4_AV_ARGS` names (kept outside the repository: they name
+/// the installation's records).
+fn store_words() -> Vec<String> {
+    let path = std::env::var_os("FO4_AV_ARGS")
+        .expect("RequiredArgs: set FO4_AV_ARGS to a file of the store's switches");
+    std::fs::read_to_string(path)
+        .unwrap()
+        .split_whitespace()
+        .map(str::to_string)
+        .collect()
+}
+
+/// How many holders of one kind start determined, with some items open,
+/// or with every count open (by reason).
+#[derive(Default)]
+struct Tally {
+    holders: u64,
+    determined: u64,
+    some_open: u64,
+    all_open: BTreeMap<&'static str, u64>,
+    items: u64,
+    open_items: u64,
+    /// Holders with at least one item open for this reason.
+    open_why: BTreeMap<&'static str, u64>,
+}
+
+impl Tally {
+    fn add(&mut self, inv: &invstore::Inv) {
+        self.holders += 1;
+        match inv.all_open {
+            Some(why) => *self.all_open.entry(why).or_default() += 1,
+            None if inv.open.is_empty() => self.determined += 1,
+            None => self.some_open += 1,
+        }
+        self.items += inv.counts.values().filter(|n| **n > 0).count() as u64;
+        self.open_items += inv.open.len() as u64;
+        let whys: std::collections::BTreeSet<&'static str> = inv.open.values().copied().collect();
+        for why in whys {
+            *self.open_why.entry(why).or_default() += 1;
+        }
+    }
+    fn print(&self, what: &str) {
+        println!(
+            "{what}: {} holders, {} determined, {} with some items open, {} all open; {} items held, {} open",
+            self.holders,
+            self.determined,
+            self.some_open,
+            self.all_open.values().sum::<u64>(),
+            self.items,
+            self.open_items
+        );
+        for (why, n) in &self.all_open {
+            println!("{what}: all open, {n}: {why}");
+        }
+        for (why, n) in &self.open_why {
+            println!("{what}: holders with an item open, {n}: {why}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires FO4_MANIFEST and FO4_AV_ARGS for a user's own installation; game data is not distributed"]
+fn holders_start_from_their_records_and_a_situation_sets_a_count() {
+    let manifest = std::env::var("FO4_MANIFEST")
+        .expect("RequiredInstallation: set FO4_MANIFEST when explicitly running this ignored test");
+    let m = Manifest::load(std::path::Path::new(&manifest)).unwrap();
+    let store =
+        fo4_plugin::typed::Store::open(&m, &Budget::new(m.limits.max_override_memory)).unwrap();
+    let max = m.limits.max_memory;
+    let b = Budget::new(max);
+    let words = store_words();
+    let out = std::env::temp_dir().join("osp-items-real");
+    let command = |extra: Vec<String>| {
+        let mut a = vec![
+            manifest.clone(),
+            "new-game".into(),
+            out.to_string_lossy().into(),
+        ];
+        a.extend(words.iter().cloned());
+        a.push("--inventories".into());
+        a.extend(extra);
+        fo4_vm::run::parse(a).unwrap()
+    };
+    let start = |extra: Vec<String>| {
+        let c = command(extra);
+        let (mut avs, _) = c
+            .actor_values(&store, max)
+            .unwrap()
+            .expect("the store is on");
+        let (inv, _) = c
+            .inventories(&store, max, &mut avs)
+            .unwrap()
+            .expect("the model is on");
+        (inv, avs)
+    };
+    // The placed containers and actors, in the store's order.
+    let mut containers = Vec::new();
+    let mut actors = Vec::new();
+    for w in store.winners().filter(|w| !w.deleted) {
+        let k = store.overrides().form_key(w.key, store.order());
+        if w.signature == *b"ACHR" {
+            actors.push(k);
+        } else if w.signature == *b"REFR" {
+            let base = fo4_vm::bind::base_of(&store, &k, &b).ok().flatten();
+            if base.is_some_and(|x| store.signature(&x) == Some(*b"CONT")) {
+                containers.push(k);
+            }
+        }
+    }
+    for seed in [None, Some(1u64)] {
+        let extra = match seed {
+            Some(n) => vec!["--item-leveled-seed".into(), n.to_string()],
+            None => Vec::new(),
+        };
+        let (mut inv, mut avs): (Inventories, _) = start(extra);
+        let tag = match seed {
+            Some(n) => format!("seed {n} (declared random source, not the game's draw)"),
+            None => "no seed".to_string(),
+        };
+        let mut used = Used::new();
+        let p = inv.held(&store, max, &Holder::Player, Some(&mut avs), &mut used);
+        let mut t = Tally::default();
+        t.add(&p);
+        t.print(&format!("{tag}: player"));
+        println!(
+            "{tag}: player worn {}, worn open {}",
+            p.worn.len(),
+            p.worn_open.len()
+        );
+        println!(
+            "{tag}: {}",
+            invstore::player_weight_line(&mut inv, &mut avs, &store, max)
+        );
+        for (what, list) in [("containers", &containers), ("actors", &actors)] {
+            let mut t = Tally::default();
+            for k in list.iter() {
+                let i = inv.held(
+                    &store,
+                    max,
+                    &Holder::Ref(k.clone()),
+                    Some(&mut avs),
+                    &mut used,
+                );
+                t.add(&i);
+            }
+            t.print(&format!("{tag}: {what}"));
+        }
+        println!("{tag}: draws {}", inv.draws.len());
+        println!("{tag}: rules {used:?}");
+    }
+    // A situation's item line sets the player's count of an item it holds
+    // (the first, in key order) to 7, through the switches it expands to.
+    let (mut inv0, mut avs0) = start(Vec::new());
+    let mut used = Used::new();
+    let p = inv0.held(&store, max, &Holder::Player, Some(&mut avs0), &mut used);
+    let item = p
+        .counts
+        .keys()
+        .next()
+        .expect("the player holds an item at the start")
+        .clone();
+    let sit = Situation::parse(
+        "items.txt",
+        &format!("osp-situation 1\nlabel items\nitem player {item} 7\n"),
+    )
+    .unwrap();
+    let applied = sit
+        .jump_lines()
+        .iter()
+        .filter(|j| j.starts_with("JUMP applied: item "))
+        .count();
+    println!("situation: {applied} item line applied");
+    assert_eq!(applied, 1);
+    let extra = sit.expand(Vec::new(), &out).unwrap();
+    let (mut got, mut avs) = start(extra);
+    let n = got
+        .count(
+            &store,
+            max,
+            &Holder::Player,
+            &item,
+            Some(&mut avs),
+            &mut used,
+        )
+        .unwrap();
+    println!("situation: the player's count of the item after the line: {n}");
+    assert_eq!(n, 7);
+}

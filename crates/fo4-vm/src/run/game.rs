@@ -587,6 +587,20 @@ pub(super) fn new_game(
             bump(&mut c, l);
         }
     }
+    // The inventory model (`crate::invstore`), when the caller turns it on.
+    if let Some((inv, used)) = items_setup(
+        store,
+        max,
+        player_base.clone(),
+        then,
+        &mut vm.world.runstate.avs,
+    )? {
+        vm.world.runstate.items = inv;
+        vm.rules.extend(used);
+        for l in items_census_lines(then) {
+            bump(&mut c, l);
+        }
+    }
     if then.unique_fills {
         bump(
             &mut c,
@@ -948,6 +962,16 @@ pub(super) fn new_game(
                 *c.entry(format!("run state\t{k}")).or_default() += v;
             }
         }
+    }
+    if then.inventories && !then.census_run_state {
+        for (k, v) in &vm.world.runstate.counts {
+            if k.starts_with("items\t") || k.starts_with("item counts\t") {
+                *c.entry(format!("run state\t{k}")).or_default() += v;
+            }
+        }
+    }
+    if then.inventories {
+        items_report(store, max, &mut vm.world.runstate, &mut c, &mut names);
     }
     if then.census_run_state {
         for (k, v) in &vm.world.runstate.counts {
@@ -2277,4 +2301,91 @@ pub(super) fn av_census_lines(then: &Then) -> Vec<String> {
         );
     }
     out
+}
+
+/// The inventory model a run starts with when the caller turns it on
+/// (`--inventories`): the player's base, the declared source, the caller's
+/// set counts; and the rules that start relied on.
+pub(super) fn items_setup(
+    store: &Store,
+    max: u64,
+    player_base: Option<FormKey>,
+    then: &Then,
+    avs: &mut crate::avstore::ActorValues,
+) -> Result<
+    Option<(
+        crate::invstore::Inventories,
+        std::collections::BTreeSet<&'static str>,
+    )>,
+    E,
+> {
+    if !then.inventories {
+        return Ok(None);
+    }
+    let mut used = std::collections::BTreeSet::new();
+    let mut s = crate::invstore::Inventories::default();
+    s.on = true;
+    s.seed = then.item_seed;
+    s.player_base = player_base;
+    s.max = max;
+    for ((h, item), n) in &then.set_item_counts {
+        let who = crate::avstore::Holder::of_key(h)
+            .ok_or("--set-item-count: a holder is player or PLUGIN:OBJECTID")?;
+        let a = if avs.on { Some(&mut *avs) } else { None };
+        s.set_count(store, max, &who, item, *n, a, &mut used);
+        used.insert(crate::rules::INVENTORY_SET_BY_CALLER);
+    }
+    Ok(Some((s, used)))
+}
+
+/// The census lines of the model's switch and the caller's settings.
+pub(super) fn items_census_lines(then: &Then) -> Vec<String> {
+    let mut out = Vec::new();
+    if !then.inventories {
+        return out;
+    }
+    out.push("switch: function 47 and the item natives answered from the inventory model, started from the records (--inventories)".into());
+    match then.item_seed {
+        Some(n) => out.push(format!(
+            "assumption from the command line: leveled lists that leave a choice are drawn by a declared random source, seed {n}, not the game's draw (--item-leveled-seed)"
+        )),
+        None => out.push("leveled lists that leave a choice leave their items open (no --item-leveled-seed)".into()),
+    }
+    if !then.set_item_counts.is_empty() {
+        out.push(
+            "assumption from the command line: item counts set in the model (--set-item-count)"
+                .into(),
+        );
+    }
+    out
+}
+
+/// What the model ends the run with, for the census (counts) and the
+/// names file (the draws, each naming the declared source).
+pub(super) fn items_report(
+    store: &Store,
+    max: u64,
+    s: &mut crate::runstate::RunState,
+    c: &mut Counts,
+    names: &mut String,
+) {
+    let line = crate::invstore::player_weight_line(&mut s.items, &mut s.avs, store, max);
+    bump(c, format!("run state\titems\t{line}"));
+    let n = s.items.draws.len();
+    if n > 0 {
+        bump(
+            c,
+            format!(
+                "run state\titems\tdraws of the declared random source (not the game's draw): {n}"
+            ),
+        );
+        let _ = writeln!(
+            names,
+            "## leveled list draws ({})",
+            crate::invstore::SOURCE_WORDS
+        );
+        for d in &s.items.draws {
+            let _ = writeln!(names, "    {d}");
+        }
+    }
 }

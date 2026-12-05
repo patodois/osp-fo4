@@ -1,0 +1,233 @@
+# item_census: counts and values only (spec/items.md). Sections: 1 CNTO of CONT and NPC_; 2 leveled item lists
+# (LVLI, LVLO); 3 value and weight fields and the four-byte slots' readings, BOD2, ETYP; 4 outfits; 5 the player's base.
+3173	1 CONT	CNTO count	1
+109	1 CONT	CNTO count	10-99
+249	1 CONT	CNTO count	100-999
+3	1 CONT	CNTO count	1000 or more
+1030	1 CONT	CNTO count	2-9
+4564	1 CONT	CNTO entries
+321	1 CONT	CNTO item	ALCH
+12	1 CONT	CNTO item	AMMO
+501	1 CONT	CNTO item	ARMO
+314	1 CONT	CNTO item	BOOK
+31	1 CONT	CNTO item	KEYM
+1547	1 CONT	CNTO item	LVLI
+1519	1 CONT	CNTO item	MISC
+168	1 CONT	CNTO item	NOTE
+151	1 CONT	CNTO item	WEAP
+78	1 CONT	CNTO per record	1
+47	1 CONT	CNTO per record	10-99
+9	1 CONT	CNTO per record	100-999
+337	1 CONT	CNTO per record	2-9
+159	1 CONT	no CNTO
+630	1 CONT	records
+471	1 CONT	with CNTO
+11021	1 NPC_	CNTO count	1
+98	1 NPC_	CNTO count	10-99
+79	1 NPC_	CNTO count	100-999
+12	1 NPC_	CNTO count	1000 or more
+242	1 NPC_	CNTO count	2-9
+11452	1 NPC_	CNTO entries
+172	1 NPC_	CNTO item	ALCH
+349	1 NPC_	CNTO item	AMMO
+99	1 NPC_	CNTO item	ARMO
+26	1 NPC_	CNTO item	BOOK
+106	1 NPC_	CNTO item	KEYM
+10055	1 NPC_	CNTO item	LVLI
+63	1 NPC_	CNTO item	MISC
+10	1 NPC_	CNTO item	NOTE
+572	1 NPC_	CNTO item	WEAP
+537	1 NPC_	CNTO per record	1
+5	1 NPC_	CNTO per record	10-99
+2455	1 NPC_	CNTO per record	2-9
+1366	1 NPC_	no CNTO
+4363	1 NPC_	records
+2997	1 NPC_	with CNTO
+2499	1 NPC_	with CNTO	templated (TPLT)
+498	1 NPC_	with CNTO	untemplated
+2335	2 LVLI	LVLD	0
+369	2 LVLI	LVLD	1 to 99
+64	2 LVLI	LVLD	100
+234	2 LVLI	LVLF	0
+22	2 LVLI	LVLF	1
+429	2 LVLI	LVLF	2
+1564	2 LVLI	LVLF	3
+519	2 LVLI	LVLF	4
+98	2 LVLI	LVLG	GLOB
+2670	2 LVLI	LVLG	absent
+2636	2 LVLI	LVLM	0
+5	2 LVLI	LVLM	1
+1	2 LVLI	LVLM	100
+1	2 LVLI	LVLM	12
+9	2 LVLI	LVLM	2
+1	2 LVLI	LVLM	255
+32	2 LVLI	LVLM	3
+9	2 LVLI	LVLM	4
+7	2 LVLI	LVLM	5
+2	2 LVLI	LVLM	8
+65	2 LVLI	LVLM	absent
+7	2 LVLI	distinct entry levels	0
+2250	2 LVLI	distinct entry levels	1
+34	2 LVLI	distinct entry levels	10-99
+477	2 LVLI	distinct entry levels	2-9
+7	2 LVLI	entries per list	0
+1235	2 LVLI	entries per list	1
+207	2 LVLI	entries per list	10-99
+5	2 LVLI	entries per list	100-999
+1314	2 LVLI	entries per list	2-9
+2768	2 LVLI	records
+611	2 LVLI	with	LLKC
+464	2 LVLI	with	LVSG
+121	2 LVLI	with	ONAM
+11840	2 LVLO	byte 10	0
+395	2 LVLO	byte 10	1 to 100
+96	2 LVLO	byte 10	other
+9844	2 LVLO	byte 11	0
+2487	2 LVLO	byte 11	other
+9855	2 LVLO	byte 2	0
+2476	2 LVLO	byte 2	other
+9848	2 LVLO	byte 3	0
+2483	2 LVLO	byte 3	other
+11301	2 LVLO	count (u16 at 8)	1
+141	2 LVLO	count (u16 at 8)	10-99
+84	2 LVLO	count (u16 at 8)	100-999
+37	2 LVLO	count (u16 at 8)	1000 or more
+768	2 LVLO	count (u16 at 8)	2-9
+12331	2 LVLO	entries
+836	2 LVLO	item	ALCH
+247	2 LVLO	item	AMMO
+2085	2 LVLO	item	ARMO
+4	2 LVLO	item	BOOK
+2	2 LVLO	item	CMPO
+1	2 LVLO	item	COBJ
+5	2 LVLO	item	KEYM
+4606	2 LVLO	item	LVLI
+4127	2 LVLO	item	MISC
+3	2 LVLO	item	NOTE
+1	2 LVLO	item	REFR
+413	2 LVLO	item	WEAP
+1	2 LVLO	item	no winning record
+9712	2 LVLO	level	1
+2224	2 LVLO	level	10-99
+5	2 LVLO	level	100-999
+390	2 LVLO	level	2-9
+352	3 ALCH	ETYP	absent
+352	3 ALCH	read
+352	3 ALCH	records
+11	3 ALCH	value	0
+8	3 ALCH	value	1
+203	3 ALCH	value	10-99
+20	3 ALCH	value	100-999
+1	3 ALCH	value	1000 or more
+109	3 ALCH	value	2-9
+32	3 ALCH	weight	0
+133	3 ALCH	weight	1 to below 10
+187	3 ALCH	weight	above 0, below 1
+320	3 ALCH DATA	bytes 0 to 3	as f32 a plausible amount yes, as i32 0 to 100000 no
+32	3 ALCH DATA	bytes 0 to 3	as f32 a plausible amount yes, as i32 0 to 100000 yes
+341	3 ALCH ENIT	bytes 0 to 3	as f32 a plausible amount no, as i32 0 to 100000 yes
+11	3 ALCH ENIT	bytes 0 to 3	as f32 a plausible amount yes, as i32 0 to 100000 yes
+106	3 AMMO	ETYP	absent
+106	3 AMMO	read
+106	3 AMMO	records
+17	3 AMMO	value	0
+46	3 AMMO	value	1
+10	3 AMMO	value	10-99
+6	3 AMMO	value	100-999
+27	3 AMMO	value	2-9
+64	3 AMMO	weight	0
+4	3 AMMO	weight	1 to below 10
+2	3 AMMO	weight	10 to below 100
+36	3 AMMO	weight	above 0, below 1
+89	3 AMMO DATA	bytes 0 to 3	as f32 a plausible amount no, as i32 0 to 100000 yes
+17	3 AMMO DATA	bytes 0 to 3	as f32 a plausible amount yes, as i32 0 to 100000 yes
+42	3 AMMO DATA	bytes 4 to 7	as f32 a plausible amount yes, as i32 0 to 100000 no
+64	3 AMMO DATA	bytes 4 to 7	as f32 a plausible amount yes, as i32 0 to 100000 yes
+507	3 ARMO	BOD2 bits set	1
+48	3 ARMO	BOD2 bits set	10-99
+464	3 ARMO	BOD2 bits set	2-9
+3	3 ARMO	ETYP	EQUP
+1016	3 ARMO	ETYP	absent
+1019	3 ARMO	read
+1019	3 ARMO	records
+299	3 ARMO	value	0
+44	3 ARMO	value	1
+428	3 ARMO	value	10-99
+122	3 ARMO	value	100-999
+126	3 ARMO	value	2-9
+323	3 ARMO	weight	0
+432	3 ARMO	weight	1 to below 10
+192	3 ARMO	weight	10 to below 100
+72	3 ARMO	weight	above 0, below 1
+720	3 ARMO DATA	bytes 0 to 3	as f32 a plausible amount no, as i32 0 to 100000 yes
+299	3 ARMO DATA	bytes 0 to 3	as f32 a plausible amount yes, as i32 0 to 100000 yes
+696	3 ARMO DATA	bytes 4 to 7	as f32 a plausible amount yes, as i32 0 to 100000 no
+323	3 ARMO DATA	bytes 4 to 7	as f32 a plausible amount yes, as i32 0 to 100000 yes
+92	3 ARMO DATA	bytes 8 to 11	as f32 a plausible amount no, as i32 0 to 100000 yes
+927	3 ARMO DATA	bytes 8 to 11	as f32 a plausible amount yes, as i32 0 to 100000 yes
+470	3 BOOK	ETYP	absent
+470	3 BOOK	read
+470	3 BOOK	records
+329	3 BOOK	value	0
+3	3 BOOK	value	1
+132	3 BOOK	value	100-999
+5	3 BOOK	value	1000 or more
+1	3 BOOK	value	2-9
+470	3 BOOK	weight	0
+141	3 BOOK DATA	bytes 0 to 3	as f32 a plausible amount no, as i32 0 to 100000 yes
+329	3 BOOK DATA	bytes 0 to 3	as f32 a plausible amount yes, as i32 0 to 100000 yes
+470	3 BOOK DATA	bytes 4 to 7	as f32 a plausible amount yes, as i32 0 to 100000 yes
+246	3 KEYM	ETYP	absent
+246	3 KEYM	read
+246	3 KEYM	records
+238	3 KEYM	value	0
+8	3 KEYM	value	1
+246	3 KEYM	weight	0
+8	3 KEYM DATA	bytes 0 to 3	as f32 a plausible amount no, as i32 0 to 100000 yes
+238	3 KEYM DATA	bytes 0 to 3	as f32 a plausible amount yes, as i32 0 to 100000 yes
+246	3 KEYM DATA	bytes 4 to 7	as f32 a plausible amount yes, as i32 0 to 100000 yes
+3258	3 MISC	ETYP	absent
+3258	3 MISC	read
+3258	3 MISC	records
+211	3 MISC	value	0
+317	3 MISC	value	1
+1892	3 MISC	value	10-99
+395	3 MISC	value	100-999
+12	3 MISC	value	1000 or more
+431	3 MISC	value	2-9
+351	3 MISC	weight	0
+487	3 MISC	weight	1 to below 10
+9	3 MISC	weight	10 to below 100
+1	3 MISC	weight	100 or more
+2410	3 MISC	weight	above 0, below 1
+3047	3 MISC DATA	bytes 0 to 3	as f32 a plausible amount no, as i32 0 to 100000 yes
+211	3 MISC DATA	bytes 0 to 3	as f32 a plausible amount yes, as i32 0 to 100000 yes
+2907	3 MISC DATA	bytes 4 to 7	as f32 a plausible amount yes, as i32 0 to 100000 no
+351	3 MISC DATA	bytes 4 to 7	as f32 a plausible amount yes, as i32 0 to 100000 yes
+252	3 NOTE	ETYP	absent
+252	3 NOTE	read
+252	3 NOTE	records
+94	3 NOTE	value	0
+145	3 NOTE	value	1
+2	3 NOTE	value	10-99
+7	3 NOTE	value	100-999
+4	3 NOTE	value	2-9
+246	3 NOTE	weight	0
+6	3 NOTE	weight	above 0, below 1
+158	3 NOTE DATA	bytes 0 to 3	as f32 a plausible amount no, as i32 0 to 100000 yes
+94	3 NOTE DATA	bytes 0 to 3	as f32 a plausible amount yes, as i32 0 to 100000 yes
+6	3 NOTE DATA	bytes 4 to 7	as f32 a plausible amount yes, as i32 0 to 100000 no
+246	3 NOTE DATA	bytes 4 to 7	as f32 a plausible amount yes, as i32 0 to 100000 yes
+478	3 WEAP	ETYP	EQUP
+2	3 WEAP	ETYP	absent
+480	3 WEAP	not a type whose value and weight are read
+480	3 WEAP	records
+2897	4 NPC_	DOFT	OTFT
+1466	4 NPC_	DOFT	absent
+607	4 OTFT	item	ARMO
+295	4 OTFT	item	LVLI
+477	4 OTFT	records
+1	5 player's base	CNTO entries	0
+1	5 player's base	DOFT	present
+1	5 player's base	outfit items	2
+1	5 player's base	templated	false

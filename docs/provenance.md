@@ -1099,3 +1099,21 @@ the player's level, that bases sum race and actor PRPS, and how the natives
 change the store are readings of the bands and prior general knowledge,
 kept as pending rules. No editor, definition file, other implementation,
 game executable or game run was opened or searched for.
+
+The item step's readers (`fo4_plugin::items`, [spec/items.md](../spec/items.md))
+cite fopdoc for the leveled item list's fields
+(https://tes5edit.github.io/fopdoc/Fallout4/Records/LVLI.html: LVLD, LVLF
+bits, LVLG, LLCT, LVLO; LVLM, LLKC, LVSG and ONAM unknown there) and, for
+an earlier game in the same family, CNTO
+(https://tes5edit.github.io/fopdoc/FalloutNV/Subrecords/Item.html), MISC
+and KEYM `DATA` (https://tes5edit.github.io/fopdoc/FalloutNV/Records/MISC.html,
+KEYM.html) and ALCH `DATA` and `ENIT`
+(https://tes5edit.github.io/fopdoc/FalloutNV/Records/ALCH.html). That the
+same layouts hold in Fallout 4, the LVLO count as a u16 at 8, and value and
+weight in BOOK, NOTE, AMMO and ARMO `DATA` rest on our own census of the
+winning records (`item_census`, counts in
+[spec/items-census.txt](../spec/items-census.txt)). Weapons' DNAM was not
+read: no public source placing value and weight in it was found. How
+inventories start, how leveled lists choose and how the natives change the
+model are readings kept as pending rules. No editor, definition file, other
+implementation, game executable or game run was opened or searched for.

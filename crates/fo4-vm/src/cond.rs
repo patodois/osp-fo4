@@ -130,6 +130,11 @@ pub const ACTOR_VALUE: u16 = 14;
 /// default (not one of [`ADDED`]).
 pub const LEVEL: u16 = 80;
 
+/// The function index of the count of an item the subject holds, read
+/// from the inventory model under `cond_fn_47_item_count_v1`, behind the
+/// model's switch and off by default (not one of [`ADDED`]).
+pub const ITEM_COUNT: u16 = 47;
+
 /// The function index of a quest script variable (CIS2 names it;
 /// `cond_fn_629_quest_variable_v1`), which waiting scenes are offered
 /// again on under `scene_condition_recheck_variable_v1`.
@@ -378,6 +383,23 @@ pub trait Facts {
     ) -> Result<f32, &'static str> {
         let _ = (who, used);
         Err("levels are not kept here")
+    }
+    /// Whether function 47 is read from the inventory model (`quest_run
+    /// --inventories`); off, it is not evaluated, as before.
+    fn items_on(&self) -> bool {
+        false
+    }
+    /// The count of an item (its record key) a party holds: the caller's
+    /// assumption (`--assume-item-count`, an explicit override), else the
+    /// model (function 47).
+    fn item_count(
+        &mut self,
+        who: &Party,
+        item: &str,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<f32, &'static str> {
+        let _ = (who, item, used);
+        Err("inventories are not kept here")
     }
     /// The party a conversation's run-on word names (0 the speaker, 1 the
     /// one spoken to; `dialogue_conversation_parties_v1`); `None` outside a
@@ -746,6 +768,26 @@ fn eval_with_text(
             Err(why) => Truth::open(f, why),
         };
     }
+    if f == ITEM_COUNT && facts.items_on() {
+        // Function 47 read from the inventory model, off by default
+        // (`cond_fn_47_item_count_v1`).
+        used.insert(rules::COND_FLAGS);
+        used.insert(rules::COND_RUN_ON);
+        if c.flags() & (flag::ALIASES | flag::PACK_DATA) != 0 {
+            return Truth::open(f, "the parameters name aliases or package data");
+        }
+        let v = actor_subject(c, ctx, file, facts, used).and_then(|who| {
+            let k = condition::form(ctx, c.param1, file, 0)
+                .map_err(|_| "a parameter is not a FormID")?
+                .ok_or("a parameter is zero")?;
+            used.insert(rules::COND_FN_47);
+            facts.item_count(&who, &bind::record_key(&k), used)
+        });
+        return match v {
+            Ok(v) => compare(c, v, ctx, file, facts, used),
+            Err(why) => Truth::open(f, why),
+        };
+    }
     if (f == ACTOR_VALUE || f == LEVEL) && facts.actor_values_on() {
         // Functions 14 and 80 read from the actor-value store, off by
         // default (`cond_fn_14_actor_value_v1`, `cond_fn_80_level_v1`).
@@ -953,6 +995,9 @@ pub struct StaticFacts<'s> {
     avs: Option<crate::avstore::ActorValues>,
     /// `cond_player_reference_word_v1`, when a caller turns it on.
     player_word: bool,
+    /// The inventory model at the start of a new game, when a caller
+    /// turns it on (function 47).
+    items: Option<crate::invstore::Inventories>,
 }
 impl<'s> StaticFacts<'s> {
     pub fn new_game(store: &'s Store, max_memory: u64) -> Self {
@@ -965,6 +1010,7 @@ impl<'s> StaticFacts<'s> {
             owner: None,
             avs: None,
             player_word: false,
+            items: None,
         }
     }
     /// The same facts reading the first plugin's id 0x14 as the player
@@ -976,6 +1022,13 @@ impl<'s> StaticFacts<'s> {
     /// The same facts reading functions 14 and 80 from this store.
     pub fn with_actor_values(mut self, avs: crate::avstore::ActorValues) -> Self {
         self.avs = Some(avs);
+        self
+    }
+    /// The same facts reading function 47 from this inventory model (the
+    /// levels of its leveled lists from the actor-value store, when one
+    /// is given).
+    pub fn with_items(mut self, items: crate::invstore::Inventories) -> Self {
+        self.items = Some(items);
         self
     }
     /// The same facts with these evaluator switches.
@@ -1072,6 +1125,21 @@ impl Facts for StaticFacts<'_> {
     }
     fn actor_values_on(&self) -> bool {
         self.avs.as_ref().is_some_and(|a| a.on)
+    }
+    fn items_on(&self) -> bool {
+        self.items.as_ref().is_some_and(|i| i.on)
+    }
+    fn item_count(
+        &mut self,
+        who: &Party,
+        item: &str,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<f32, &'static str> {
+        let (store, max) = (self.store, self.max_memory);
+        let inv = self.items.as_mut().ok_or("inventories are not kept here")?;
+        let avs = self.avs.as_mut().filter(|a| a.on);
+        inv.count(store, max, &holder(who), item, avs, used)
+            .map(|n| n as f32)
     }
     fn player_word_on(&self) -> bool {
         self.player_word

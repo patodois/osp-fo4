@@ -112,11 +112,20 @@ pub(super) fn stages(
     // The actor-value store every stage starts with, when the caller turns
     // it on (`--actor-values`; the same start for each fresh interpreter).
     let player_base = match &then.player_base {
-        Some(e) if then.av_store => Some(npc_by_editor_id(store, &b, e)?),
+        Some(e) if then.av_store || then.inventories => Some(npc_by_editor_id(store, &b, e)?),
         _ => None,
     };
-    let av = super::game::av_setup(store, max, player_base, then)?;
+    let mut av = super::game::av_setup(store, max, player_base.clone(), then)?;
     for l in super::game::av_census_lines(then) {
+        bump(&mut c, l);
+    }
+    // The inventory model every stage starts with (`--inventories`).
+    let mut start_avs = av.as_ref().map(|(a, _)| a.clone()).unwrap_or_default();
+    let items = super::game::items_setup(store, max, player_base, then, &mut start_avs)?;
+    if let Some((a, _)) = av.as_mut() {
+        *a = start_avs;
+    }
+    for l in super::game::items_census_lines(then) {
         bump(&mut c, l);
     }
     if then.player_word {
@@ -155,6 +164,10 @@ pub(super) fn stages(
                 vm.world.runstate.avs = avs.clone();
                 vm.rules.extend(used.iter().copied());
             }
+            if let Some((inv, used)) = &items {
+                vm.world.runstate.items = inv.clone();
+                vm.rules.extend(used.iter().copied());
+            }
             let o = quest::quest_object(&mut vm, store, k, &b)?;
             let reply = quest::set_stage(&mut vm, store, o, i32::from(*n));
             bump(&mut c, format!("SetCurrentStageID answer: {reply:?}"));
@@ -166,6 +179,17 @@ pub(super) fn stages(
                     if k.starts_with("actor values\t") {
                         *c.entry(format!("run state\t{k}")).or_default() += v;
                     }
+                }
+            }
+            if items.is_some() {
+                for (k, v) in &vm.world.runstate.counts {
+                    if k.starts_with("items\t") || k.starts_with("item counts\t") {
+                        *c.entry(format!("run state\t{k}")).or_default() += v;
+                    }
+                }
+                let n = vm.world.runstate.items.draws.len() as u64;
+                if n > 0 {
+                    *c.entry("run state\titems\tdraws of the declared random source (not the game's draw)".to_string()).or_default() += n;
                 }
             }
             let left = vm.world.quests.queue.len();

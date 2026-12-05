@@ -466,7 +466,8 @@ a situation; `examples/synthetic.situation`). **A jump is a test aid,
 never game behaviour**: every output of a jumped run starts with `JUMP`
 lines saying what was forced, and the window's title starts with `JUMP`.
 A level and actor values set the actor-value store (with the run's
-`--actor-values`, spec/actor-values.md). What the engine has no state for
+`--actor-values`, spec/actor-values.md), and items the inventory model
+(with the run's `--inventories`, spec/items.md). What the engine has no state for
 yet (globals, perks, factions, locks, weather, the hour) is reported as
 `not applied`, never dropped. Your
 situation files name game records: keep them outside the repository.

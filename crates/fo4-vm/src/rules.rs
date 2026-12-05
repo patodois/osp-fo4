@@ -169,7 +169,7 @@ pub const XESP_BIT1: &str = "xesp_flag_bit1_not_presence_v1";
 pub const XESP_PROPAGATES: &str = "xesp_script_change_propagates_v1";
 
 /// Every rule above.
-pub const ALL: [&str; 223] = [
+pub const ALL: [&str; 233] = [
     ARITHMETIC,
     COMPARE,
     NOT_COPY_CAST,
@@ -393,6 +393,16 @@ pub const ALL: [&str; 223] = [
     COND_FN_14,
     COND_FN_80,
     AV_SET_BY_CALLER,
+    INVENTORY_START,
+    INVENTORY_OUTFIT,
+    INVENTORY_LEVELED,
+    INVENTORY_DRAW_SEEDED,
+    INVENTORY_NATIVES,
+    INVENTORY_EQUIP,
+    INVENTORY_EVENTS,
+    INVENTORY_WEIGHT,
+    INVENTORY_SET_BY_CALLER,
+    COND_FN_47,
 ];
 
 /// The rules of E1 (`supported`: measured in the running game and
@@ -987,3 +997,50 @@ pub const COND_FN_80: &str = "cond_fn_80_level_v1";
 /// The caller's `--player-level` and `--set-actor-value` (a situation's
 /// `level` and `av`) set the store as `setlevel` and `setav` would.
 pub const AV_SET_BY_CALLER: &str = "av_set_by_caller_v1";
+
+/// The inventory model (`crate::invstore`, `--inventories`): the player, a
+/// placed actor of an untemplated NPC_ and a placed container (REFR of a
+/// CONT) start holding their base's CNTO entries with their counts, and
+/// nothing else (no reset, no respawn, nothing a script of an earlier
+/// game moment gave).
+pub const INVENTORY_START: &str = "inventory_start_records_v1";
+/// An actor (the player too) also holds one of each item of its base's
+/// default outfit (DOFT, OTFT INAM) and wears them.
+pub const INVENTORY_OUTFIT: &str = "inventory_outfit_worn_v1";
+/// A leveled item list gives, at the holder's level (an actor's from the
+/// actor-value store, a container's the player's): the entries at or
+/// below the level (only those of the highest such level when LVLF bit 0
+/// is clear), one picked (every one when LVLF bit 2 is set), nothing with
+/// a percent chance of LVLD, each of a count drawn on its own when LVLF
+/// bit 1 is set, the entry's count (LVLO u16 at 8).
+pub const INVENTORY_LEVELED: &str = "inventory_leveled_list_v1";
+/// The declared random source (`--item-leveled-seed`), a caller
+/// assumption for the game's draw: FNV-1a 64 of the seed, the holder, the
+/// list and the draw's number picks the entry and rolls the chance of
+/// nothing.
+pub const INVENTORY_DRAW_SEEDED: &str = "inventory_leveled_draw_seeded_v1";
+/// `GetItemCount`, `AddItem`, `RemoveItem`, `RemoveAllItems` and
+/// `GetContainer` answered and changed by the model.
+pub const INVENTORY_NATIVES: &str = "inventory_item_natives_v1";
+/// `IsEquipped`, `EquipItem` and `UnequipItem` answered and changed by
+/// the model: an item put on is held (one added when none was), takes off
+/// worn armours sharing a BOD2 bit or the worn weapon; an item not held is
+/// not worn.
+pub const INVENTORY_EQUIP: &str = "inventory_equip_natives_v1";
+/// The model's `AddItem` and `RemoveItem` raise `OnItemAdded` and
+/// `OnItemRemoved` on the holder's receivers through the kept inventory
+/// event filters (with `--item-added-events`), and a placed reference
+/// moved into a holder raises `OnContainerChanged` (with
+/// `--container-change-events`), after the call's job.
+pub const INVENTORY_EVENTS: &str = "inventory_model_events_v1";
+/// The weight a holder carries is the sum of count times the record's
+/// weight over what it holds, worn items included (reported only; no code
+/// acts on it).
+pub const INVENTORY_WEIGHT: &str = "inventory_carried_weight_v1";
+/// The caller's `--set-item-count HOLDER ITEM N` (a situation's `item`)
+/// leaves the holder with N of the item, as `additem` or `removeitem` to N
+/// in the real game's console would.
+pub const INVENTORY_SET_BY_CALLER: &str = "inventory_set_by_caller_v1";
+/// Condition function 47: the count of the item its first parameter names
+/// held by the subject, from the inventory model.
+pub const COND_FN_47: &str = "cond_fn_47_item_count_v1";

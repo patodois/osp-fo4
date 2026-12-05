@@ -38,6 +38,8 @@ mod exec;
 pub mod fight;
 pub mod host;
 pub mod inventory;
+pub mod invstore;
+pub mod invstore_run;
 pub mod keyword;
 pub mod line;
 pub mod load;

@@ -345,8 +345,8 @@ says so.
 Jump to a situation (a test aid, never game behaviour): a situation file (`fo4-play`, `situation`;
 `--play-situation` in `play_run` and the window; `play.ps1 -Situation`; spec/play.md, Jumping to a situation) names a
 start, forced stages, items, actor values, a level, placed actors and more, and expands into the run's switches
-(`--track` with one point, `--then`, `--assume-item-count`, `--assume-actor-at`, and for the level and actor values
-the actor-value store's `--player-level` and `--set-actor-value`); globals, perks, factions, locks, weather and the
+(`--track` with one point, `--then`, `--assume-actor-at`, for the level and actor values the actor-value store's
+`--player-level` and `--set-actor-value`, and for items the inventory model's `--set-item-count`); globals, perks, factions, locks, weather and the
 hour are reported as not applied (no such state yet). Every output
 of a jumped run carries `JUMP` lines; a run without the switch keeps every output byte for byte (a 537 s record,
 `play.txt` but its timings). It runs with `play_setup`'s files once the lines `MISSING.txt` item 4 names are taken
@@ -369,6 +369,18 @@ player's maximum health, action points and carry weight follow E1's measured for
 pending rules. Open: the XP curve (`av_xp_level_curve_v1`; nothing gains XP yet), derived values of other actors,
 `ModValue`, templated bases, and the measurement batch the spec's last section names. `GetValue` still stops 53
 stage fragments of the sweep, almost all on a receiver the run does not know.
+
+Items, inventories, containers and equipment (spec/items.md; mechanics step 2): the inventory model, off by default
+(`--inventories` with `--player-base`; levels from `--actor-values`), starts each holder from its records (CNTO,
+the outfit worn), gives leveled lists by their level and flags, draws their choices only from a declared random
+source (`--item-leveled-seed`, never the game's draw), and answers function 47, `GetItemCount`, `IsEquipped` and
+`GetContainer`, follows `AddItem`, `RemoveItem`, `RemoveAllItems`, `EquipItem` and `UnequipItem`, and raises the item
+and container events under their switches; `--assume-item-count` stays a labelled override read first, and a
+situation's `item` line sets the model. In the stage sweep `GetItemCount` stops 7 stage fragments instead of 26 and
+no cascade instead of 7; `GetContainer` (3) and `IsEquipped` (1) still stop. Open: templated actor bases (9,715 of
+10,391 placed actors stay open), lists carrying LVLM, LVLG, LLKC, LVSG or ONAM and LVLO byte 10 (most containers keep
+some item open), weapons' weight, encumbrance, respawn and resets, and the measurement batch the spec's last section
+names.
 
 Eighteenth-session fixes: the play preset draws the cast with `--actor-template-bits` and `--actor-leveled-seed 1`
 (owner's order; pending, on `docs/unmeasured.md`), and keeps an actor drawn at the walker clear of it

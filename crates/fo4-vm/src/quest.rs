@@ -1379,6 +1379,37 @@ impl Facts for RunFacts<'_, '_> {
     fn actor_values_on(&self) -> bool {
         self.w.runstate.avs.on
     }
+    fn items_on(&self) -> bool {
+        self.w.runstate.items.on
+    }
+    /// The caller's assumed count first (`--assume-item-count`, an
+    /// explicit override), else the model.
+    fn item_count(
+        &mut self,
+        who: &cond::Party,
+        item: &str,
+        used: &mut std::collections::BTreeSet<&'static str>,
+    ) -> Result<f32, &'static str> {
+        let h = cond::holder(who);
+        if let Some(n) = self
+            .w
+            .runstate
+            .item_counts
+            .get(&(h.key(), item.to_string()))
+        {
+            let n = *n;
+            self.w
+                .runstate
+                .count("item counts\tfunction 47 answered from the caller's assumption");
+            return Ok(n as f32);
+        }
+        let (store, max) = (self.data.store, self.data.max_memory);
+        let s = &mut self.w.runstate;
+        let avs = if s.avs.on { Some(&mut s.avs) } else { None };
+        s.items
+            .count(store, max, &h, item, avs, used)
+            .map(|n| n as f32)
+    }
     /// The caller's assumed value first (`--assume-actor-value`, an
     /// explicit override), else the store.
     fn actor_value(
