@@ -1,0 +1,18 @@
+osp-situation 1
+# A synthetic situation file (spec/play.md, Jumping to a situation): its records belong to no game.
+# A real one names your game's records, so it stays outside the repository.
+# A jump is a test aid, never game behaviour: every output of the run says so.
+label a room just after waking
+start test.esm:00000A01/RoomCell 10 -20.5 3 180
+stage QuestOne 1
+item player test.esm:00000B01 3
+av player test.esm:00000C01/Health 100
+level 5
+actor test.esm:00000D01 test.esm:00000A01 1 2 3
+hour 13.5
+read running QuestOne
+read stage QuestOne
+read objective QuestOne 10
+read x
+read y
+read z

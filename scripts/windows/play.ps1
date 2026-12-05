@@ -3,7 +3,7 @@
 Plays the opening in the window (fo4-view --play-keys with the play preset), keeping one session folder.
 
 .DESCRIPTION
-play.ps1 -LocalArgs opening.local.args [-Data DIR] [-Name NAME] [-ShotEvery SECONDS] [-- more window arguments]
+play.ps1 -LocalArgs opening.local.args [-Data DIR] [-Name NAME] [-ShotEvery SECONDS] [-Situation FILE] [-- more window arguments]
 
 The local argument file is yours (the repository keeps no game record ids): one argument a line, as README.md,
 "Play the opening", describes. @DATA@ in it (and in a manifest it names whose text holds @DATA@) stands for the
@@ -28,6 +28,7 @@ param(
     [string]$Preset,
     [string]$View,
     [double]$ShotEvery = 0,
+    [string]$Situation,
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest
 )
 $ErrorActionPreference = 'Stop'
@@ -44,6 +45,24 @@ $dataJson = $dataDir.Replace('\', '\\')
 # A local file written by play_setup says what your data did not give, one '# missing:' line each (its MISSING.txt):
 # the window cannot reach the surface without them, so the play does not start until you add them and remove the lines.
 $missing = @(Get-Content -LiteralPath $LocalArgs | Where-Object { $_.StartsWith('# missing:') })
+# -Situation FILE (spec/play.md, Jumping to a situation; a test aid, never game behaviour): the file is copied into the
+# session and given to the window as --play-situation. A file with a `start` line gives the start cell, the eye and the
+# look, so the local file's missing start (play_setup's MISSING.txt) does not stop it; the run's start comes from it.
+$jumpStart = $null
+if ($Situation) {
+    $sitLines = @(Get-Content -LiteralPath $Situation | ForEach-Object { $_.Trim() })
+    $startLine = @($sitLines | Where-Object { $_ -match '^start\s' } | Select-Object -First 1)
+    $cellLine = @($sitLines | Where-Object { $_ -match '^cell\s' } | Select-Object -First 1)
+    if ($startLine.Count -gt 0) {
+        $w = $startLine[0] -split '\s+'
+        $inv = [System.Globalization.CultureInfo]::InvariantCulture
+        $cell = ($w[1] -split '/')[0]
+        if ($cellLine.Count -gt 0) { $cell = (($cellLine[0] -split '\s+')[1] -split '/')[0] }
+        $x = [double]::Parse($w[2], $inv)
+        $jumpStart = @($cell, '--eye', "$($w[2]),$($w[3]),$($w[4])", '--look', "$(($x + 1).ToString($inv)),$($w[3]),$($w[4])")
+        $missing = @($missing | Where-Object { -not $_.StartsWith("# missing: the local file's start cell") })
+    }
+}
 if ($missing.Count -gt 0) {
     $missing | ForEach-Object { Write-Host $_ }
     throw "$LocalArgs still has $($missing.Count) '# missing:' lines (above; MISSING.txt beside it says what each stands for). play_setup could not find them in your data by a rule; the play needs them to start."
@@ -73,6 +92,15 @@ for ($i = 0; $i -lt $lines.Count; $i++) {
 }
 if (-not $sawRun) { throw "$LocalArgs gives no --play-run FILE (the opening's new-game switches)." }
 if (-not $sawOut) { $local.Add('--play-out'); $local.Add((Join-Path $session 'out')) }
+if ($Situation) {
+    $sitCopy = Join-Path $session 'situation.txt'
+    Copy-Item -LiteralPath $Situation -Destination $sitCopy
+    # No start cell in the local file (play_setup leaves it out): the situation's, with an eye and a look the window
+    # replaces by the start's point and heading.
+    if ($jumpStart -and $local.Count -ge 3 -and $local[2].StartsWith('--')) { $local.InsertRange(2, [string[]]$jumpStart) }
+    $local.Add('--play-situation'); $local.Add($sitCopy)
+    Write-Host "JUMP: $Situation (a test aid, not game behaviour); every output of this session says so"
+}
 Write-Lines (Join-Path $session 'local.args') $local.ToArray()
 Write-Lines (Join-Path $session 'preset.args') @(Get-Content -LiteralPath $Preset | ForEach-Object { $_.TrimEnd() })
 

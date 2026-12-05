@@ -342,6 +342,24 @@ start (the executable starts the opening's quest; nothing in the records names i
 and for the acts the hand file times; until then the play cannot start from generated files alone, and `play.ps1`
 says so.
 
+Jump to a situation (a test aid, never game behaviour): a situation file (`fo4-play`, `situation`;
+`--play-situation` in `play_run` and the window; `play.ps1 -Situation`; spec/play.md, Jumping to a situation) names a
+start, forced stages, items, actor values, a level, placed actors and more, and expands into the run's switches
+(`--track` with one point, `--then`, `--assume-item-count`, `--assume-actor-value`, `--assume-actor-at`); the level,
+globals, perks, factions, locks, weather and the hour are reported as not applied (no such state yet). Every output
+of a jumped run carries `JUMP` lines; a run without the switch keeps every output byte for byte (a 537 s record,
+`play.txt` but its timings). It runs with `play_setup`'s files once the lines `MISSING.txt` item 4 names are taken
+out: the start stands in for item 2, stage lines can stand for items 1 and 3. The measuring harness turns the same
+file into console commands (experiment `JUMP`). First comparison (the escape quest's first stage forced in the vault
+just after waking): the engine starts the escape quest, sets stage 1 then 0 and, with the quest read by the player's
+sex, shows its first objective at once (a played run shows it at stage 9), and the opening's quest is not started
+(the opening's start is a `--then` of the switches, not a start job); the real game on the Windows machine wrote no
+console output file in any form tried, so its stages and objectives could not be read; the player's node dumps
+show the position commands moved the player from where the cell load put it, but to the same point in every run
+(with or without the stage, from a save or from the menu), about 190 units from the position given. Open: a plugin
+read of quest stages (the console route is closed on that build), and why the game puts the player elsewhere than
+the position given.
+
 Eighteenth-session fixes: the play preset draws the cast with `--actor-template-bits` and `--actor-leveled-seed 1`
 (owner's order; pending, on `docs/unmeasured.md`), and keeps an actor drawn at the walker clear of it
 (`play_cast_kept_clear_of_walker_v1`); a held door's E confirms `held`; the `Go back` cue follows the walker's

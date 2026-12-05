@@ -1,0 +1,806 @@
+//! A situation file: a jump to a place and a state, as a **test aid, not
+//! game behaviour** (`spec/play.md`, Jumping to a situation). One small text
+//! format names a start (space, position, heading), forced quest stages,
+//! items, actor values, a level, placed actors and the like; it expands into
+//! the switches the run already takes (`--track` with the start as its first
+//! point, `--then`, `--assume-item-count`, `--assume-actor-value`,
+//! `--assume-actor-at`). What the engine has no state for yet (the player's
+//! level, an inventory, an actor-value store, perks, factions, globals,
+//! locks, weather, the hour) is accepted and reported as not applied, never
+//! dropped in silence. The measuring harness turns the same file into a
+//! console batch for the real game, so both sides reach the situation by a
+//! fresh state and the same forced changes.
+//!
+//! Every output of a jumped run carries `JUMP` lines ([`Situation::stamp`]):
+//! the file's name and SHA-256, and each directive with what it forced, so a
+//! jumped run can never pass for a played one.
+//!
+//! ```text
+//! osp-situation 1
+//! # one directive a line; # starts a comment
+//! label TEXT                      a name for the situation (shown in the JUMP lines)
+//! start SPACE X Y Z HEADING       the walker's start: the track's first point; HEADING in degrees,
+//!                                 0 along +X, 90 along +Y (the input's `face`)
+//! cell CELL                       the window's start cell (else SPACE)
+//! stage QUEST N                   a stage forced from outside any script, in the file's order
+//! item HOLDER ITEM N              an item count (HOLDER: player or a reference)
+//! av HOLDER AV N                  an actor value
+//! level N                         the player's level
+//! actor REF SPACE X Y Z           a placed actor moved there at the start
+//! global GLOBAL VALUE             a global's value
+//! perk PERK                       a perk the player has
+//! faction REF FACTION RANK        a faction rank
+//! lock REF LEVEL                  a lock's level; unlock REF: unlocked
+//! weather WEATHER                 the weather
+//! hour H                          the game hour
+//! seek RECORD SECONDS             a later start in a recorded input (the window's own switches)
+//! read WHAT ...                   a read-out the real game's console takes after the jump
+//! ```
+//!
+//! A record is `plugin:XXXXXXXX`, optionally followed by `/EDITOR_ID` (the
+//! name the game's console takes); a quest is its editor ID, as `--then`
+//! takes it.
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+
+/// The first line of a situation file.
+pub const MAGIC: &str = "osp-situation";
+/// The format version this reader knows.
+pub const VERSION: u32 = 1;
+/// The longest situation file read (bytes).
+pub const MAX_BYTES: usize = 64 * 1024;
+/// The most directives a file may hold.
+pub const MAX_DIRECTIVES: usize = 4096;
+/// The track file a jump with a start writes in the run's output folder.
+pub const TRACK_FILE: &str = "jump-track.txt";
+/// The outputs of a run a jump stamps when they exist (besides the
+/// timeline the switches name).
+pub const STAMPED: [&str; 6] = [
+    "play.txt",
+    "play-track.txt",
+    "quest-run-census.txt",
+    "quest-run-names.txt",
+    "quest-run-next-blockers.txt",
+    "quest-run-next-blockers-names.txt",
+];
+
+/// A record as a situation names it: its key (`plugin:XXXXXXXX`, as the
+/// run's switches take it) and, when given, its editor ID (the console's).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Record {
+    pub key: String,
+    pub editor_id: Option<String>,
+}
+
+/// Who holds an item or an actor value.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Holder {
+    Player,
+    Ref(Record),
+}
+
+/// One directive of a situation file.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Directive {
+    Label(String),
+    Start {
+        space: Record,
+        pos: [f64; 3],
+        heading: f64,
+    },
+    Cell(Record),
+    Stage(String, u32),
+    Item(Holder, Record, i64),
+    Av(Holder, Record, f64),
+    Level(u32),
+    Actor(Record, Record, [f64; 3]),
+    Global(Record, f64),
+    Perk(Record),
+    Faction(Holder, Record, i32),
+    Lock(Record, Option<u32>),
+    Weather(Record),
+    Hour(f64),
+    Seek(String, f64),
+    Read(Vec<String>),
+}
+
+/// A situation file read.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct Situation {
+    /// The file's name (no folder: the JUMP lines name no machine path).
+    pub name: String,
+    /// The file's SHA-256, lower-case hex.
+    pub sha256: String,
+    /// The directives in the file's order (each with its line, as written).
+    pub directives: Vec<(String, Directive)>,
+}
+
+/// What a jump did with one directive.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Applied {
+    /// Expanded into the run's switches (shown with them).
+    Forced(Vec<String>),
+    /// Expanded into a caller's answer: the run answers the scripts that ask
+    /// with it, nothing in the run holds it as state.
+    Answer(Vec<String>, &'static str),
+    /// Read by the window only (`cell`).
+    Window(&'static str),
+    /// Accepted and not applied: why.
+    NotApplied(&'static str),
+    /// A real game read-out: the engine's own outputs hold its answer.
+    ReadOut,
+    /// The label.
+    Label,
+}
+
+fn word_ok(s: &str) -> bool {
+    !s.is_empty()
+        && s.len() <= 128
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-' || c == '.')
+}
+
+/// A record token: `plugin:XXXXXXXX[/EDITOR_ID]`.
+fn record(s: &str) -> Result<Record, String> {
+    let (k, e) = match s.split_once('/') {
+        Some((k, e)) => (k, Some(e)),
+        None => (s, None),
+    };
+    let key = fo4_vm::player::parse_key(k)
+        .ok_or_else(|| format!("{s}: a record as plugin:XXXXXXXX[/EDITOR_ID]"))?;
+    if let Some(e) = e {
+        if !word_ok(e) || e.contains('.') {
+            return Err(format!("{s}: an editor ID of letters, digits and _"));
+        }
+    }
+    Ok(Record {
+        key: fo4_vm::bind::record_key(&key),
+        editor_id: e.map(String::from),
+    })
+}
+
+fn holder(s: &str) -> Result<Holder, String> {
+    if s == "player" {
+        Ok(Holder::Player)
+    } else {
+        record(s).map(Holder::Ref)
+    }
+}
+
+fn number(s: &str) -> Result<f64, String> {
+    s.parse::<f64>()
+        .ok()
+        .filter(|v| v.is_finite())
+        .ok_or_else(|| format!("{s}: a finite number"))
+}
+
+fn editor_id(s: &str) -> Result<String, String> {
+    if word_ok(s) && !s.contains('.') && !s.contains('-') {
+        Ok(s.to_string())
+    } else {
+        Err(format!("{s}: an editor ID of letters, digits and _"))
+    }
+}
+
+impl Holder {
+    fn text(&self) -> String {
+        match self {
+            Holder::Player => "player".to_string(),
+            Holder::Ref(r) => r.key.clone(),
+        }
+    }
+}
+
+impl Situation {
+    /// Reads a situation file's text; `name` is the file's name (its folder
+    /// is not kept).
+    pub fn parse(name: &str, text: &str) -> Result<Situation, String> {
+        if text.len() > MAX_BYTES {
+            return Err(format!(
+                "{name}: a situation file of more than {MAX_BYTES} bytes"
+            ));
+        }
+        let mut lines = text.lines().enumerate().filter_map(|(n, l)| {
+            let l = l.split('#').next().unwrap_or("").trim();
+            (!l.is_empty()).then_some((n + 1, l))
+        });
+        match lines.next() {
+            Some((_, l)) if l == format!("{MAGIC} {VERSION}") => {}
+            _ => {
+                return Err(format!(
+                    "{name}: not a situation file: the first line is not `{MAGIC} {VERSION}`"
+                ))
+            }
+        }
+        let mut out = Situation {
+            name: name.to_string(),
+            sha256: fo4_core::digest_bytes(text.as_bytes()),
+            directives: Vec::new(),
+        };
+        let mut starts = 0;
+        for (n, line) in lines {
+            let bad = |why: String| format!("{name} line {n}: {why}");
+            let w: Vec<&str> = line.split_whitespace().collect();
+            let want = |k: usize, usage: &str| -> Result<(), String> {
+                if w.len() == k {
+                    Ok(())
+                } else {
+                    Err(bad(format!("expected `{usage}`")))
+                }
+            };
+            let d = match w[0] {
+                "label" => Directive::Label(w[1..].join(" ")),
+                "start" => {
+                    want(6, "start SPACE X Y Z HEADING")?;
+                    starts += 1;
+                    Directive::Start {
+                        space: record(w[1]).map_err(bad)?,
+                        pos: [
+                            number(w[2]).map_err(bad)?,
+                            number(w[3]).map_err(bad)?,
+                            number(w[4]).map_err(bad)?,
+                        ],
+                        heading: number(w[5]).map_err(bad)?,
+                    }
+                }
+                "cell" => {
+                    want(2, "cell CELL")?;
+                    Directive::Cell(record(w[1]).map_err(bad)?)
+                }
+                "stage" => {
+                    want(3, "stage QUEST N")?;
+                    let q = editor_id(w[1]).map_err(bad)?;
+                    let s = w[2]
+                        .parse::<u32>()
+                        .map_err(|_| bad(format!("{}: a stage number", w[2])))?;
+                    Directive::Stage(q, s)
+                }
+                "item" => {
+                    want(4, "item HOLDER ITEM N")?;
+                    let k = w[3]
+                        .parse::<i64>()
+                        .map_err(|_| bad(format!("{}: a whole count", w[3])))?;
+                    Directive::Item(holder(w[1]).map_err(bad)?, record(w[2]).map_err(bad)?, k)
+                }
+                "av" => {
+                    want(4, "av HOLDER AV N")?;
+                    Directive::Av(
+                        holder(w[1]).map_err(bad)?,
+                        record(w[2]).map_err(bad)?,
+                        number(w[3]).map_err(bad)?,
+                    )
+                }
+                "level" => {
+                    want(2, "level N")?;
+                    Directive::Level(
+                        w[1].parse::<u32>()
+                            .ok()
+                            .filter(|l| (1..=65535).contains(l))
+                            .ok_or_else(|| bad(format!("{}: a level from 1", w[1])))?,
+                    )
+                }
+                "actor" => {
+                    want(6, "actor REF SPACE X Y Z")?;
+                    Directive::Actor(
+                        record(w[1]).map_err(bad)?,
+                        record(w[2]).map_err(bad)?,
+                        [
+                            number(w[3]).map_err(bad)?,
+                            number(w[4]).map_err(bad)?,
+                            number(w[5]).map_err(bad)?,
+                        ],
+                    )
+                }
+                "global" => {
+                    want(3, "global GLOBAL VALUE")?;
+                    Directive::Global(record(w[1]).map_err(bad)?, number(w[2]).map_err(bad)?)
+                }
+                "perk" => {
+                    want(2, "perk PERK")?;
+                    Directive::Perk(record(w[1]).map_err(bad)?)
+                }
+                "faction" => {
+                    want(4, "faction HOLDER FACTION RANK")?;
+                    Directive::Faction(
+                        holder(w[1]).map_err(bad)?,
+                        record(w[2]).map_err(bad)?,
+                        w[3].parse::<i32>()
+                            .map_err(|_| bad(format!("{}: a rank", w[3])))?,
+                    )
+                }
+                "lock" => {
+                    want(3, "lock REF LEVEL")?;
+                    Directive::Lock(
+                        record(w[1]).map_err(bad)?,
+                        Some(
+                            w[2].parse::<u32>()
+                                .ok()
+                                .filter(|l| *l <= 255)
+                                .ok_or_else(|| bad(format!("{}: a lock level 0-255", w[2])))?,
+                        ),
+                    )
+                }
+                "unlock" => {
+                    want(2, "unlock REF")?;
+                    Directive::Lock(record(w[1]).map_err(bad)?, None)
+                }
+                "weather" => {
+                    want(2, "weather WEATHER")?;
+                    Directive::Weather(record(w[1]).map_err(bad)?)
+                }
+                "hour" => {
+                    want(2, "hour H")?;
+                    let h = number(w[1]).map_err(bad)?;
+                    if !(0.0..24.0).contains(&h) {
+                        return Err(bad(format!("{}: an hour from 0 to under 24", w[1])));
+                    }
+                    Directive::Hour(h)
+                }
+                "seek" => {
+                    want(3, "seek RECORD SECONDS")?;
+                    let s = number(w[2]).map_err(bad)?;
+                    if s < 0.0 {
+                        return Err(bad("seek takes seconds, 0 or more".into()));
+                    }
+                    Directive::Seek(w[1].to_string(), s)
+                }
+                "read" => {
+                    // A read-out's words: its kind, then editor ids, numbers or
+                    // records (`plugin:XXXXXXXX[/EDITOR_ID]`).
+                    let ok = |x: &&str| word_ok(x) || record(x).is_ok();
+                    if w.len() < 2 || w.len() > 4 || !w[1..].iter().all(ok) {
+                        return Err(bad("expected `read WHAT [ARGUMENTS]`".into()));
+                    }
+                    Directive::Read(w[1..].iter().map(|s| s.to_string()).collect())
+                }
+                other => return Err(bad(format!("unknown directive `{other}`"))),
+            };
+            if out.directives.len() >= MAX_DIRECTIVES {
+                return Err(bad(format!("more than {MAX_DIRECTIVES} directives")));
+            }
+            out.directives.push((line.to_string(), d));
+        }
+        if starts > 1 {
+            return Err(format!("{name}: more than one start"));
+        }
+        Ok(out)
+    }
+
+    /// Reads a situation file.
+    pub fn read(path: &Path) -> Result<Situation, String> {
+        let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if bytes.len() > MAX_BYTES {
+            return Err(format!(
+                "{}: a situation file of more than {MAX_BYTES} bytes",
+                path.display()
+            ));
+        }
+        let text = String::from_utf8(bytes)
+            .map_err(|_| format!("{}: a situation file is UTF-8 text", path.display()))?;
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        Situation::parse(&name, &text)
+    }
+
+    /// The start, when the file gives one.
+    pub fn start(&self) -> Option<(&Record, [f64; 3], f64)> {
+        self.directives.iter().find_map(|(_, d)| match d {
+            Directive::Start {
+                space,
+                pos,
+                heading,
+            } => Some((space, *pos, *heading)),
+            _ => None,
+        })
+    }
+
+    /// The window's start cell: `cell`, else the start's space.
+    pub fn window_cell(&self) -> Option<String> {
+        self.directives
+            .iter()
+            .find_map(|(_, d)| match d {
+                Directive::Cell(c) => Some(c.key.clone()),
+                _ => None,
+            })
+            .or_else(|| self.start().map(|(s, _, _)| s.key.clone()))
+    }
+
+    /// What the jump does with each directive, in the file's order.
+    pub fn applied(&self, track: &str) -> Vec<(&str, Applied)> {
+        const NO_STATE: &str = "no such state yet";
+        self.directives
+            .iter()
+            .map(|(line, d)| {
+                let a = match d {
+                    Directive::Label(_) => Applied::Label,
+                    Directive::Start { .. } => Applied::Forced(vec![
+                        "--track".to_string(),
+                        format!("{track} (its one point)"),
+                    ]),
+                    Directive::Cell(_) => Applied::Window("the window's start cell; headless, the start's space alone"),
+                    Directive::Stage(q, n) => Applied::Forced(vec!["--then".into(), format!("{q}:{n}")]),
+                    Directive::Item(h, i, n) => Applied::Answer(
+                        vec!["--assume-item-count".into(), h.text(), i.key.clone(), n.to_string()],
+                        "no inventory yet: the count answers the scripts that ask, nothing holds the item",
+                    ),
+                    Directive::Av(h, av, x) => Applied::Answer(
+                        vec!["--assume-actor-value".into(), h.text(), av.key.clone(), x.to_string()],
+                        "no actor-value store yet: the value answers the scripts that ask, nothing derives from it",
+                    ),
+                    Directive::Actor(r, s, p) => Applied::Forced(vec![
+                        "--assume-actor-at".into(),
+                        r.key.clone(),
+                        s.key.clone(),
+                        p[0].to_string(),
+                        p[1].to_string(),
+                        format!("{}@0", p[2]),
+                    ]),
+                    Directive::Level(_)
+                    | Directive::Global(..)
+                    | Directive::Perk(_)
+                    | Directive::Faction(..)
+                    | Directive::Lock(..)
+                    | Directive::Weather(_)
+                    | Directive::Hour(_) => Applied::NotApplied(NO_STATE),
+                    Directive::Seek(..) => Applied::NotApplied(
+                        "the window's own --play-keys-after RECORD --play-from SECONDS give a later start",
+                    ),
+                    Directive::Read(_) => Applied::ReadOut,
+                };
+                (line.as_str(), a)
+            })
+            .collect()
+    }
+
+    /// The `JUMP` lines of a jumped run's outputs: the file, then each
+    /// directive and what the jump did with it.
+    pub fn jump_lines(&self) -> Vec<String> {
+        let label = self
+            .directives
+            .iter()
+            .find_map(|(_, d)| match d {
+                Directive::Label(l) => Some(l.as_str()),
+                _ => None,
+            })
+            .unwrap_or("");
+        let mut out = vec![format!(
+            "JUMP test aid, not game behaviour: situation {} sha256 {}{}",
+            self.name,
+            self.sha256,
+            if label.is_empty() {
+                String::new()
+            } else {
+                format!(" ({label})")
+            }
+        )];
+        let mut reads = 0usize;
+        for (line, a) in self.applied(TRACK_FILE) {
+            let l = match a {
+                Applied::Label => continue,
+                Applied::ReadOut => {
+                    reads += 1;
+                    continue;
+                }
+                Applied::Forced(s) => format!("JUMP forced: {line} -> {}", s.join(" ")),
+                Applied::Answer(s, why) => {
+                    format!("JUMP caller answer: {line} -> {} ({why})", s.join(" "))
+                }
+                Applied::Window(why) => format!("JUMP window: {line} ({why})"),
+                Applied::NotApplied(why) => format!("JUMP not applied: {line} ({why})"),
+            };
+            // One line each, no tab (the timeline's fields are tab-separated).
+            out.push(l.replace(['\t', '\r', '\n'], " "));
+        }
+        if reads > 0 {
+            // Read-outs force nothing; one line counts them (a comparison may
+            // ask hundreds).
+            out.push(format!(
+                "JUMP read-outs: {reads} for the real game's console, none forced here (the run's outputs hold the engine's answer)"
+            ));
+        }
+        out
+    }
+
+    /// The run's new-game switches with the jump in them: every `--track`
+    /// replaced by the start's one-point track (written to `out_dir`) when
+    /// the file gives a start, then the forced and answered directives in
+    /// the file's order.
+    pub fn expand(&self, switches: Vec<String>, out_dir: &Path) -> Result<Vec<String>, String> {
+        let mut out = Vec::with_capacity(switches.len() + 2 * self.directives.len());
+        let start = self.start();
+        let mut i = 0;
+        while i < switches.len() {
+            if start.is_some() && switches[i] == "--track" {
+                i += 2;
+                continue;
+            }
+            out.push(switches[i].clone());
+            i += 1;
+        }
+        if let Some((space, pos, heading)) = start {
+            std::fs::create_dir_all(out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
+            let path: PathBuf = out_dir.join(TRACK_FILE);
+            let mut text = String::new();
+            for l in self.jump_lines() {
+                let _ = writeln!(text, "# {l}");
+            }
+            let _ = writeln!(
+                text,
+                "0.000 {} {} {} {} {}",
+                space.key, pos[0], pos[1], pos[2], heading
+            );
+            std::fs::write(&path, text).map_err(|e| format!("{}: {e}", path.display()))?;
+            out.push("--track".into());
+            out.push(path.to_string_lossy().into_owned());
+        }
+        for (_, a) in self.applied(TRACK_FILE) {
+            match a {
+                Applied::Forced(s) if s[0] != "--track" => out.extend(s),
+                Applied::Answer(s, _) => out.extend(s),
+                _ => {}
+            }
+        }
+        Ok(out)
+    }
+
+    /// Puts the `JUMP` lines at the head of a run's outputs: the text files
+    /// [`STAMPED`] names in `out_dir` (a track file with `# ` before each,
+    /// as its comments), and the timeline right after its first line, as
+    /// its comments.
+    pub fn stamp(&self, out_dir: &Path, timeline: Option<&Path>) -> Result<(), String> {
+        let lines = self.jump_lines();
+        let plain: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        let hashed: String = lines.iter().map(|l| format!("# {l}\n")).collect();
+        for name in STAMPED {
+            let p = out_dir.join(name);
+            if !p.is_file() {
+                continue;
+            }
+            let body = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+            if body.starts_with("JUMP ") || body.starts_with("# JUMP ") {
+                continue;
+            }
+            let head = if name == "play-track.txt" {
+                &hashed
+            } else {
+                &plain
+            };
+            std::fs::write(&p, format!("{head}{body}"))
+                .map_err(|e| format!("{}: {e}", p.display()))?;
+        }
+        if let Some(t) = timeline.filter(|t| t.is_file()) {
+            let body = std::fs::read_to_string(t).map_err(|e| format!("{}: {e}", t.display()))?;
+            let (first, rest) = match body.split_once('\n') {
+                Some((f, r)) => (f, r),
+                None => (body.as_str(), ""),
+            };
+            if !rest.starts_with("# JUMP ") {
+                std::fs::write(t, format!("{first}\n{hashed}{rest}"))
+                    .map_err(|e| format!("{}: {e}", t.display()))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Prepends the `JUMP` lines to a report being written (`play.txt`).
+    pub fn head(&self, report: &str) -> String {
+        let mut s = String::new();
+        for l in self.jump_lines() {
+            let _ = writeln!(s, "{l}");
+        }
+        s.push_str(report);
+        s
+    }
+}
+
+/// The timeline file the run's switches name (`--timeline FILE`, the first
+/// one, as the run reads it), if any.
+pub fn timeline_of(switches: &[String]) -> Option<PathBuf> {
+    switches
+        .iter()
+        .position(|x| x == "--timeline")
+        .and_then(|i| switches.get(i + 1))
+        .map(PathBuf::from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const FILE: &str = "osp-situation 1\n\
+        # synthetic records only\n\
+        label a room after waking\n\
+        start test.esm:00000A01 10 -20.5 3 90\n\
+        cell test.esm:00000A02/RoomCell\n\
+        stage QuestOne 1\n\
+        stage QuestOne 5\n\
+        item player test.esm:00000B01 3\n\
+        av player test.esm:00000C01/Health 100\n\
+        level 5\n\
+        actor test.esm:00000D01 test.esm:00000A01 1 2 3\n\
+        global test.esm:00000E01/HourGlobal 12\n\
+        perk test.esm:00000F01\n\
+        faction player test.esm:00000F02 1\n\
+        unlock test.esm:00000F03\n\
+        weather test.esm:00000F04\n\
+        hour 13.5\n\
+        read stage QuestOne\n\
+        read running test.esm:00000A03/QuestTwo\n";
+
+    fn scratch(tag: &str) -> PathBuf {
+        let d =
+            std::env::temp_dir().join(format!("fo4-play-situation-{tag}-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn reads_every_directive() {
+        let s = Situation::parse("room.situation", FILE).unwrap();
+        assert_eq!(s.directives.len(), 17);
+        assert_eq!(s.name, "room.situation");
+        assert_eq!(s.sha256.len(), 64);
+        let (space, pos, h) = s.start().unwrap();
+        assert_eq!(space.key, "test.esm:00000A01");
+        assert_eq!(pos, [10.0, -20.5, 3.0]);
+        assert_eq!(h, 90.0);
+        assert_eq!(s.window_cell().as_deref(), Some("test.esm:00000A02"));
+        assert!(s.directives.iter().any(|(_, d)| matches!(d,
+            Directive::Av(Holder::Player, r, x) if r.editor_id.as_deref() == Some("Health") && *x == 100.0)));
+    }
+
+    #[test]
+    fn the_repository_example_reads() {
+        let s = Situation::parse(
+            "synthetic.situation",
+            include_str!("../../../examples/synthetic.situation"),
+        )
+        .unwrap();
+        let lines = s.jump_lines();
+        assert!(lines.contains(&"JUMP not applied: level 5 (no such state yet)".to_string()));
+        assert!(lines.contains(&"JUMP forced: stage QuestOne 1 -> --then QuestOne:1".to_string()));
+        assert!(lines.last().unwrap().starts_with("JUMP read-outs: 6 "));
+    }
+
+    #[test]
+    fn refuses_what_it_does_not_know() {
+        assert!(Situation::parse("x", "osp-situation 2\n").is_err());
+        assert!(Situation::parse("x", "label no magic\n").is_err());
+        let e = Situation::parse("x", "osp-situation 1\nteleport 1 2 3\n").unwrap_err();
+        assert!(
+            e.contains("line 2") && e.contains("unknown directive"),
+            "{e}"
+        );
+        assert!(Situation::parse("x", "osp-situation 1\nstage Q x\n").is_err());
+        assert!(Situation::parse("x", "osp-situation 1\nstage Q.x 1\n").is_err());
+        assert!(Situation::parse("x", "osp-situation 1\nstart test.esm:1 0 0 0\n").is_err());
+        assert!(Situation::parse("x", "osp-situation 1\nstart test.esm:1 0 0 inf 0\n").is_err());
+        assert!(Situation::parse("x", "osp-situation 1\nitem player nokey 1\n").is_err());
+        assert!(Situation::parse("x", "osp-situation 1\nhour 24\n").is_err());
+        assert!(Situation::parse(
+            "x",
+            "osp-situation 1\nstart a.esm:1 0 0 0 0\nstart a.esm:1 0 0 0 0\n"
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn nothing_is_dropped_in_silence() {
+        let s = Situation::parse("room.situation", FILE).unwrap();
+        let lines = s.jump_lines();
+        assert!(lines[0]
+            .starts_with("JUMP test aid, not game behaviour: situation room.situation sha256 "));
+        assert!(lines[0].ends_with("(a room after waking)"));
+        // Every directive but the label has a line (the read-outs one in all).
+        assert_eq!(lines.len(), 1 + 15);
+        assert!(lines
+            .iter()
+            .all(|l| l.starts_with("JUMP ") && !l.contains('\t')));
+        let not = lines
+            .iter()
+            .filter(|l| l.starts_with("JUMP not applied: "))
+            .count();
+        // level, global, perk, faction, unlock, weather, hour.
+        assert_eq!(not, 7);
+        assert!(lines.contains(&"JUMP not applied: level 5 (no such state yet)".to_string()));
+        assert!(lines.contains(&"JUMP forced: stage QuestOne 5 -> --then QuestOne:5".to_string()));
+        assert!(lines
+            .iter()
+            .any(|l| l.starts_with("JUMP caller answer: item player")));
+        assert!(lines
+            .last()
+            .unwrap()
+            .starts_with("JUMP read-outs: 2 for the real game's console"));
+    }
+
+    #[test]
+    fn expands_into_the_runs_switches() {
+        let s = Situation::parse("room.situation", FILE).unwrap();
+        let d = scratch("expand");
+        let before: Vec<String> = [
+            "--track",
+            "old.track",
+            "--trigger-box",
+            "--track",
+            "older.track",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let out = s.expand(before, &d).unwrap();
+        let track = d.join(TRACK_FILE).to_string_lossy().into_owned();
+        let want: Vec<String> = [
+            "--trigger-box",
+            "--track",
+            track.as_str(),
+            "--then",
+            "QuestOne:1",
+            "--then",
+            "QuestOne:5",
+            "--assume-item-count",
+            "player",
+            "test.esm:00000B01",
+            "3",
+            "--assume-actor-value",
+            "player",
+            "test.esm:00000C01",
+            "100",
+            "--assume-actor-at",
+            "test.esm:00000D01",
+            "test.esm:00000A01",
+            "1",
+            "2",
+            "3@0",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        assert_eq!(out, want);
+        let t = fo4_vm::track::Track::parse(&std::fs::read_to_string(&track).unwrap()).unwrap();
+        assert_eq!(t.points.len(), 1);
+        assert_eq!(t.points[0].pos, [10.0, -20.5, 3.0]);
+        assert_eq!(t.points[0].facing, Some(90.0));
+        // Without a start the switches' own track stays.
+        let s = Situation::parse("s", "osp-situation 1\nstage Q 2\n").unwrap();
+        let out = s
+            .expand(vec!["--track".into(), "own.track".into()], &d)
+            .unwrap();
+        assert_eq!(out, ["--track", "own.track", "--then", "Q:2"]);
+    }
+
+    #[test]
+    fn stamps_the_outputs_once() {
+        let s = Situation::parse("room.situation", FILE).unwrap();
+        let d = scratch("stamp");
+        std::fs::write(d.join("quest-run-census.txt"), "count\t1\n").unwrap();
+        std::fs::write(d.join("play-track.txt"), "0.000 test.esm:00000A01 1 2 3\n").unwrap();
+        let tl = d.join("run.timeline");
+        std::fs::write(&tl, "osp-run-timeline\t1\nnote\tx\n").unwrap();
+        s.stamp(&d, Some(&tl)).unwrap();
+        s.stamp(&d, Some(&tl)).unwrap();
+        let census = std::fs::read_to_string(d.join("quest-run-census.txt")).unwrap();
+        assert!(census.starts_with("JUMP test aid"));
+        assert_eq!(census.matches("JUMP test aid").count(), 1);
+        assert!(census.ends_with("count\t1\n"));
+        let track = std::fs::read_to_string(d.join("play-track.txt")).unwrap();
+        assert!(track.starts_with("# JUMP test aid"));
+        assert_eq!(fo4_vm::track::Track::parse(&track).unwrap().points.len(), 1);
+        let t = std::fs::read_to_string(&tl).unwrap();
+        assert!(t.starts_with("osp-run-timeline\t1\n# JUMP test aid"));
+        assert_eq!(t.matches("JUMP test aid").count(), 1);
+        fo4_scene::timeline::Timeline::parse(&t).unwrap();
+        assert!(s.head("walker\n").starts_with("JUMP test aid"));
+    }
+
+    #[test]
+    fn finds_the_timeline_the_switches_name() {
+        let a: Vec<String> = ["--x", "--timeline", "a.t", "--timeline", "b.t"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        assert_eq!(timeline_of(&a), Some(PathBuf::from("a.t")));
+        assert_eq!(timeline_of(&[]), None);
+    }
+}

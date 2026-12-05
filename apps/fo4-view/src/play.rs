@@ -164,6 +164,9 @@ mod enabled {
         /// `--debug-walk-lines` (a debug tool): the walking world's shapes
         /// near the walker drawn over the picture ([`WalkLines`]).
         pub walk_lines: bool,
+        /// `--play-situation FILE`: the title's first words, so a jumped
+        /// session can never pass for a played one.
+        pub jump: Option<String>,
     }
 
     /// How far from the walker's feet (units) the walking world's shapes
@@ -669,6 +672,17 @@ mod enabled {
             .filter(|l| !l.is_empty() && !l.starts_with('#'))
             .map(String::from)
             .collect();
+        // A jump (`--play-situation FILE`, a test aid): the start's track
+        // and the forced switches go into the run's switches; the window
+        // starts in the situation's cell, facing its heading.
+        let sit = p.switches.situation.as_ref();
+        let switches = match sit {
+            Some(sit) => sit.expand(switches, std::path::Path::new(&p.out))?,
+            None => switches,
+        };
+        if let Some(cell) = sit.and_then(|x| x.start().and(x.window_cell())) {
+            s.cell = cell;
+        }
         let track = switches
             .iter()
             .position(|x| x == "--track")
@@ -683,7 +697,13 @@ mod enabled {
             .ok_or("PlayNoTrack: an empty track")?
             .clone();
         let eye_height = fo4_walk::Params::PROVISIONAL.eye_height;
-        let d: [f64; 3] = std::array::from_fn(|i| s.look[i] - s.eye[i]);
+        let d: [f64; 3] = match sit.and_then(|x| x.start()) {
+            Some((_, _, heading)) => {
+                let h = heading.to_radians();
+                [100.0 * h.cos(), 100.0 * h.sin(), 0.0]
+            }
+            None => std::array::from_fn(|i| s.look[i] - s.eye[i]),
+        };
         s.eye = [first.pos[0], first.pos[1], first.pos[2] + eye_height];
         s.look = std::array::from_fn(|i| s.eye[i] + d[i]);
         let mut args = vec![s.manifest.clone(), "new-game".to_string(), p.out.clone()];
@@ -887,6 +907,7 @@ mod enabled {
             pad,
             hud: p.hud,
             walk_lines: p.walk_lines,
+            jump: sit.map(|x| format!("JUMP {} (test aid, not game behaviour)", x.name)),
         })
     }
 
@@ -1187,7 +1208,10 @@ mod enabled {
         /// The title with the play clock's second (the walker's clock, what
         /// the window draws), not the run's last event's.
         pub fn title_at(&self, clock: f64) -> String {
-            link::title_at(&self.last, clock)
+            match &self.jump {
+                Some(j) => format!("{j} | {}", link::title_at(&self.last, clock)),
+                None => link::title_at(&self.last, clock),
+            }
         }
 
         /// Whether the run's actors are drawn (`--timeline-cast`).
@@ -5560,6 +5584,7 @@ mod enabled {
                 .collect(),
         };
         let prepared = started.elapsed().as_secs_f64();
+        let timeline = fo4_play::situation::timeline_of(&args);
         let (_, counts) =
             fo4_play::new_game_with(args, Some(Box::new(paced)), switches.run_options())?;
         drop(opened);
@@ -5580,6 +5605,10 @@ mod enabled {
             fo4_play::report::track_text(&points),
         )?;
         std::fs::write(dir.join("play.txt"), report)?;
+        // Every output of a jumped run says so.
+        if let Some(sit) = &switches.situation {
+            sit.stamp(dir, timeline.as_deref())?;
+        }
         Ok(counts)
     }
 

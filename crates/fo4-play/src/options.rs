@@ -248,6 +248,11 @@ pub struct Play {
     /// actions held until the stage it sets keep their offset from the
     /// person's activation.
     pub action_offset: bool,
+    /// `--play-situation FILE`: a jump to a situation, a test aid, not game
+    /// behaviour ([`crate::situation`]): the run's switches expanded by it
+    /// ([`crate::situation::Situation::expand`]) and every output stamped
+    /// with its `JUMP` lines ([`crate::situation::Situation::stamp`]).
+    pub situation: Option<crate::situation::Situation>,
 }
 
 /// A record key as the play options take it: `PLUGIN:OBJECTID`, the id in
@@ -434,6 +439,16 @@ impl Play {
                     }
                     _ => return Err(usage.into()),
                 }
+                return Ok(2);
+            }
+            "--play-situation" => {
+                let file = value(1)?;
+                if self.situation.is_some() {
+                    return Err("--play-situation given twice".into());
+                }
+                self.situation = Some(crate::situation::Situation::read(std::path::Path::new(
+                    file,
+                ))?);
                 return Ok(2);
             }
             "--play-elevator-also-with" => {

@@ -69,6 +69,11 @@
 //! The play options are read by the library (`fo4_play::options::Play`, the
 //! window's scripted run reads them there too), which also builds the
 //! walker and writes the switch lines of `play.txt`.
+//! `--play-situation FILE` jumps to a situation, a test aid, not game
+//! behaviour (`fo4_play::situation`, `spec/play.md`, Jumping to a
+//! situation): its start replaces the switches' `--track` by a one-point
+//! track in OUT_DIR, its stages and answers are added to the switches, and
+//! every output starts with its `JUMP` lines.
 //! `--probe-ray X Y Z HEADING PITCH REACH --probe-ref KEY` prints what a ray
 //! from that eye meets and where the reference's collision is, then stops
 //! (an aid for choosing where an input aims).
@@ -175,6 +180,12 @@ fn run() -> Result<(), E> {
         (None, [m, i, o]) => (m.clone(), Some(i.clone()), o.clone()),
         _ => return Err(usage.into()),
     };
+    // A jump (`--play-situation FILE`, a test aid): the start's track and
+    // the forced switches go into the run's switches.
+    let switches = match &play.situation {
+        Some(sit) => sit.expand(switches, Path::new(&out))?,
+        None => switches,
+    };
     let track_file = switches
         .iter()
         .position(|x| x == "--track")
@@ -182,6 +193,7 @@ fn run() -> Result<(), E> {
         .ok_or("the new-game switches need --track FILE (its first point is the start)")?;
     let track = fo4_vm::track::Track::parse(&std::fs::read_to_string(track_file)?)?;
     std::fs::create_dir_all(&out)?;
+    let timeline = fo4_play::situation::timeline_of(&switches);
     let mut args = vec![manifest.clone(), "new-game".to_string(), out.clone()];
     args.extend(switches);
     let args = play.run_args(args);
@@ -232,6 +244,10 @@ fn run() -> Result<(), E> {
         )?;
     }
     std::fs::write(Path::new(&out).join("play.txt"), report)?;
+    // Every output of a jumped run says so.
+    if let Some(sit) = &play.situation {
+        sit.stamp(Path::new(&out), timeline.as_deref())?;
+    }
     Ok(())
 }
 

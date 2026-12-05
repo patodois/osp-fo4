@@ -32,6 +32,16 @@ Where the work currently stops and what to do next: `docs/next-steps.md`. Update
 Format layouts, their sources and the rule registry are indexed in
 [spec/README.md](spec/README.md).
 
+## Jumps to a situation (test aids)
+
+A situation file (`crates/fo4-play/src/situation.rs`, `--play-situation` in `play_run` and the window,
+`scripts/windows/play.ps1 -Situation`; spec/play.md, Jumping to a situation) starts a run at a place and a state.
+It is a test aid, never game behaviour: every output of a jumped run carries `JUMP` lines and the window's title
+says so; never compare a jumped run's output with a played run's as if both were played. A directive with no
+engine state behind it is reported as `not applied`: when a mechanic gains its state, make the directive apply it
+and change its row in `docs/unmeasured.md`. Situation files name records and stay outside the repository; tests
+use `examples/synthetic.situation` and synthetic records.
+
 ## Rules of evidence
 
 - A **format fact** needs a public source: cite the URL and its exact scope in

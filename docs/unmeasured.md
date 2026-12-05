@@ -165,6 +165,21 @@ run's actors drawn as their characters; how they stand and move is the rules of 
 cannot draw stands as a slim slate-grey post with a pale cap, 12 units wide, instead of the 40-unit magenta box:
 presentation, nothing about the actor).
 
+## A jump (`--play-situation`): test aids
+
+A situation file (spec/play.md, Jumping to a situation) is a test aid: what a jumped run shows is never the game's
+behaviour, and its outputs say so in `JUMP` lines. What a jump assumes, none of it measured:
+
+| What | Assumption (ours) | Measurement that could refute it |
+| --- | --- | --- |
+| Directive start | The player stands at the point, facing the heading, at second 0, after the new game's start jobs; nothing that a played run did before is done | the same situation in the real game (console `coc` and `setpos`) compared with a played run to that place |
+| Directive start heading | The console's `setangle z` takes `(90 - HEADING) mod 360` (the engine's 0 is +X, 90 is +Y) | `player.getangle z` after the harness's jump against the heading given |
+| Directive stage | A stage forced from outside any script (`--then`) leaves the state the game's `setstage` leaves | the harness's JUMP read-outs (`getstage`, `getstagedone`, `getquestrunning`, objectives) against the engine's timeline after the same stage |
+| The start jobs | The quests a jumped run's new game starts are the engine's start jobs, the same as a played run's | `getquestrunning` of each after a jump from the menu (`--jump-from-menu`) |
+| Directives item, av | Caller answers only: the scripts that ask read the number; nothing holds the item or the value | an inventory and an actor-value store (not built) |
+| Directive actor | The actor stands there from second 0 (`--assume-actor-at`), whatever its package would do | the actor's position read in the real game after the jump |
+| Directives level, global, perk, faction, lock, unlock, weather, hour, seek | Not applied: no such state yet; the run goes on without them | (when the state exists) the same read-outs on both sides |
+
 ## The pad (`--play-pad`)
 
 The pad's key map (spec/play.md, The person's input, The pad) is viewer policy and no rule: the dead zones (0.24

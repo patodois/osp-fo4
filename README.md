@@ -457,6 +457,45 @@ saved until the window closes (up to 48 seconds there).
 `FO4_VIEW_FRAME_PARTS=MS` (measurement only) prints, for each frame of MS
 milliseconds or more, where its time went between Bevy's render sets.
 
+#### Jump to a situation (a test aid)
+
+A situation file starts a run at a place and a state without playing up
+to it: a start (space, position, heading), forced quest stages, and items,
+actor values, a level, placed actors and the like (spec/play.md, Jumping to
+a situation; `examples/synthetic.situation`). **A jump is a test aid,
+never game behaviour**: every output of a jumped run starts with `JUMP`
+lines saying what was forced, and the window's title starts with `JUMP`.
+What the engine has no state for yet (the level, globals, perks, factions,
+locks, weather, the hour) is reported as `not applied`, never dropped. Your
+situation files name game records: keep them outside the repository.
+
+```sh
+# Mac (zsh), headless: the run's switches file as usual (one argument a line, # notes left out),
+# the situation as a play option
+cargo run --release -p fo4-play --example play_run -- MANIFEST INPUT --play-stand 0.1 \
+  --play-situation ~/fo4-situations/room.situation OUT -- ${(f)"$(grep -v '^#' SWITCHES_FILE)"}
+# Mac, window: the local and preset files as usual, plus
+#   --play-situation ~/fo4-situations/room.situation
+```
+
+```powershell
+# Windows
+.\scripts\windows\play.ps1 -LocalArgs "$env:LOCALAPPDATA\osp-fo4\opening\opening.local.args" -Situation C:\fo4-situations\room.situation
+```
+
+With `play_setup`'s files, a situation with a `start` line stands in for
+the missing start cell, pose and track (`MISSING.txt` item 2): `play.ps1
+-Situation` no longer refuses for that `# missing:` line, but it still
+refuses for the other two (the named platforms and the person's doors,
+items 10 and 11), which a situation does not give. Its `stage` lines can
+stand for the opening's start and character creation's end (items 1 and 3),
+as test aids. Headless, `play_run` runs a jump with `play_setup`'s manifest
+and switches once the lines that need the three records the game picks
+(item 4) are taken out. The measuring harness
+(`osp-f4se-measure`, experiment `JUMP`) turns the same file into console
+commands for the real game, so both sides can be compared from the same
+situation.
+
 ### Command-line tool
 
 `fo4-unpack` reports on an installation without rendering: `inventory`,

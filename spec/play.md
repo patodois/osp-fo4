@@ -4148,6 +4148,75 @@ not give it and what the play loses, and the local file carries a `# missing:` l
 
 Measured on the Mac's and the Windows machine's data: see `docs/next-steps.md`, the Windows step 4.
 
+## Jumping to a situation (`--play-situation`, a test aid)
+
+A situation file puts a run at a place and a state without playing up to it. **It is a test aid, never game
+behaviour**: nothing a jumped run shows may be read as what the game does there, and every output says it was
+jumped. The format (`fo4_play::situation`, version 1; `examples/synthetic.situation` is a synthetic example):
+
+```text
+osp-situation 1
+# one directive a line; # starts a comment
+label TEXT                  a name, shown in the JUMP lines
+start SPACE X Y Z HEADING   the start (the track's one point); HEADING in degrees, 0 along +X, 90 along +Y
+cell CELL                   the window's start cell (else SPACE)
+stage QUEST N               a stage forced from outside any script, in the file's order
+item HOLDER ITEM N          an item count (HOLDER: player or a reference)
+av HOLDER AV N              an actor value
+level N                     the player's level
+actor REF SPACE X Y Z       a placed actor moved there at second 0
+global GLOBAL VALUE         a global's value
+perk PERK                   a perk the player has
+faction REF FACTION RANK    a faction rank
+lock REF LEVEL / unlock REF a lock
+weather WEATHER             the weather
+hour H                      the game hour
+seek RECORD SECONDS         a later start in a recorded input
+read WHAT ...               a read-out for the real game's console (the measuring harness)
+```
+
+A record is `plugin:XXXXXXXX`, optionally `/EDITOR_ID` (the console takes editor ids for cells and actor values);
+a quest is its editor id, as `--then` takes it. A file names game records, so it lives outside the repository,
+like the local argument files. At most 64 KiB and 4096 directives; an unknown directive, a bad number or a second
+`start` is refused with its line.
+
+What each directive does in the engine today, in the file's order:
+
+| Directive | In the run |
+| --- | --- |
+| `start` | every `--track` of the switches is replaced by a one-point track (`jump-track.txt` in the output folder): the start; the window starts in that space at that point, facing the heading |
+| `stage` | `--then QUEST:N` (after the start jobs, in order) |
+| `actor` | `--assume-actor-at REF SPACE X Y Z@0` |
+| `item`, `av` | `--assume-item-count`, `--assume-actor-value`: caller answers to the scripts that ask, no state holds them (no inventory, no actor-value store yet) |
+| `cell` | the window's start cell; headless, nothing |
+| `level`, `global`, `perk`, `faction`, `lock`, `unlock`, `weather`, `hour` | **not applied: no such state yet**; each is reported, none dropped in silence |
+| `seek` | not applied: the window's own `--play-keys-after RECORD --play-from SECONDS` give a later start |
+| `read` | nothing (counted in one line): the real game's console reads it; the engine's outputs hold its own answer |
+
+The JUMP lines (each one line, no tab): `JUMP test aid, not game behaviour: situation NAME sha256 HEX (LABEL)`,
+then `JUMP forced: LINE -> SWITCHES`, `JUMP caller answer: LINE -> SWITCHES (why)`, `JUMP window: LINE (why)`,
+`JUMP not applied: LINE (no such state yet)` and `JUMP read-outs: N ...`. They head `play.txt`, the quest reports
+(`quest-run-*.txt`), `play-track.txt` (as `#` lines) and the timeline (as `#` lines after its first line, which
+timeline readers skip). The window's title starts `JUMP NAME (test aid, not game behaviour) |`.
+
+- Headless: `play_run MANIFEST INPUT [play options] --play-situation FILE OUT -- SWITCHES`; the situation counts as
+  a play option, so `replay.ps1` passes it again. A run without `--play-situation` writes the
+  same bytes as before (checked on a record of 537 s).
+- Window: `fo4-view ... --play-situation FILE` with `--play-keys` or `--play-input`. On Windows,
+  `scripts/windows/play.ps1 -LocalArgs FILE -Situation FILE` copies the file into the session (`situation.txt`).
+- With `play_setup`'s files: a situation's `start` gives what `MISSING.txt` item 2 stands for (the start cell, eye,
+  look and the run's track), so `play.ps1 -Situation` does not refuse that `# missing:` line and gives the window
+  the situation's cell; it still refuses for items 10 and 11 (the named platforms, the person's doors), which no
+  directive gives. `stage` lines can stand for item 1 (the opening's `--then QUEST:0`) and item 3 (character
+  creation's end) by naming those stages. All of these then come from the file as test aids, not from a rule over
+  the data. Item 4 (three records the executable picks) is not a directive: the run still refuses the lines that
+  need it (take them out, as `MISSING.txt` says); with them out, `play_run` ran a jump on the Mac's generated
+  manifest and switches (129 stages in 40 s standing still).
+
+The real game: the measuring harness (`osp-f4se-measure`, `tools/situation.py`, experiment `JUMP`) turns the same
+file into console commands (`coc`, `player.setpos`, `player.setangle`, `setstage`, ...; the read-outs as `getstage`,
+`getquestrunning`, `player.getpos` ...). The console's angle is assumed to be `(90 - HEADING) mod 360`, not measured.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;
