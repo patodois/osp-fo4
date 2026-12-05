@@ -89,6 +89,13 @@ unicode-ident and, for other
 targets, js-sys, linux-raw-sys, wasm-bindgen and its macro crates, web-sys,
 windows-link and windows-sys.
 
+Since the Windows step the viewer declares `gip-pad` for macOS only
+(`[target.'cfg(target_os = "macos")'.dependencies]`): on other systems the
+feature `pad` builds without a pad reader and `--play-pad` is refused with
+the reason, so no package above is built there. For that step the published
+package's manifest was read for which of its dependencies are macOS-only;
+nothing of it is copied.
+
 ## Cargo dependencies
 
 Versions and declared licenses from offline locked Cargo metadata. The first-party

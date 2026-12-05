@@ -70,17 +70,14 @@ pub enum Wanted {
 pub fn open(w: Wanted) -> Result<Box<dyn PadSource>, String> {
     match w {
         Wanted::Fake(f) => Ok(Box::new(f)),
-        #[cfg(feature = "pad")]
+        #[cfg(all(feature = "pad", target_os = "macos"))]
         Wanted::Device { reset } => Ok(Box::new(GipPad::spawn(reset)?)),
-        #[cfg(not(feature = "pad"))]
-        Wanted::Device { reset } => Err(format!(
-            "{} needs a viewer built with --features pad",
-            if reset {
-                "--play-pad"
-            } else {
-                "--play-pad-no-reset"
-            }
-        )),
+        #[cfg(not(all(feature = "pad", target_os = "macos")))]
+        Wanted::Device { reset } => Err(crate::cli::pad_device_refused(if reset {
+            "--play-pad"
+        } else {
+            "--play-pad-no-reset"
+        })),
     }
 }
 
@@ -110,7 +107,7 @@ impl Status {
 }
 
 /// The report bits of the buttons the key map reads, found by name.
-#[cfg(any(feature = "pad", test))]
+#[cfg(any(all(feature = "pad", target_os = "macos"), test))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Buttons {
     pub a: u16,
@@ -119,7 +116,7 @@ pub struct Buttons {
     pub view: u16,
 }
 
-#[cfg(any(feature = "pad", test))]
+#[cfg(any(all(feature = "pad", target_os = "macos"), test))]
 impl Buttons {
     /// The bits of A, B, Menu (or Start) and View (or Back, Select) in a
     /// table of (bit, name), names compared without case; an error naming
@@ -150,13 +147,13 @@ impl Buttons {
 /// A GIP pad read by `gip_pad::PadReader` on its own thread (it resets
 /// the pad over USB unless asked not to, and claims it: one program at a
 /// time). Dropped with the window's app, after the run is closed.
-#[cfg(feature = "pad")]
+#[cfg(all(feature = "pad", target_os = "macos"))]
 pub struct GipPad {
     reader: gip_pad::PadReader,
     buttons: Buttons,
 }
 
-#[cfg(feature = "pad")]
+#[cfg(all(feature = "pad", target_os = "macos"))]
 impl GipPad {
     /// The button names first (nothing touches the device if one is
     /// missing), then the reader.
@@ -171,7 +168,7 @@ impl GipPad {
     }
 }
 
-#[cfg(feature = "pad")]
+#[cfg(all(feature = "pad", target_os = "macos"))]
 impl PadSource for GipPad {
     fn poll(&mut self, _clock: f64) -> PadPoll {
         let Some(p) = self.reader.latest() else {
@@ -228,11 +225,16 @@ mod tests {
         assert_eq!(w.poll(0.0), b);
     }
 
-    #[cfg(not(feature = "pad"))]
+    #[cfg(not(all(feature = "pad", target_os = "macos")))]
     #[test]
     fn the_device_needs_the_pad_feature() {
         let e = open(Wanted::Device { reset: true }).err().unwrap();
-        assert!(e.contains("--features pad"), "{e}");
+        assert_eq!(e, crate::cli::pad_device_refused("--play-pad"));
+        if cfg!(target_os = "macos") {
+            assert!(e.contains("--features pad"), "{e}");
+        } else {
+            assert!(e.contains("only on macOS"), "{e}");
+        }
     }
 
     #[test]
@@ -275,7 +277,7 @@ mod tests {
 
     /// The pad library's own table names every button the key map reads
     /// (its constant only: no reader is built).
-    #[cfg(feature = "pad")]
+    #[cfg(all(feature = "pad", target_os = "macos"))]
     #[test]
     fn the_pad_librarys_buttons_have_the_names() {
         let b = Buttons::resolve(&gip_pad::BUTTONS).unwrap();

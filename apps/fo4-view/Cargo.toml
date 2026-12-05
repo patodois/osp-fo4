@@ -30,9 +30,6 @@ fo4-vm = { path = "../../crates/fo4-vm", optional = true }
 # Only with `--features script-event` (`--play-run`): the run driven by the
 # walker (spec/play.md).
 fo4-play = { path = "../../crates/fo4-play", optional = true }
-# Only with `--features pad` (`--play-pad`): the owner's GIP pad reader,
-# MIT OR Apache-2.0 (THIRD_PARTY.md, The viewer's pad).
-gip-pad = { version = "0.4.0", optional = true }
 # Bevy already depends on `half`; used here for f32 -> f16 texture upload.
 half = { version = "2", default-features = false }
 bevy = { version = "0.20", default-features = false, features = [
@@ -48,6 +45,13 @@ bevy = { version = "0.20", default-features = false, features = [
   "keyboard",
   "mouse",
 ] }
+
+# Only with `--features pad` (`--play-pad`) and only on macOS: the owner's
+# GIP pad reader, MIT OR Apache-2.0 (THIRD_PARTY.md, The viewer's pad). On
+# other systems the feature builds without a pad reader and `--play-pad`
+# is refused with the reason (`pad::DEVICE`).
+[target.'cfg(target_os = "macos")'.dependencies]
+gip-pad = { version = "0.4.0", optional = true }
 
 # The play data thread's CPU clock (`thread_clock`): already in the lock
 # through Bevy's platform crates; MIT OR Apache-2.0 (THIRD_PARTY.md).

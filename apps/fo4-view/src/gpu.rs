@@ -89,6 +89,53 @@ pub fn frame_sleep_ms() -> Option<u64> {
         .filter(|ms| *ms > 0)
 }
 
+/// `FO4_VIEW_WINDOW=WIDTHxHEIGHT[,novsync]` (measurement only): the
+/// window's size in logical pixels instead of Bevy's 1280x720 (the
+/// system's display scaling applies) and, with `novsync`, frames presented
+/// without waiting for the display, to read how long a frame takes past
+/// the display's rate. `novsync` alone keeps the size. Nothing drawn or
+/// run changes but the frame's size and pace.
+pub fn window_env() -> Option<(Option<[u32; 2]>, bool)> {
+    window_setting(&std::env::var("FO4_VIEW_WINDOW").ok()?)
+}
+
+/// [`window_env`]'s text: `None` when it does not read.
+pub fn window_setting(text: &str) -> Option<(Option<[u32; 2]>, bool)> {
+    let mut size = None;
+    let mut novsync = false;
+    for part in text.split(',').map(str::trim) {
+        if part.eq_ignore_ascii_case("novsync") {
+            novsync = true;
+            continue;
+        }
+        let (w, h) = part.split_once(['x', 'X'])?;
+        let (w, h) = (w.trim().parse::<u32>().ok()?, h.trim().parse::<u32>().ok()?);
+        if w == 0 || h == 0 || w > 16384 || h > 16384 || size.is_some() {
+            return None;
+        }
+        size = Some([w, h]);
+    }
+    Some((size, novsync))
+}
+
+/// The window the viewer opens: titled, sized and paced as
+/// [`window_env`] asks, else Bevy's defaults.
+fn primary_window() -> Window {
+    let mut w = Window {
+        title: "fo4-view".into(),
+        ..default()
+    };
+    if let Some((size, novsync)) = window_env() {
+        if let Some([x, y]) = size {
+            w.resolution = bevy::window::WindowResolution::new(x, y);
+        }
+        if novsync {
+            w.present_mode = bevy::window::PresentMode::AutoNoVsync;
+        }
+    }
+    w
+}
+
 /// Bytes before the copied depth in [`SoftDepthBuffer`]: its header (width,
 /// height, words a row, 1 when the depth below is this frame's) padded to
 /// the copy offset alignment.
@@ -2206,10 +2253,7 @@ pub fn window(
         app.insert_resource(walk);
     }
     app.add_plugins(DefaultPlugins.set(WindowPlugin {
-        primary_window: Some(Window {
-            title: "fo4-view".into(),
-            ..default()
-        }),
+        primary_window: Some(primary_window()),
         ..default()
     }))
     .add_plugins(ViewerPlugin)
@@ -5499,10 +5543,7 @@ pub fn window_stream(
     .add_plugins(
         DefaultPlugins
             .set(WindowPlugin {
-                primary_window: Some(Window {
-                    title: "fo4-view".into(),
-                    ..default()
-                }),
+                primary_window: Some(primary_window()),
                 ..default()
             })
             .set(stream_pbr()),
@@ -5882,6 +5923,18 @@ mod churn_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_window_setting_reads_a_size_and_novsync() {
+        assert_eq!(window_setting("960x540"), Some((Some([960, 540]), false)));
+        assert_eq!(
+            window_setting("1280X720, novsync"),
+            Some((Some([1280, 720]), true))
+        );
+        assert_eq!(window_setting("novsync"), Some((None, true)));
+        for bad in ["", "960", "0x540", "960x540,1280x720", "fast"] {
+            assert_eq!(window_setting(bad), None, "{bad}");
+        }
+    }
     use super::*;
 
     /// The surface shader takes no screen derivative of the f32 world

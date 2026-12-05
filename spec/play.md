@@ -675,7 +675,8 @@ looks where the person looks at once and stands at the walker's eye, which the w
 wait (each tick while it walks).
 
 **The pad (`--play-pad`).** Viewer policy, no rule; none of it is measured game behaviour (`docs/unmeasured.md`).
-With `--play-pad` (a viewer built with `--features pad`) the window also reads a GIP pad over USB (the `gip-pad`
+With `--play-pad` (a viewer built with `--features pad`, on macOS only: elsewhere the switch is refused and the
+keyboard and mouse play, `cli::PAD_DEVICE`) the window also reads a GIP pad over USB (the `gip-pad`
 crate's reader, on its own thread; `crate::pad`), and turns it into the same held keys, looks and presses the key
 map gives (`crate::person`), so the recording keeps its format and a pad session replays as a keyboard session
 does. The numbers are our choice: the left stick past a radial dead zone of 0.24 (its length rescaled from there to

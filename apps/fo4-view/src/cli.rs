@@ -199,6 +199,9 @@ usage:
       With FO4_VIEW_FRAME_SLEEP_MS=N (measurement only) every frame waits N
       milliseconds more, for a run at a lower frame rate (One step for
       everything that moves: the same record gives the same run).
+      With FO4_VIEW_WINDOW=WIDTHxHEIGHT[,novsync] (measurement only) the
+      window opens at that size in logical pixels instead of 1280x720 and,
+      with novsync, presents frames without waiting for the display.
       The E prompt ends with (not drawn) when what it names is a placement
       a load left out.
       --args FILE reads more arguments from FILE, one per line (# starts a
@@ -874,6 +877,22 @@ pub struct WindowDebug {
     pub shots: Option<String>,
 }
 
+/// Whether this viewer can read a pad device: built with `--features pad`
+/// on macOS, the only system the `gip-pad` reader is built for here.
+pub const PAD_DEVICE: bool = cfg!(all(feature = "pad", target_os = "macos"));
+
+/// Why `flag` cannot open a pad device in this viewer (`PAD_DEVICE` false).
+pub fn pad_device_refused(flag: &str) -> String {
+    if cfg!(target_os = "macos") {
+        format!("{flag} needs a viewer built with --features pad")
+    } else {
+        format!(
+            "{flag}: the pad reader is built only on macOS; on this system \
+             the keyboard and mouse play (no pad input here yet)"
+        )
+    }
+}
+
 /// Free-fly defaults: plain viewer settings with no claim about the game.
 pub const DEFAULT_FLY: FlySettings = FlySettings {
     speed: 300.,
@@ -1326,8 +1345,8 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     if play_pad.is_some() && !play_keys {
         return Err("--play-pad needs --play-keys (the pad plays with the keyboard)".into());
     }
-    if play_pad.is_some() && !cfg!(feature = "pad") {
-        return Err("--play-pad needs a viewer built with --features pad".into());
+    if play_pad.is_some() && !PAD_DEVICE {
+        return Err(pad_device_refused("--play-pad"));
     }
     if play_keys_after.is_some() && (!play_keys || play_from.is_none()) {
         return Err(
@@ -2159,13 +2178,13 @@ mod tests {
             }
         };
         assert_eq!(pad("--play-keys"), Ok(None));
-        if cfg!(feature = "pad") {
+        if PAD_DEVICE {
             assert_eq!(pad("--play-keys --play-pad"), Ok(Some(true)));
             assert_eq!(pad("--play-keys --play-pad-no-reset"), Ok(Some(false)));
             assert_eq!(pad("--play-keys --play-pad --play-pad"), Ok(Some(true)));
         } else {
             let e = pad("--play-keys --play-pad").unwrap_err();
-            assert!(e.contains("--features pad"), "{e}");
+            assert_eq!(e, pad_device_refused("--play-pad"));
         }
         for bad in [
             "--play-pad",
