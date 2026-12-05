@@ -75,6 +75,55 @@ pub fn changes(before: &Kinds, now: &Kinds) -> Vec<(String, i64, i64, u64)> {
     out
 }
 
+/// `FO4_VIEW_WRITE_CHURN=N[,BYTES]` (measurement only): N writes of BYTES
+/// (default 256) into one small buffer of the viewer's every frame, each
+/// through the queue as Bevy writes its own per-frame buffers, to measure
+/// what one such write costs the process over time. Nothing is drawn
+/// differently.
+pub fn churn() -> Option<(u32, u64)> {
+    let v = std::env::var("FO4_VIEW_WRITE_CHURN").ok()?;
+    let mut w = v.split(',');
+    let n = w.next()?.trim().parse::<u32>().ok().filter(|n| *n > 0)?;
+    let bytes = match w.next() {
+        Some(b) => b
+            .trim()
+            .parse::<u64>()
+            .ok()
+            .filter(|b| *b >= 4 && b % 4 == 0)?,
+        None => 256,
+    };
+    Some((n, bytes))
+}
+
+/// The writes of [`churn`], a system of the last schedule.
+pub fn churn_writes(
+    n: u32,
+    bytes: u64,
+) -> impl FnMut(
+    Option<Res<RenderDevice>>,
+    Option<Res<bevy::render::renderer::RenderQueue>>,
+    Local<Option<bevy::render::render_resource::Buffer>>,
+) {
+    move |device, queue, mut buffer| {
+        let (Some(device), Some(queue)) = (device, queue) else {
+            return;
+        };
+        let b = buffer.get_or_insert_with(|| {
+            device.create_buffer(&bevy::render::render_resource::BufferDescriptor {
+                label: Some("fo4-view write churn"),
+                size: bytes,
+                usage: bevy::render::render_resource::BufferUsages::COPY_DST
+                    | bevy::render::render_resource::BufferUsages::STORAGE,
+                mapped_at_creation: false,
+            })
+        });
+        let data = vec![0u8; bytes as usize];
+        for _ in 0..n {
+            queue.write_buffer(b, 0, &data);
+        }
+    }
+}
+
 fn mib(b: f64) -> f64 {
     b / (1024.0 * 1024.0)
 }
