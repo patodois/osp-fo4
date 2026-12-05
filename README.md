@@ -362,8 +362,9 @@ cosine).
 
 The first live session on such a machine lost the graphics device after about
 three minutes (graphics memory grew every frame on Direct3D 12); the cause is
-fixed and a 16-minute record now replays in the window to its end. Sessions
-longer than that are not verified yet.
+fixed: a live session of 30 minutes at 960x540 now ends cleanly with Escape
+(about 52 frames a second in the opening's house, about 29 outdoors) and its
+record replays to `REPLAY ...: SAME` in Windows PowerShell 5.1 and PowerShell 7.
 
 What to expect: the window uses Direct3D 12 (set `WGPU_BACKEND=vulkan`
 to try Vulkan; one integrated GPU's Vulkan driver crashed while the window
