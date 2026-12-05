@@ -270,6 +270,22 @@ alignment, so no per-frame intermediate buffer is made. The pad reader stays mac
 Windows pad source behind the same commands (records unchanged), and the frame rate on an integrated GPU, where the
 play window is bound by the GPU (`FO4_VIEW_WINDOW` and `--texture-cap` are the settings that help today).
 
+Windows step 2: the first live session on the Windows machine (an integrated GPU sharing 8 GB, Direct3D 12) lost the
+graphics device after about four minutes. Measured at 960x540 with `FO4_VIEW_MEMORY` (wgpu's allocator by label and
+wgpu's live objects by kind) and the process's counters: with indirect draws the process's GPU shared memory grew
+7.9 MB/s (about 220 KB a frame) while the allocator's total and every object count held flat, and the device was lost
+at 3.6 GB; with the scene's camera drawing directly it still grew about 1.2 MB/s and a 16-minute replay lost the device
+at the same 3.6 GB after 13 minutes; with wgpu's indirect-call validation left out as well (Bevy keeps it for
+Direct3D 12 only, where an indirect draw needs it: with indirect draws and no validation the picture lost surfaces) the
+still window held within 0.1 MB/s. So on Windows every camera of the window draws directly and the validation is
+left out (`gpu::no_indirect`, `FO4_VIEW_NO_INDIRECT=0` restores both), at about 57 frames a second instead of 36 there.
+The same 16-minute replay then ran to its end at 44 frames a second, GPU shared memory at most 2.3 GB, rising only
+while the walk loaded new ground (2.10 GB at 8 minutes, 2.20 GB at 16).
+Also: a lost device or a closed window writes the record's `closed` line and fails `play.ps1` with a `FAILED:` line;
+`replay.ps1` runs in Windows PowerShell 5.1 and 7 and gives `CUT` for an older record without that line;
+`FO4_VIEW_RENDER=WxH` draws the scene smaller and scales it to the window; the title says the scene is loading. Open:
+the CPU-built instance path (`FO4_VIEW_CPU_INSTANCES=1`) drew no opaque surfaces in a synthetic test on the Mac too.
+
 Eighteenth-session fixes: the play preset draws the cast with `--actor-template-bits` and `--actor-leveled-seed 1`
 (owner's order; pending, on `docs/unmeasured.md`), and keeps an actor drawn at the walker clear of it
 (`play_cast_kept_clear_of_walker_v1`); a held door's E confirms `held`; the `Go back` cue follows the walker's
