@@ -28,6 +28,7 @@ pub mod pick;
 pub mod report;
 pub mod route;
 mod run;
+pub mod setup;
 pub mod state;
 pub mod step;
 pub mod waits;

@@ -661,10 +661,12 @@ mod enabled {
     /// run.
     pub fn start(p: &crate::cli::Play, s: &mut crate::cli::Scene) -> Result<PlayRun, String> {
         let text = std::fs::read_to_string(&p.run).map_err(|e| format!("{}: {e}", p.run))?;
+        // Lines starting with # are notes (the labels play_setup writes), as
+        // in --args files.
         let switches: Vec<String> = text
             .lines()
             .map(str::trim)
-            .filter(|l| !l.is_empty())
+            .filter(|l| !l.is_empty() && !l.starts_with('#'))
             .map(String::from)
             .collect();
         let track = switches

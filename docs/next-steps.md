@@ -313,6 +313,30 @@ the worst street gap grew from 2.8 to 4.4 s, so the cost is per asset or in the 
 the cost inside the asset preparation (Bevy's tracing spans), then spread or pre-create it. The title now keeps
 the loading text until the play clock first runs and says the outputs are being saved after Escape.
 
+Windows step 4: `play_setup DATA OUT` (`fo4-play`, `setup`; `scripts/windows/setup.ps1`) writes a newcomer's local
+files from their own data, outside the repository (spec/play.md, The local files from the person's own data). In
+`fo4-play` beside `play_run`, whose files it writes, and because it reads the quests with `fo4-plugin`. The earlier
+hand-made switches file's 165 entries: 1 by a rule over the data (the quests whose stage log entries read condition
+function 70; the rule gives 8 quests on the Mac's data, the hand file named 1 of them), 78 that name no record (66
+readings that are pending rules, 11 assumptions, 1 report; written, labelled), 86 chosen by hand with no rule found
+(not written: the opening's start, character creation's end, three records the executable picks by name, the
+furniture graph's sit events, the track, 9 timed acts of the person, 22 animation events, 9 dialogue choices and
+checks, 2 actor moves, 1 graph event, 35 gates of timed acts, the robot quest's line read by the player's sex). The
+local file's 17 entries: 4 written (manifest, data folder, the run's file and output folder), 13 not (the start cell,
+pose, the six platforms, the also-with pair, the door and the two activations). The manifest's rule (the fixed
+masters' archives by name, ours) gives the hand profile's 62 mounts less the 26 Creation Club archives, in the same
+order. Measured on the Mac, headless (`play_run`): with the generated manifest, the s5-A record (250 stages) and the
+record to the surface (279 stages) keep every output byte for byte but `play.txt`'s timings (so the Creation Club
+archives play no part in them); with the rule's 8 quests in place of the hand file's 1, the same; with the generated
+switches file and the 86 hand entries appended, the same. The generated files alone do not run (`play_run`: no
+track); given back only the start, the track, the three engine-picked records and character creation's end (and the
+hand local file), s5-A keeps its first 187 stages in order and the surface record its first 188, both stop after
+the opening's stage 460 (698 and 659 s; the descent that the hand file's timed acts and events carry), each sets one
+stage late in the run that the hand-made run never sets, and the tracks part at 763 and 690 s. Open: a rule for the
+start (the executable starts the opening's quest; nothing in the records names it), for the platforms the walk rides,
+and for the acts the hand file times; until then the play cannot start from generated files alone, and `play.ps1`
+says so.
+
 Eighteenth-session fixes: the play preset draws the cast with `--actor-template-bits` and `--actor-leveled-seed 1`
 (owner's order; pending, on `docs/unmeasured.md`), and keeps an actor drawn at the walker clear of it
 (`play_cast_kept_clear_of_walker_v1`); a held door's E confirms `held`; the `Go back` cue follows the walker's

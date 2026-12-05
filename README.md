@@ -293,6 +293,28 @@ events 10 and 15 s after your use of the console), not all at once.
 `play_run` with that file, the preset's play options and the same new-game
 switches replays the same run.
 
+`play_setup` writes what it can of these files from your own game data,
+outside the repository ([play](spec/play.md#the-local-files-from-the-persons-own-data-play_setup)):
+
+```sh
+cargo run --release -p fo4-play --example play_setup -- "/path/to/Fallout 4/Data" ~/fo4-opening
+```
+
+It writes `manifest.json` (the game's fixed masters your folder holds and
+the archives named after each; Creation Club content, mods and loose files
+left out), `opening.run.args` (the run's switches that name no record,
+each labelled as a pending rule or an assumption of ours, and the quests a
+rule over your records gives), `opening.local.args`, `MISSING.txt` and
+`setup.txt`, and refuses data it does not know (another game build's
+headers or archives, a language other than English). **It cannot yet write
+everything the play needs**: the opening's start, the start cell and pose
+and the run's track, the end of character creation, three records the game
+itself picks by name, the person's acts and dialogue choices the earlier
+runs wrote by hand, and the named platforms have no rule over the data yet,
+so they are not written (no record id is kept in the repository to fill
+them). `MISSING.txt` lists each with what the play loses without it; the
+window cannot start from these files alone.
+
 The preset turns on pending rules: assumptions that let the opening be
 played, **not measured game behaviour**. [docs/unmeasured.md](docs/unmeasured.md)
 lists each of its switches with its rule; nothing they produce may be
@@ -319,13 +341,24 @@ repository:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass   # lets this window run the scripts
-.\scripts\windows\build.ps1                  # the window and play_run, release
-.\scripts\windows\play.ps1 -LocalArgs opening.local.args
+.\scripts\windows\build.ps1                  # the window, play_run and play_setup, release
+.\scripts\windows\setup.ps1                  # your local files, from your Data folder
+.\scripts\windows\play.ps1 -LocalArgs "$env:LOCALAPPDATA\osp-fo4\opening\opening.local.args"
 .\scripts\windows\replay.ps1                 # the newest session, headless
 ```
 
+`setup.ps1 [-Data DIR] [-Out DIR]` runs `play_setup` (above) on the `Data`
+folder it finds as `play.ps1` does and writes into `-Out`, by default
+`%LOCALAPPDATA%\osp-fo4\opening`. **Today `play.ps1` refuses those files**:
+the local file still carries a `# missing:` line for each thing your data
+does not give by a rule (`MISSING.txt` beside it), and the play cannot
+start without them. From a clean clone a newcomer can build and write the
+manifest and the labelled switches; the play itself needs the missing
+lines, from your own notes.
+
 `build.ps1` writes `target\fo4-view\release\fo4-view.exe` (built with
-`--features script-event`) and `target\release\examples\play_run.exe`;
+`--features script-event`), `target\release\examples\play_run.exe` and
+`play_setup.exe`;
 the first build fetches the crates and is long (about 28 minutes on a
 two-core laptop-class processor with 8 GB, peak 1.6 GB for the compilers).
 `play.ps1` finds the `Data` folder from `-Data DIR`, else `FO4_DATA`, else
@@ -393,9 +426,11 @@ clock standing).
 
 What the repository cannot give you: the record ids your local argument
 file names (the start cell, the named platforms, the doors and the
-activations), the start pose, and the run's new-game switches file and its
-track, which name records too. A record also replays to the same run only
-with the plugins and archives it was made with (the manifest's mounts).
+activations), the start pose, the run's track and the lines of its
+new-game switches file that name records with no rule over the data
+behind them; `setup.ps1` writes the rest and lists these. A record also
+replays to the same run only with the plugins and archives it was made
+with (the manifest's mounts).
 
 What to expect: the window uses Direct3D 12 (set `WGPU_BACKEND=vulkan`
 to try Vulkan; one integrated GPU's Vulkan driver crashed while the window

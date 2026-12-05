@@ -4109,6 +4109,45 @@ frames at 907.200 and 907.467 s show the disk's markings under the eye and its r
 (917.7 s) the riders on the disk at the shaft's foot. No rule: what is drawn is the same platform once instead of
 twice; the run is unchanged.
 
+## The local files from the person's own data (`play_setup`)
+
+The play reads a local argument file, a manifest and the run's new-game switches file, all of which name game records,
+which the repository never keeps. `play_setup DATA OUT` (`crates/fo4-play/examples/play_setup.rs`, `setup`;
+`scripts/windows/setup.ps1` on Windows) writes them from the person's own `Data` folder into OUT, which must lie
+outside the game's folder and outside any Git repository. It reads the folder and the records only; the same data
+gives the same bytes. Every line of the earlier hand-made files was classified by where it came from: (a) a rule over
+the data that names no record, (b) a pending rule or an assumption of ours that names no record, (c) chosen by hand
+with no rule found. (a) and (b) are written, (b) each under a label naming its rule or saying it is ours; (c) is not
+written and no id of it is kept anywhere (no table, no hash): `MISSING.txt` says what each item is, why the data does
+not give it and what the play loses, and the local file carries a `# missing:` line for it, which
+`scripts/windows/play.ps1` refuses to start with.
+
+- **The manifest**: the game's fixed masters (`fo4_core::Game::fixed_masters`) the folder holds, in that order, each
+  with the archives named after it (`<master without .esm> - <part>.ba2`), a master's parts in byte order of their
+  lower-case names; voices of another language than English, every other archive and plugin (Creation Club content,
+  mods) and loose files are left out and listed in `setup.txt`. The set and the order are our rule, not the game's
+  (its own archive lists are in its configuration files, not read). A DLC master that is absent is listed and its
+  archives are not mounted; a record made with it will not replay the same. Refused with a reason: no base master, a
+  master whose header is not form version 131 with `HEDR` 1.0 or 0.95, an archive of another version than 1 (unless
+  `--accept-unmeasured`: the reader reads 7 and 8, no run was measured on them), a language other than English.
+- **The run's switches**: the 78 entries of the earlier file that name no record (66 readings that are pending rules
+  of `spec/hypotheses.tsv`, each labelled with its rule and, where it carries a number of ours, saying so; 11
+  assumptions labelled as ours, not the game's; one report), in the earlier file's order (a test checks that every
+  rule named is pending), and the lines one rule over the
+  records gives: every quest one of whose stage log entries carries a condition of function 70 (the player's sex,
+  read with `--assume-player-sex`, `cond_fn_70_player_sex_v1`).
+- **Not written** (11 items in `MISSING.txt`): the opening's start (`--then QUEST:0`: no record starts that quest, the
+  executable does), the start cell and pose and the run's track (named only by that quest's own script), the end of
+  character creation, the time-scale global, the player's base and the greeting-distance setting (picked by the
+  executable by editor id), the furniture graph's sit events, the person's timed acts and their gates, the animation
+  and graph events written at seconds, the dialogue choices and the robot quest's line read by the player's sex (no
+  rule found that keeps the quests whose reading retimes the opening apart from the others), the actors' moves, the
+  named platforms and the activate-opens and activate-person references. Without the start and the track the window
+  cannot open and `play_run` cannot run; the run also refuses some written switches without the engine-picked records
+  (`MISSING.txt` says which).
+
+Measured on the Mac's data: see `docs/next-steps.md`, the Windows step 4.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;

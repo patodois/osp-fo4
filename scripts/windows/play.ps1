@@ -41,6 +41,13 @@ New-Item -ItemType Directory -Force (Join-Path $session 'out') | Out-Null
 # The same path in the manifest as on the command line, escaped for JSON.
 $dataJson = $dataDir.Replace('\', '\\')
 
+# A local file written by play_setup says what your data did not give, one '# missing:' line each (its MISSING.txt):
+# the window cannot reach the surface without them, so the play does not start until you add them and remove the lines.
+$missing = @(Get-Content -LiteralPath $LocalArgs | Where-Object { $_.StartsWith('# missing:') })
+if ($missing.Count -gt 0) {
+    $missing | ForEach-Object { Write-Host $_ }
+    throw "$LocalArgs still has $($missing.Count) '# missing:' lines (above; MISSING.txt beside it says what each stands for). play_setup could not find them in your data by a rule; the play needs them to start."
+}
 $lines = @(Read-ArgLines (Resolve-Path -LiteralPath $LocalArgs).Path | ForEach-Object { $_.Replace('@DATA@', $dataDir) })
 $local = New-Object System.Collections.Generic.List[string]
 $sawOut = $false; $sawRun = $false

@@ -2039,6 +2039,7 @@ dependencies = [
  "fo4-vfs",
  "fo4-vm",
  "fo4-walk",
+ "serde_json",
 ]
 
 [[package]]
