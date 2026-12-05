@@ -124,6 +124,16 @@ fn symlink_escape() {
     );
 }
 #[test]
+fn within_names_a_file_without_the_verbatim_prefix() {
+    let p = temp();
+    std::fs::create_dir(p.join("root")).unwrap();
+    std::fs::write(p.join("root").join("inside"), b"generated").unwrap();
+    let f = within(&p.join("root"), "inside").unwrap();
+    assert!(f.ends_with("inside") && f.is_absolute());
+    assert!(!f.to_string_lossy().starts_with(r"\\?\"));
+    assert_eq!(canonical(&f).unwrap(), f);
+}
+#[test]
 fn manifest_requires_explicit_order() {
     let raw=br#"{"root":".","language":"english","plugins":[],"mounts":[],"required_masters":[],"excluded":[],"build":null}"#;
     let m: Manifest = serde_json::from_slice(raw).unwrap();

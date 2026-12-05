@@ -906,11 +906,9 @@ pub fn path_key(path: &str) -> Result<String> {
 }
 pub fn within(root: &Path, relative: &str) -> Result<PathBuf> {
     path_key(relative)?;
-    let root = root
-        .canonicalize()
-        .map_err(|e| io_error(&root.to_string_lossy(), 0, e))?;
+    let root = canonical(root).map_err(|e| io_error(&root.to_string_lossy(), 0, e))?;
     let p = root.join(relative.replace('\\', "/"));
-    let resolved = p.canonicalize().map_err(|e| io_error(relative, 0, e))?;
+    let resolved = canonical(&p).map_err(|e| io_error(relative, 0, e))?;
     if !resolved.starts_with(&root) {
         return Err(Error::new(
             "PathTraversal",
@@ -921,6 +919,22 @@ pub fn within(root: &Path, relative: &str) -> Result<PathBuf> {
         ));
     }
     Ok(resolved)
+}
+/// `path` made absolute with its links resolved. On Windows the drive form
+/// (`C:\...`) is kept instead of the verbatim one `canonicalize` gives
+/// (`\\?\C:\...`), so a file opened under the data folder is named in
+/// reports as the person's own paths name it. Elsewhere this is `canonicalize`.
+pub fn canonical(path: &Path) -> std::io::Result<PathBuf> {
+    let c = path.canonicalize()?;
+    #[cfg(windows)]
+    {
+        if let Some(rest) = c.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+            if rest.as_bytes().get(1) == Some(&b':') {
+                return Ok(PathBuf::from(rest));
+            }
+        }
+    }
+    Ok(c)
 }
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

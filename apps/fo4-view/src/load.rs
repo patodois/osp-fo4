@@ -2265,16 +2265,7 @@ fn texture_line(r: &fo4_render::terrain::TexturedReport) -> String {
 /// under `build` given as an absolute path would be refused, and a path
 /// inside the game data would not be seen to be inside it.
 pub fn canonical(path: &Path) -> std::io::Result<std::path::PathBuf> {
-    let c = path.canonicalize()?;
-    #[cfg(windows)]
-    {
-        if let Some(rest) = c.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
-            if rest.as_bytes().get(1) == Some(&b':') {
-                return Ok(std::path::PathBuf::from(rest));
-            }
-        }
-    }
-    Ok(c)
+    fo4_core::canonical(path)
 }
 
 /// A new file for `arg`: under `./build`, no `..`, no symbolic link on the
