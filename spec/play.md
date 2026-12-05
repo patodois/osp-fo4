@@ -713,8 +713,14 @@ quads of a camera of their own drawn after the scene. No menus (M6).
 
 Quitting: Escape is the input's end. The walker stands to that second, the run goes on to its end as `play_run`'s
 does after an input's end, writes its outputs, and the window closes. Closing the window instead stops the run
-where it is (outputs as they stand); the recording then has no `end` and its replay is not the same past the
-last command.
+where it is (outputs as they stand), and so does a lost graphics device (the window says why, closes, and the
+viewer exits with an error). The recording then ends with `SECONDS closed`, the last second the walker was given
+(a comment line before it says why): the scripted input reads it as the end of every command and the walker,
+given no later second, stops the run there, so the replay stops where the window did and gives the same outputs
+(`walker::tests::a_record_closed_where_the_window_stopped_replays_to_the_same_stop`). `closed` is only ever the
+last line and carries nothing else. A recording made before the line existed has neither `end` nor `closed`: its
+replay goes on past the last command, and `scripts/windows/replay.ps1` says `CUT` and compares only up to the
+session's last second.
 
 ### The recording (`--play-record FILE`) and what "the same" means
 

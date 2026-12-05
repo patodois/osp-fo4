@@ -345,7 +345,15 @@ pauses, Escape ends the input; the run then writes its outputs and the
 window closes. `replay.ps1 [-Name NAME]` runs `play_run` headless with
 the session's record and the play options the window read, and compares
 every output with the session's byte for byte (`play.txt` also without
-its timing lines): `REPLAY NAME: SAME` is what to expect. A record made
+its timing lines): `REPLAY NAME: SAME` is what to expect (exit 0; `DIFF`
+exits 1). A session the window stopped without Escape (closed, or the
+graphics device lost) ends its record with a `closed` line and replays to
+the same stop; an older record without it gives `CUT` (exit 2): compared
+up to the session's last second only, as the headless run went on.
+`replay.ps1` runs in Windows PowerShell 5.1 and in PowerShell 7. If the
+graphics device is lost, the window says why, closes, the run writes its
+outputs and your record up to there, and `play.ps1` exits non-zero with a
+last line starting `FAILED:`. A record made
 on a Mac replays on Windows to the same run: the track, the timeline and
 the quest reports come out byte for byte the same, once the data folder's
 own path is set aside; `play.txt` differs in its timing lines and in the
@@ -366,7 +374,11 @@ at 960x540, bound by the GPU; a smaller window helps most there, and
 on macOS; on Windows the switch is refused and the keyboard and mouse
 play. `FO4_VIEW_WINDOW=960x540` (any `WIDTHxHEIGHT`, logical pixels) opens
 a smaller window, and `FO4_VIEW_WINDOW=novsync` presents frames without
-waiting for the display (measurement only).
+waiting for the display (measurement only). `FO4_VIEW_RENDER=640x360`
+(any `WIDTHxHEIGHT`, the window's aspect) draws the scene at that size and
+scales it to the window, the text over it staying at the window's size;
+off by default. The window's title says the scene is loading until the
+first picture.
 
 ### Command-line tool
 
