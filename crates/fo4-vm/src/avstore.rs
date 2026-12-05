@@ -6,27 +6,38 @@
 //! Off by default (`quest_run --actor-values`). What is measured and what
 //! is not:
 //!
-//! - **Measured** (`supported`, the published E1 of the measuring
-//!   repository): the player's maximum health, action points and carry
-//!   weight against the level and the Endurance, Agility and Strength
-//!   attributes, levels 1 to 50 and attributes 1 to 10 set with no other
-//!   change ([`Role`], `av_player_max_*_e1_v1`). Which actor-value records
-//!   are those six is the caller's naming (`--actor-value-role`): the
-//!   measurement named them by the console's words.
+//! - **Measured** (`supported`, published by the measuring repository):
+//!   E1, the player's maximum health, action points and carry weight
+//!   against the level and the Endurance, Agility and Strength attributes,
+//!   levels 1 to 50 and attributes 1 to 10 set with no other change
+//!   ([`Role`], `av_player_max_*_e1_v1`); AV1, the XP each level needs and
+//!   the level rising at those totals of a running XP total
+//!   (`av_xp_level_curve_v1`), the XP a script reward gives
+//!   (`av_reward_xp_av1_v1`), the value as base plus modifier less damage
+//!   with what `SetValue`, `DamageValue`, `RestoreValue` and `ModValue`
+//!   change (`av_value_layers_av1_v1`), and a relative level whose lower
+//!   bound is 0 staying 0 (`av_level_relative_zero_av1_v1`). Which
+//!   actor-value records the roles are is the caller's naming
+//!   (`--actor-value-role`): the measurements named them by the console's
+//!   words.
 //! - **Pending** (`spec/hypotheses.tsv`): the same formulas outside that
 //!   range (`av_player_derived_outside_e1_v1`); an actor's other values
 //!   from the property lists (PRPS) of its race and its actor base,
 //!   summed, else the actor-value record's NAM0 (`av_base_records_v1`,
-//!   `av_base_avif_default_v1`); the value as the base less the damage,
-//!   `SetValue` setting the base, `DamageValue` and `RestoreValue` moving
-//!   the damage (`av_value_base_minus_damage_v1`); levels from the actor
-//!   base's ACBS (`av_level_record_v1`, `av_level_relative_v1`).
+//!   `av_base_avif_default_v1`); an actor's attributes as that sum plus 4,
+//!   seen in AV1 from a source not identified
+//!   (`av_npc_attributes_plus_four_v1`, its own switch); levels from the
+//!   actor base's ACBS (`av_level_record_v1`, `av_level_relative_v1`) and a
+//!   relative level that is not whole rounded down
+//!   (`av_level_relative_floor_v1`, its own switch).
 //! - **Left out** (the store answers nothing, the reason named): every
 //!   other derived value and contribution (perks, effects, equipment,
 //!   regeneration, radiation), derived values of actors other than the
-//!   player, the base value of a derived value, templated actor bases, a
-//!   value `ModValue` or an undetermined argument changed, the XP needed
-//!   per level (`av_xp_level_curve_v1`, registered and not used).
+//!   player (AV1 read values that are not the sums: they need a rule of
+//!   their own), the base value of a derived value, templated actor bases,
+//!   a value an undetermined argument changed, and whether `ModValue`'s
+//!   modifier is permanent or temporary (AV1 cannot tell them apart; one
+//!   modifier layer stands for both).
 use crate::{bind, rules};
 use fo4_core::Budget;
 use fo4_plugin::{
@@ -49,8 +60,15 @@ pub enum Role {
     Strength,
     Endurance,
     Agility,
+    Perception,
+    Charisma,
+    Intelligence,
+    Luck,
+    /// The player's XP (AV1).
+    Experience,
 }
 impl Role {
+    /// The six roles E1 speaks of: `--actor-values` needs each named.
     pub const ALL: [Role; 6] = [
         Role::Health,
         Role::ActionPoints,
@@ -58,6 +76,26 @@ impl Role {
         Role::Strength,
         Role::Endurance,
         Role::Agility,
+    ];
+    /// Roles the caller may name besides [`Role::ALL`]: the other four
+    /// attributes (the plus-four reading and the reward's Intelligence) and
+    /// the XP actor value (AV1).
+    pub const MORE: [Role; 5] = [
+        Role::Perception,
+        Role::Charisma,
+        Role::Intelligence,
+        Role::Luck,
+        Role::Experience,
+    ];
+    /// The seven attributes.
+    pub const ATTRIBUTES: [Role; 7] = [
+        Role::Strength,
+        Role::Perception,
+        Role::Endurance,
+        Role::Charisma,
+        Role::Intelligence,
+        Role::Agility,
+        Role::Luck,
     ];
     /// The word `--actor-value-role` takes.
     pub fn word(self) -> &'static str {
@@ -68,10 +106,18 @@ impl Role {
             Role::Strength => "strength",
             Role::Endurance => "endurance",
             Role::Agility => "agility",
+            Role::Perception => "perception",
+            Role::Charisma => "charisma",
+            Role::Intelligence => "intelligence",
+            Role::Luck => "luck",
+            Role::Experience => "experience",
         }
     }
     pub fn parse(s: &str) -> Option<Role> {
-        Role::ALL.into_iter().find(|r| r.word() == s)
+        Role::ALL
+            .into_iter()
+            .chain(Role::MORE)
+            .find(|r| r.word() == s)
     }
     /// The attribute a derived role follows, and the rule it rests on.
     fn derived(self) -> Option<(Role, &'static str)> {
@@ -100,6 +146,49 @@ pub fn e1(role: Role, l: f64, x: f64) -> Option<f64> {
 /// The levels and attribute values E1 covered.
 pub const E1_LEVELS: std::ops::RangeInclusive<i32> = 1..=50;
 pub const E1_ATTRIBUTES: std::ops::RangeInclusive<f64> = 1.0..=10.0;
+
+/// AV1 (`av_xp_level_curve_v1`): the total XP to obtain level `l`,
+/// 200(L-1) + 75(L-1)(L-2)/2; exact at every level from 1 to 101 in both
+/// of AV1's parts (200 and 75 are the running game's settings, read in the
+/// same run).
+pub fn xp_total(l: i32) -> f64 {
+    let n = f64::from(l - 1);
+    200.0 * n + 75.0 * n * (n - 1.0) / 2.0
+}
+
+/// The highest level AV1 read the curve at.
+pub const XP_LEVELS: std::ops::RangeInclusive<i32> = 1..=101;
+
+/// AV1: the level a running XP total gives, the highest level whose total
+/// is at most the XP (199 gave level 1, 200 level 2, 474 level 2, 475
+/// level 3). Beyond level 101's total the curve is not measured.
+pub fn level_for_xp(xp: f64) -> Result<i32, &'static str> {
+    if !xp.is_finite() || xp < 0.0 {
+        return Err("an XP total that is not a finite amount of 0 or more");
+    }
+    let top = *XP_LEVELS.end();
+    if xp >= xp_total(top + 1) {
+        return Err("an XP total past the level after 101: the curve is measured to level 101");
+    }
+    let mut l = 1;
+    while l < top && xp_total(l + 1) <= xp {
+        l += 1;
+    }
+    Ok(l)
+}
+
+/// AV1 (`av_reward_xp_av1_v1`): the XP `Game.RewardPlayerXP(n, direct)`
+/// gives: `n` when direct, else n(1 + 0.03 I) with I the Intelligence,
+/// kept as a fraction (8 of 8 rewards; no rounding agreed). 1 and 0.03 are
+/// the running game's settings read in the same run. Computed in f64: no
+/// claim about the game's own float arithmetic.
+pub fn reward_xp(n: f64, direct: bool, intelligence: f64) -> f64 {
+    if direct {
+        n
+    } else {
+        n * (1.0 + 0.03 * intelligence)
+    }
+}
 
 /// Who holds actor values: the player, or a placed actor by its record.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -131,6 +220,9 @@ impl Holder {
 struct Held {
     /// The base a `SetValue` (or the caller's set value) gave.
     base: Option<f32>,
+    /// The modifier `ModValue` moves (AV1: the maximum and the value move,
+    /// the base does not; permanent or temporary is not told apart).
+    modifier: f32,
     /// The damage taken off the base.
     damage: f32,
     /// A change the store does not model left the value undetermined.
@@ -157,6 +249,19 @@ pub struct ActorValues {
     /// The player's level: the run's state, set at the start from the
     /// player's base (or by the caller's `--player-level`).
     pub player_level: Option<i32>,
+    /// The player's XP, a running total (AV1): 0 at the start of a new game
+    /// whose level the records give, unknown after the caller set the level
+    /// (AV1 reported, without judging it, XP at a level's total plus 1
+    /// after `setlevel`), raised by script rewards.
+    pub xp: Option<f64>,
+    /// An actor's listed attribute reads the listed sum plus 4
+    /// (`av_npc_attributes_plus_four_v1`; `--av-npc-attributes-plus-four`).
+    /// Off by default: such an attribute is not answered.
+    pub npc_plus_four: bool,
+    /// A relative level that is not whole is rounded down
+    /// (`av_level_relative_floor_v1`; `--av-level-relative-floor`). Off by
+    /// default: it is not answered.
+    pub relative_floor: bool,
     held: BTreeMap<(String, String), Held>,
     bases: BTreeMap<FormKey, Result<BaseRead, &'static str>>,
     refs: BTreeMap<FormKey, Result<FormKey, &'static str>>,
@@ -165,6 +270,8 @@ pub struct ActorValues {
 
 /// The reason a derived role of an actor other than the player gives.
 pub const NOT_PLAYER: &str = "derived values of actors other than the player are not measured";
+/// The reason an actor's attribute gives without the plus-four reading.
+pub const NPC_ATTRIBUTE: &str = "an actor's attribute: AV1 read the listed sum plus 4, from a source not identified (--av-npc-attributes-plus-four)";
 
 impl ActorValues {
     /// The role of an actor value key, when the caller named it.
@@ -185,11 +292,72 @@ impl ActorValues {
         self.held.entry((who.key(), av.to_string())).or_default()
     }
 
-    /// `SetValue` (and the caller's set value): the base is `x` from now on.
+    /// `SetValue` (and the caller's set value): the base is `x` from now on;
+    /// the modifier and the damage are kept (AV1).
     pub fn set_base(&mut self, who: &Holder, av: &str, x: f32) {
         let h = self.held_mut(who, av);
         h.base = Some(x);
         h.open = false;
+    }
+    /// `ModValue`: the modifier moves by `x` (AV1).
+    pub fn modify(&mut self, who: &Holder, av: &str, x: f32) {
+        self.held_mut(who, av).modifier += x;
+    }
+    /// Whether `av` is the player's XP actor value as the caller names it.
+    pub fn is_xp(&self, who: &Holder, av: &str) -> bool {
+        *who == Holder::Player && self.roles.get(&Role::Experience).is_some_and(|k| k == av)
+    }
+    /// A change of the player's XP actor value other than a reward (a
+    /// script's `SetValue`, `ModValue`, `DamageValue` or `RestoreValue`):
+    /// AV1 measured the console's `modav` only, so the XP and the level it
+    /// gives are left open.
+    pub fn open_xp(&mut self) {
+        self.xp = None;
+        self.player_level = None;
+    }
+    /// `Game.RewardPlayerXP(n, direct)` (`av_reward_xp_av1_v1`): the XP
+    /// grows by [`reward_xp`] and the level follows the curve
+    /// (`av_xp_level_curve_v1`). With the XP unknown, or the Intelligence of
+    /// a reward that is not direct unknown, the XP and the level are left
+    /// open. Returns the amount given.
+    pub fn reward(
+        &mut self,
+        store: &Store,
+        max: u64,
+        n: f64,
+        direct: bool,
+        used: &mut Used,
+    ) -> Result<f64, &'static str> {
+        let got = (|| {
+            let xp = self.xp.ok_or("the player's XP is not known")?;
+            let int = if direct {
+                0.0
+            } else {
+                let k = self
+                    .roles
+                    .get(&Role::Intelligence)
+                    .cloned()
+                    .ok_or("Intelligence is not named (--actor-value-role intelligence)")?;
+                f64::from(self.value(store, max, &Holder::Player, &k, used)?)
+            };
+            let gain = reward_xp(n, direct, int);
+            let total = xp + gain;
+            let level = level_for_xp(total)?;
+            Ok((gain, total, level))
+        })();
+        match got {
+            Ok((gain, total, level)) => {
+                self.xp = Some(total);
+                self.player_level = Some(level);
+                used.insert(rules::AV_REWARD_XP);
+                used.insert(rules::AV_XP_LEVEL_CURVE);
+                Ok(gain)
+            }
+            Err(why) => {
+                self.open_xp();
+                Err(why)
+            }
+        }
     }
     /// `DamageValue`: `x` more damage.
     pub fn damage(&mut self, who: &Holder, av: &str, x: f32) {
@@ -247,21 +415,31 @@ impl ActorValues {
         let p = self.player_level.ok_or("the player's level is not known")?;
         let thousandths = i64::from(p) * i64::from(l.level);
         if thousandths % 1000 != 0 {
-            return Err(
-                "a level relative to the player that is not whole: the rounding is not established",
-            );
+            if !self.relative_floor {
+                return Err(
+                    "a level relative to the player that is not whole: the rounding is not established (--av-level-relative-floor)",
+                );
+            }
+            used.insert(rules::AV_LEVEL_RELATIVE_FLOOR);
         }
-        let mut v = thousandths / 1000;
+        // Rounded down (whole products are exact), then held to the
+        // record's bounds as written: a lower bound of 0 is not raised to 1
+        // (AV1).
+        let mut v = thousandths.div_euclid(1000);
         v = v.max(i64::from(l.calc_min));
         if l.calc_max != 0 {
             v = v.min(i64::from(l.calc_max));
         }
         used.insert(rules::AV_LEVEL_RELATIVE);
+        if v < 1 {
+            used.insert(rules::AV_LEVEL_RELATIVE_ZERO);
+        }
         i32::try_from(v).map_err(|_| "a level out of range")
     }
 
-    /// The value of an actor value: its base less its damage
-    /// (`av_value_base_minus_damage_v1`).
+    /// The value of an actor value: its base plus its modifier less its
+    /// damage (`av_value_layers_av1_v1`); the player's XP actor value is the
+    /// running total.
     pub fn value(
         &mut self,
         store: &Store,
@@ -270,16 +448,21 @@ impl ActorValues {
         av: &str,
         used: &mut Used,
     ) -> Result<f32, &'static str> {
+        if self.is_xp(who, av) {
+            let xp = self.xp.ok_or("the player's XP is not known")?;
+            used.insert(rules::AV_XP_LEVEL_CURVE);
+            return Ok(xp as f32);
+        }
         let h = self.held(who, av);
         if h.open {
-            return Err("a change the store does not model (ModValue, or an undetermined argument) left the value open");
+            return Err("a change with an undetermined argument left the value open");
         }
         let base = match h.base {
             Some(b) => b,
             None => self.record_value(store, max, who, av, used)?,
         };
-        used.insert(rules::AV_VALUE);
-        Ok(base - h.damage)
+        used.insert(rules::AV_VALUE_LAYERS);
+        Ok(base + h.modifier - h.damage)
     }
 
     /// The base value: what a `SetValue` gave, else what the records give.
@@ -292,12 +475,15 @@ impl ActorValues {
         av: &str,
         used: &mut Used,
     ) -> Result<f32, &'static str> {
+        if self.is_xp(who, av) {
+            return Err("the base of the XP actor value is not measured");
+        }
         let h = self.held(who, av);
         if h.open {
-            return Err("a change the store does not model (ModValue, or an undetermined argument) left the value open");
+            return Err("a change with an undetermined argument left the value open");
         }
         if let Some(b) = h.base {
-            used.insert(rules::AV_VALUE);
+            used.insert(rules::AV_VALUE_LAYERS);
             return Ok(b);
         }
         if self.role_of(av).and_then(Role::derived).is_some() {
@@ -326,8 +512,10 @@ impl ActorValues {
                 .cloned()
                 .ok_or("the attribute's actor value is not named (--actor-value-role)")?;
             let ah = self.held(who, &akey);
-            if ah.open || ah.damage != 0.0 {
-                return Err("an attribute with damage or an unmodelled change: not measured");
+            if ah.open || ah.damage != 0.0 || ah.modifier != 0.0 {
+                return Err(
+                    "an attribute with damage, a modifier or an undetermined change: not measured",
+                );
             }
             let x = match ah.base {
                 Some(b) => b,
@@ -349,6 +537,20 @@ impl ActorValues {
             Holder::Ref(k) => self.ref_base(store, max, k)?,
         };
         let r = self.base_read(store, max, &base)?;
+        let attribute = self
+            .role_of(av)
+            .is_some_and(|x| Role::ATTRIBUTES.contains(&x));
+        if attribute && *who != Holder::Player {
+            // AV1: every listed attribute of five actors read the listed
+            // sum plus 4; an unlisted one was not read.
+            let v = r.props.get(av).ok_or(NPC_ATTRIBUTE)?;
+            if !self.npc_plus_four {
+                return Err(NPC_ATTRIBUTE);
+            }
+            used.insert(rules::AV_BASE_RECORDS);
+            used.insert(rules::AV_NPC_ATTRIBUTES_PLUS_FOUR);
+            return Ok(*v + 4.0);
+        }
         if let Some(v) = r.props.get(av) {
             used.insert(rules::AV_BASE_RECORDS);
             return Ok(*v);

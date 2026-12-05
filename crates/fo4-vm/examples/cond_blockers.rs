@@ -252,6 +252,7 @@ fn run() -> Result<(), E> {
     if let Some(mut s) = avs {
         let mut used = BTreeSet::new();
         s.player_level = s.start_level(&store, m.limits.max_memory, &mut used).ok();
+        s.xp = (s.player_level == Some(1)).then_some(0.0);
         facts = facts.with_actor_values(s);
     }
     let items_on = inv_model.is_some();

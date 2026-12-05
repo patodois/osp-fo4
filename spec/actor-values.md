@@ -9,7 +9,9 @@ off by default: `quest_run new-game` and `stages` take `--actor-values`
 with the player's base (`--player-base EDITOR_ID`) and the six actor-value
 records the measured formulas speak of, named by the caller
 (`--actor-value-role ROLE PLUGIN:OBJECTID`, ROLE one of `health`,
-`action-points`, `carry-weight`, `strength`, `endurance`, `agility`): the
+`action-points`, `carry-weight`, `strength`, `endurance`, `agility`, all
+six required, and optionally `perception`, `charisma`, `intelligence`,
+`luck`, `experience`): the
 measurement named them by the console's words, and which record is which
 is the caller's local knowledge, kept outside the repository like every
 record name. The caller may set the player's level (`--player-level N`) and
@@ -58,27 +60,50 @@ and (L-1)(X-1) with the four other attributes at 10 as negative controls.
 | `av_player_max_action_points_e1_v1` | 60 + 10A, A the Agility | 9.9e-14 |
 | `av_player_max_carry_weight_e1_v1` | 200 + 10S, S the Strength | 5.7e-14 |
 
+Measured (`supported`), from the published AV1 (same repository,
+`results/av1-windows-2026-12-05.json`, commit a156b5d; Windows 10, game
+1.10.163.0, F4SE 0.6.23; [docs/av1.md](https://github.com/patodois/osp-f4se-measure/blob/a156b5d/docs/av1.md)
+fixed the decision rules before the runs):
+
+| Rule | What AV1 measured | Numbers |
+| --- | --- | --- |
+| `av_xp_level_curve_v1` | the total XP to obtain level L is 200(L-1) + 75(L-1)(L-2)/2; the XP actor value is a running total of the XP given; the level is the highest L whose total it reaches | exact at all 101 levels 1 to 101 in both parts; 10 of 10 console steps: 199 gives 1, 200 gives 2, 474 gives 2, 475 gives 3, 5,476 gives 11 |
+| `av_reward_xp_av1_v1` | `Game.RewardPlayerXP(N, direct)`: N when direct, else N(1 + 0.03I), I the Intelligence, a float never rounded | 8 of 8 rewards; 17 at I 1 gave 17.51, 2 at I 10 gave 2.60, 3 at I 1 gave 3.09 |
+| `av_value_layers_av1_v1` | value = base + modifier - damage; `SetValue` sets the base (maximum moves, damage kept), `DamageValue` lowers the value, `RestoreValue` raises it at most to no damage, `ModValue` moves the maximum and the value, not the base | 2 actors x 2 values x 8 steps, every step agreeing; whether `ModValue`'s modifier is the permanent or the temporary one cannot be told by these reads, and the store keeps one modifier |
+| `av_level_relative_zero_av1_v1` | a relative level is not raised to 1 | a word of 750 at player level 1 reads 0 |
+
+`av_value_base_minus_damage_v1` is `refuted` by the last but one row
+(`ModValue` does not leave the value undetermined).
+
+The store: a new game starts at 0 XP (`--player-level` leaves the XP open:
+AV1 read the level's total plus 1 after `setlevel`, reported, not judged);
+`RewardPlayerXP` adds to it and sets the level from the curve (one that is
+not direct needs the `intelligence` role; without it the XP and the level
+go open); a change of the XP actor value through `SetValue`, `ModValue`,
+`DamageValue` or `RestoreValue` leaves both open (the XP actor value's
+layers were not measured); `GetValue` of the `experience` role reads the
+total.
+
 Pending (`spec/hypotheses.tsv`, with what would settle each):
 
 | Rule | What it assumes |
 | --- | --- |
 | `av_player_derived_outside_e1_v1` | the three formulas outside E1's range (a level above 50, an attribute outside 1 to 10) |
-| `av_base_records_v1` | an actor's base value is the sum of its race's and its untemplated base's PRPS values for that actor value |
-| `av_base_avif_default_v1` | with no PRPS entry, the AVIF's NAM0 |
-| `av_value_base_minus_damage_v1` | the value is the base less the damage; `SetValue` sets the base, `DamageValue` and `RestoreValue` move the damage, never below none |
+| `av_base_records_v1` | an actor's base value is the sum of its race's and its untemplated base's PRPS values for that actor value. AV1 agreed on 37 of 75 listed rows; the NPC attributes (below), one creature's heal-rate multiplier (200 for 100 listed) and one player value (1 for 0.5) did not |
+| `av_npc_attributes_plus_four_v1` | an NPC's listed attribute reads the listed sum plus 4 (AV1, 35 rows of 5 actors, observed after the run; the source of the 4 is not identified). Off by default (`--av-npc-attributes-plus-four`): without it an NPC's seven attributes are open. NPC health, action points and carry weight have no rule (2 of 18 AV1 rows agree with the sum) and stay open |
+| `av_base_avif_default_v1` | with no PRPS entry, the AVIF's NAM0. AV1: 43 of 45 unlisted rows, every NPC row among them; two player resistances read 5 and 10 where the default is 0 |
 | `av_level_record_v1` | an actor's level is its base's ACBS u16 at 6 (bit 7 clear); the player's start level is its base's |
-| `av_level_relative_v1` | bit 7 set: the player's level times the word in thousandths, bounded by the u16 at 8 and at 10; a result that is not whole is left undetermined |
-| `av_natives_store_v1` | `GetValue`, `GetBaseValue`, `SetValue`, `DamageValue`, `RestoreValue` and `GetLevel` read and change the store |
+| `av_level_relative_v1` | bit 7 set: the player's level times the word in thousandths, bounded by the u16 at 8 as written and at 10 when not 0; a result that is not whole is left undetermined |
+| `av_level_relative_floor_v1` | a relative level that is not whole is rounded down (`--av-level-relative-floor`). AV1 saw floor with the bounds as written at 170 of 170 points of 10 actors after the run; not judged |
+| `av_natives_store_v1` | `GetValue`, `GetBaseValue`, `SetValue`, `DamageValue`, `RestoreValue`, `ModValue`, `GetLevel` and `RewardPlayerXP` read and change the store |
 | `cond_fn_14_actor_value_v1`, `cond_fn_80_level_v1` | functions 14 and 80 compare the store's value and level of the run-on subject |
-| `av_xp_level_curve_v1` | the XP each level needs: registered, not used; nothing in the engine gains XP yet |
 | `av_set_by_caller_v1` | the caller's `--player-level` and `--set-actor-value` (the situation's `level` and `av`) |
 
 Left out, each with its reason in the answer: every other derived value or
 contribution (perks, effects, equipment, regeneration, radiation, damage
 resistance), derived values of actors other than the player (no
 measurement), the base value of a derived value, templated actor bases
-(which template gives which value is not established), a value `ModValue`
-changed (which modifier it changes is not measured) or a change with an
+(which template gives which value is not established), a change with an
 undetermined amount (open until the next `SetValue`), placed objects that
 are not actors.
 
@@ -124,11 +149,9 @@ switches otherwise):
 
 ## Measurement wanted
 
-The XP curve and the pending rules above need the real game: `setlevel` L
-for L = 1 to 12 with a read-out of the level, the XP actor value and the
-XP to the next level at each; XP given in known amounts (`modav` of the XP
-actor value, a quest reward) until the level read-out changes; `GetValue`
-and `GetBaseValue` of actor values a race's and a base's PRPS name, on the
-player and on placed actors; the level of actors whose base sets bit 7,
-after `setlevel` 7 and 20; `ModValue`, `DamageValue` and `RestoreValue`
-then `GetValue` and `GetBaseValue`.
+AV1 answered the curve, the rewards and the value changes. Still open: the
+source of the NPC attributes' 4; a rule for NPC health, action points and
+carry weight; the two player resistances; the rounding and bounds of
+relative levels judged by a run that fixes them first; whether `ModValue`'s
+modifier is permanent or temporary (a save and reload, or a function that
+reads one modifier); the XP after `setlevel`.

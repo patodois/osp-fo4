@@ -379,6 +379,12 @@ pub struct Then {
     pub av_roles: Vec<(crate::avstore::Role, String)>,
     /// The player's level (`--player-level N`, a situation's `level`).
     pub player_level: Option<i32>,
+    /// An actor's listed attribute reads the listed sum plus 4
+    /// (`av_npc_attributes_plus_four_v1`; `--av-npc-attributes-plus-four`).
+    pub av_npc_plus_four: bool,
+    /// A relative level that is not whole is rounded down
+    /// (`av_level_relative_floor_v1`; `--av-level-relative-floor`).
+    pub av_relative_floor: bool,
     /// Values set in the store as `setav` would (`--set-actor-value
     /// HOLDER|player AVIF N`, a situation's `av`).
     pub set_actor_values: Vec<((String, String), f32)>,

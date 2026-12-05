@@ -250,7 +250,11 @@ fn the_players_derived_values_follow_e1_and_name_the_measured_rules() {
     assert_eq!(a.value(&s, max, &p, &rk(HP), &mut used), Ok(85.0));
     assert_eq!(a.value(&s, max, &p, &rk(AP), &mut used), Ok(70.0));
     assert_eq!(a.value(&s, max, &p, &rk(CW), &mut used), Ok(210.0));
-    for r in rules::MEASURED {
+    for r in [
+        rules::AV_PLAYER_HEALTH_E1,
+        rules::AV_PLAYER_ACTION_POINTS_E1,
+        rules::AV_PLAYER_CARRY_WEIGHT_E1,
+    ] {
         assert!(used.contains(r), "{r}");
     }
     assert!(!used.contains(rules::AV_DERIVED_OUTSIDE_E1));
@@ -305,9 +309,23 @@ fn other_values_come_from_the_property_lists_else_the_avif_default() {
     let mut used = Used::new();
     // The race's 3 and the base's 2, summed.
     assert_eq!(a.value(&s, max, &rel, &rk(RACED), &mut used), Ok(5.0));
-    assert_eq!(a.value(&s, max, &rel, &rk(STR), &mut used), Ok(4.0));
     assert!(used.contains(rules::AV_BASE_RECORDS));
     assert!(!used.contains(rules::AV_BASE_AVIF_DEFAULT));
+    // An actor's listed attribute: AV1 read the sum plus 4 from a source
+    // not identified; only its own switch answers it.
+    assert_eq!(
+        a.value(&s, max, &rel, &rk(STR), &mut used),
+        Err(avstore::NPC_ATTRIBUTE)
+    );
+    a.npc_plus_four = true;
+    assert_eq!(a.value(&s, max, &rel, &rk(STR), &mut used), Ok(8.0));
+    assert!(used.contains(rules::AV_NPC_ATTRIBUTES_PLUS_FOUR));
+    // The player's attributes are the listed sum (AV1 agreed).
+    assert_eq!(
+        a.value(&s, max, &Holder::Player, &rk(STR), &mut used),
+        Ok(1.0)
+    );
+    a.npc_plus_four = false;
     assert_eq!(a.value(&s, max, &rel, &rk(OTHER), &mut used), Ok(100.0));
     assert!(used.contains(rules::AV_BASE_AVIF_DEFAULT));
     assert!(a.value(&s, max, &rel, &rk(BARE), &mut used).is_err());
@@ -319,9 +337,22 @@ fn other_values_come_from_the_property_lists_else_the_avif_default() {
     assert_eq!(a.base_value(&s, max, &rel, &rk(OTHER), &mut used), Ok(50.0));
     a.restore(&rel, &rk(OTHER), 5.0);
     assert_eq!(a.value(&s, max, &rel, &rk(OTHER), &mut used), Ok(35.0));
+    // AV1: ModValue moves the modifier (value and maximum), not the base; a
+    // set keeps modifier and damage (set 60 after +7 gives a maximum of 67).
+    a.modify(&rel, &rk(OTHER), 7.0);
+    assert_eq!(a.value(&s, max, &rel, &rk(OTHER), &mut used), Ok(42.0));
+    assert_eq!(a.base_value(&s, max, &rel, &rk(OTHER), &mut used), Ok(50.0));
+    a.restore(&rel, &rk(OTHER), 100.0);
+    a.set_base(&rel, &rk(OTHER), 60.0);
+    assert_eq!(a.value(&s, max, &rel, &rk(OTHER), &mut used), Ok(67.0));
+    assert!(used.contains(rules::AV_VALUE_LAYERS));
+    a.modify(&rel, &rk(OTHER), -7.0);
+    // An undetermined change opens it until the next set.
     a.open(&rel, &rk(OTHER));
     assert!(a.value(&s, max, &rel, &rk(OTHER), &mut used).is_err());
     a.set_base(&rel, &rk(OTHER), 7.0);
+    assert_eq!(a.value(&s, max, &rel, &rk(OTHER), &mut used), Ok(7.0));
+    a.damage(&rel, &rk(OTHER), 15.0);
     assert_eq!(a.value(&s, max, &rel, &rk(OTHER), &mut used), Ok(-8.0));
     // A templated base, a placed object and a non-record are refused.
     let tpl = Holder::Ref(key(A_TPL));
@@ -353,6 +384,14 @@ fn levels_are_the_players_state_or_the_base_words_relative_ones_clamped() {
         a.level(&s, max, &rel, &mut used).is_err(),
         "1.5 is not whole: the rounding is not established"
     );
+    // Rounded down under its own switch (seen in AV1, not judged): 1.5
+    // gives 1, held to the lower bound 2.
+    a.relative_floor = true;
+    assert_eq!(a.level(&s, max, &rel, &mut used), Ok(2));
+    assert!(used.contains(rules::AV_LEVEL_RELATIVE_FLOOR));
+    a.player_level = Some(5);
+    assert_eq!(a.level(&s, max, &rel, &mut used), Ok(7), "7.5 down to 7");
+    a.relative_floor = false;
     a.player_level = Some(2);
     assert_eq!(a.level(&s, max, &rel, &mut used), Ok(3));
     assert_eq!(a.level(&s, max, &Holder::Player, &mut used), Ok(2));
@@ -389,15 +428,18 @@ fn functions_14_and_80_answer_from_the_store_when_it_is_on() {
     let a = avs(&s, &mut used);
     // Off: function 14 is not evaluated, as before.
     let mut off = StaticFacts::new_game(&s, 1 << 24);
-    let (t, _) = eval_one(&ctda(14, 4.0, STR, 2, A_REL), cx, "t", &mut off);
+    let (t, _) = eval_one(&ctda(14, 5.0, RACED, 2, A_REL), cx, "t", &mut off);
     assert!(matches!(t, Truth::Undetermined(_)));
     let mut f = StaticFacts::new_game(&s, 1 << 24).with_actor_values(a.clone());
-    let (t, used) = eval_one(&ctda(14, 4.0, STR, 2, A_REL), cx, "t", &mut f);
+    let (t, used) = eval_one(&ctda(14, 5.0, RACED, 2, A_REL), cx, "t", &mut f);
     assert_eq!(t, Truth::True);
     assert!(used.contains(rules::COND_FN_14));
     assert!(used.contains(rules::AV_BASE_RECORDS));
-    let (t, _) = eval_one(&ctda(14, 5.0, STR, 2, A_REL), cx, "t", &mut f);
+    let (t, _) = eval_one(&ctda(14, 6.0, RACED, 2, A_REL), cx, "t", &mut f);
     assert_eq!(t, Truth::False);
+    // An actor's attribute is not answered without its switch.
+    let (t, _) = eval_one(&ctda(14, 4.0, STR, 2, A_REL), cx, "t", &mut f);
+    assert!(matches!(t, Truth::Undetermined(_)));
     // The player by the reference word 0x14 of the first plugin, with the
     // player word on: health 85 at level 1.
     let (t, _) = eval_one(&ctda(14, 85.0, HP, 2, 0x14), cx, "t", &mut f);
@@ -484,12 +526,18 @@ fn the_natives_read_and_change_the_store_and_the_assumption_comes_first() {
         value(runstate::native(&s, max, &get(actor, &other), w)),
         Some(40.0)
     );
-    // ModValue: which modifier it changes is not measured; the value is
-    // open and the call left to the other hosts.
+    // ModValue moves the modifier (AV1): the value rises by 1, the base
+    // does not.
     let m = call("modvalue", actor, vec![other.clone(), Val::Float(1.0)]);
-    assert!(runstate::native(&s, max, &m, w).is_none());
-    assert!(runstate::native(&s, max, &get(actor, &other), w).is_none());
-    // An undetermined amount opens it too; a set closes it.
+    assert!(runstate::native(&s, max, &m, w).is_some());
+    assert_eq!(
+        value(runstate::native(&s, max, &get(actor, &other), w)),
+        Some(41.0)
+    );
+    assert_eq!(value(runstate::native(&s, max, &base, w)), Some(40.0));
+    let m = call("modvalue", actor, vec![other.clone(), Val::Float(-1.0)]);
+    assert!(runstate::native(&s, max, &m, w).is_some());
+    // An undetermined amount opens it; a set closes it.
     let open = call("setvalue", actor, vec![other.clone(), Val::None]);
     assert!(runstate::native(&s, max, &open, w).is_none());
     assert!(runstate::native(&s, max, &set, w).is_some());
@@ -550,13 +598,124 @@ fn the_measured_rules_are_supported_and_listed_apart_from_the_pending() {
             .unwrap_or_else(|| panic!("{r} has no row"));
         let cols: Vec<&str> = row.split('\t').collect();
         assert_eq!(cols[5], "supported", "{r}");
-        assert!(cols[6].contains("e1-windows-2026-12-05.json"), "{r}");
+        let file = if rules::MEASURED_AV1.contains(&r) {
+            "av1-windows-2026-12-05.json"
+        } else {
+            "e1-windows-2026-12-05.json"
+        };
+        assert!(cols[6].contains(file), "{r}");
+    }
+    for r in rules::MEASURED_AV1 {
+        assert!(rules::MEASURED.contains(&r), "{r}");
+        let row = tsv
+            .lines()
+            .find(|l| l.split('\t').next() == Some(r))
+            .unwrap_or_else(|| panic!("{r} has no row"));
+        assert!(row.contains("av1-windows-2026-12-05.json"), "{r}");
     }
     for r in [
-        rules::AV_XP_LEVEL_CURVE,
         rules::AV_DERIVED_OUTSIDE_E1,
         rules::AV_LEVEL_RELATIVE,
+        rules::AV_LEVEL_RELATIVE_FLOOR,
+        rules::AV_NPC_ATTRIBUTES_PLUS_FOUR,
+        rules::AV_BASE_RECORDS,
+        rules::AV_BASE_AVIF_DEFAULT,
     ] {
         assert!(rules::ALL.contains(&r), "{r}");
     }
+    // The rule AV1 refuted stays in the registry as refuted.
+    let old = tsv
+        .lines()
+        .find(|l| l.split('\t').next() == Some("av_value_base_minus_damage_v1"))
+        .expect("the refuted rule's row");
+    assert_eq!(old.split('\t').nth(5), Some("refuted"));
+}
+
+#[test]
+fn the_xp_curve_and_rewards_follow_av1_and_raise_the_level() {
+    // AV1's totals: level 2 at 200, 3 at 475, 11 at 5,475 (5,476 gave 11).
+    assert_eq!(avstore::xp_total(1), 0.0);
+    assert_eq!(avstore::xp_total(2), 200.0);
+    assert_eq!(avstore::xp_total(3), 475.0);
+    assert_eq!(avstore::xp_total(11), 5375.0);
+    assert_eq!(avstore::level_for_xp(199.0), Ok(1));
+    assert_eq!(avstore::level_for_xp(200.0), Ok(2));
+    assert_eq!(avstore::level_for_xp(474.0), Ok(2));
+    assert_eq!(avstore::level_for_xp(475.0), Ok(3));
+    assert_eq!(avstore::level_for_xp(5476.0), Ok(11));
+    assert_eq!(avstore::level_for_xp(avstore::xp_total(101)), Ok(101));
+    assert!(avstore::level_for_xp(avstore::xp_total(102)).is_err());
+    // Rewards: direct N; else N(1 + 0.03 I), unrounded (17 at I 1: 17.51).
+    assert_eq!(avstore::reward_xp(100.0, true, 1.0), 100.0);
+    assert!((avstore::reward_xp(17.0, false, 1.0) - 17.51).abs() < 1e-9);
+    assert!((avstore::reward_xp(2.0, false, 10.0) - 2.6).abs() < 1e-9);
+    let s = store();
+    let max = 1 << 24;
+    let mut used = Used::new();
+    let mut a = avs(&s, &mut used);
+    // No Intelligence named: a reward that is not direct leaves the XP and
+    // the level open; a direct one does not need it.
+    a.xp = Some(0.0);
+    let mut used = Used::new();
+    assert_eq!(a.reward(&s, max, 150.0, true, &mut used), Ok(150.0));
+    assert_eq!((a.xp, a.player_level), (Some(150.0), Some(1)));
+    assert!(used.contains(rules::AV_REWARD_XP));
+    assert!(used.contains(rules::AV_XP_LEVEL_CURVE));
+    assert_eq!(a.reward(&s, max, 50.0, true, &mut used), Ok(50.0));
+    assert_eq!((a.xp, a.player_level), (Some(200.0), Some(2)));
+    // Intelligence named (RACED stands in: the player's base lists none of
+    // it, the race 3): 100 not direct gives 109.
+    a.roles.insert(Role::Intelligence, rk(RACED));
+    let got = a.reward(&s, max, 100.0, false, &mut used).unwrap();
+    assert!((got - 109.0).abs() < 1e-9, "{got}");
+    assert!((a.xp.unwrap() - 309.0).abs() < 1e-9);
+    assert_eq!(a.player_level, Some(2));
+    // The XP actor value, named, reads the running total.
+    a.roles.insert(Role::Experience, rk(BARE));
+    let xp = a
+        .value(&s, max, &Holder::Player, &rk(BARE), &mut used)
+        .unwrap();
+    assert!((xp - 309.0).abs() < 1e-6, "{xp}");
+    // An unknown XP leaves the level open after a reward.
+    a.xp = None;
+    assert!(a.reward(&s, max, 10.0, true, &mut used).is_err());
+    assert_eq!(a.player_level, None);
+}
+
+#[test]
+fn reward_player_xp_is_held_by_the_store_and_raises_get_level() {
+    let s = store();
+    let max = 1 << 24;
+    let mut l = super::quest::library();
+    let mut host = QuestHost::new(&s, max);
+    let mut vm = Vm::new(&mut l, &mut host);
+    let w = &mut vm.world;
+    let mut used = Used::new();
+    w.runstate.avs = avs(&s, &mut used);
+    w.runstate.avs.xp = Some(0.0);
+    let player = w.player("actor");
+    let reward = |n: i32, direct: bool| NativeCall {
+        script: "game".into(),
+        name: "rewardplayerxp".into(),
+        receiver: None,
+        instance: None,
+        args: vec![Val::Int(n), Val::Bool(direct)],
+        param_types: Vec::new(),
+        return_type: "none".into(),
+    };
+    assert!(matches!(
+        runstate::native(&s, max, &reward(475, true), w),
+        Some(Reply::Value(Val::None))
+    ));
+    assert!(matches!(
+        runstate::native(&s, max, &call("getlevel", player, vec![]), w),
+        Some(Reply::Value(Val::Int(3)))
+    ));
+    assert!(w
+        .runstate
+        .counts
+        .contains_key("actor values\tRewardPlayerXP held by the store"));
+    // Not direct without Intelligence named: open, and so is the level.
+    assert!(runstate::native(&s, max, &reward(10, false), w).is_none());
+    assert!(runstate::native(&s, max, &call("getlevel", player, vec![]), w).is_none());
 }

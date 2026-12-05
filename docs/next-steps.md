@@ -371,12 +371,14 @@ read at other times on the two sides, and the game's fixed point by the pod afte
 
 Actor values, derived values and the level (spec/actor-values.md; mechanics step 1): the actor-value store, off by
 default (`--actor-values` with `--player-base` and the six `--actor-value-role` records the caller names), answers
-functions 14 and 80, `GetValue`, `GetBaseValue`, `SetValue`, `DamageValue`, `RestoreValue` and `GetLevel`; the
-player's maximum health, action points and carry weight follow E1's measured formulas (the only `supported` rules,
-`rules::MEASURED`); bases from PRPS else NAM0, damage, levels from ACBS (relative ones too) and the natives are
-pending rules. Open: the XP curve (`av_xp_level_curve_v1`; nothing gains XP yet), derived values of other actors,
-`ModValue`, templated bases, and the measurement batch the spec's last section names. `GetValue` still stops 53
-stage fragments of the sweep, almost all on a receiver the run does not know.
+functions 14 and 80, `GetValue`, `GetBaseValue`, `SetValue`, `DamageValue`, `RestoreValue`, `ModValue`, `GetLevel`
+and `RewardPlayerXP`; the player's maximum health, action points and carry weight follow E1's measured formulas, and
+the XP curve, rewards, value layers and the relative level's missing clamp follow AV1's (the `supported` rules,
+`rules::MEASURED`); bases from PRPS else NAM0, levels from ACBS (relative ones too) and the natives are pending
+rules, as are AV1's after-the-run observations (relative levels rounded down, NPC attributes the sum plus 4), each
+behind its own switch. Open: derived values of other actors, the source of the NPC attributes' 4, permanent against
+temporary modifier, templated bases. `GetValue` still stops 53 stage fragments of the sweep, almost all on a
+receiver the run does not know.
 
 Items, inventories, containers and equipment (spec/items.md; mechanics step 2): the inventory model, off by default
 (`--inventories` with `--player-base`; levels from `--actor-values`), starts each holder from its records (CNTO,

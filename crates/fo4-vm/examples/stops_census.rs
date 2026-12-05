@@ -22,7 +22,8 @@
 //!    count);
 //! 5. actor values: call sites of `GetValue`, `GetBaseValue`, `SetValue`,
 //!    `ModValue` by the engine type of the receiver (the nearest script of
-//!    its declared type's chain that declares natives);
+//!    its declared type's chain that declares natives), and of
+//!    `Game.RewardPlayerXP` by its amount and direct flag;
 //! 6. reference aliases filled from another quest's alias (`ALEQ` then
 //!    `ALEA`): how many, and how the alias they name is filled (with
 //!    `--quest`, the quest's own);
@@ -441,6 +442,7 @@ fn run() -> Result<(), E> {
         inventory_events.len() as u64,
     );
     let mut handler_scripts: BTreeSet<String> = BTreeSet::new();
+    let mut reward_scripts: BTreeSet<String> = BTreeSet::new();
     let mut filter_scripts: BTreeSet<String> = BTreeSet::new();
     for s in lib.scripts.values() {
         let ext = extends(&lib, &s.name);
@@ -464,6 +466,25 @@ fn run() -> Result<(), E> {
                 }
             }
             for i in &f.code {
+                if let (25, Some(Lit::Ident(t)), Some(Lit::Ident(n))) =
+                    (i.op, i.args.first(), i.args.get(1))
+                {
+                    if t == "game" && n == "rewardplayerxp" {
+                        let amount = match i.extra.first() {
+                            Some(Lit::Int(_) | Lit::Float(_)) => "a literal amount",
+                            Some(Lit::Ident(_)) => "a variable amount",
+                            _ => "another amount",
+                        };
+                        bump(
+                            &mut c,
+                            format!(
+                                "5 RewardPlayerXP call sites by amount and direct flag\t{amount}\t{}",
+                                lit_kind(i.extra.get(1))
+                            ),
+                        );
+                        reward_scripts.insert(s.name.clone());
+                    }
+                }
                 let Some((name, recv, args)) = method(i) else {
                     continue;
                 };
@@ -537,6 +558,11 @@ fn run() -> Result<(), E> {
             }
         }
     }
+    add(
+        &mut c,
+        "5 scripts calling RewardPlayerXP",
+        reward_scripts.len() as u64,
+    );
     add(
         &mut c,
         "3 scripts declaring an OnItemAdded or OnItemRemoved handler with code",

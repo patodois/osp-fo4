@@ -384,12 +384,12 @@ pub const ALL: [&str; 251] = [
     SIT_EVENTS_ENDED_BY_OTHER_ACTIVATION,
     AV_BASE_RECORDS,
     AV_BASE_AVIF_DEFAULT,
-    AV_VALUE,
     AV_LEVEL_RECORD,
     AV_LEVEL_RELATIVE,
+    AV_LEVEL_RELATIVE_FLOOR,
+    AV_NPC_ATTRIBUTES_PLUS_FOUR,
     AV_DERIVED_OUTSIDE_E1,
     AV_NATIVES,
-    AV_XP_LEVEL_CURVE,
     COND_FN_14,
     COND_FN_80,
     AV_SET_BY_CALLER,
@@ -423,13 +423,26 @@ pub const ALL: [&str; 251] = [
     PERK_ACTOR_BASE_LIST,
 ];
 
-/// The rules of E1 (`supported`: measured in the running game and
+/// The rules of E1 and AV1 (`supported`: measured in the running game and
 /// published by the measuring repository, results/e1-windows-2026-12-05.json
-/// at commit 99a1348), kept apart from [`ALL`], whose rules are pending.
-pub const MEASURED: [&str; 3] = [
+/// at commit 99a1348 and results/av1-windows-2026-12-05.json at commit
+/// a156b5d), kept apart from [`ALL`], whose rules are pending.
+pub const MEASURED: [&str; 7] = [
     AV_PLAYER_HEALTH_E1,
     AV_PLAYER_ACTION_POINTS_E1,
     AV_PLAYER_CARRY_WEIGHT_E1,
+    AV_XP_LEVEL_CURVE,
+    AV_REWARD_XP,
+    AV_VALUE_LAYERS,
+    AV_LEVEL_RELATIVE_ZERO,
+];
+
+/// The rules of [`MEASURED`] that AV1 measured.
+pub const MEASURED_AV1: [&str; 4] = [
+    AV_XP_LEVEL_CURVE,
+    AV_REWARD_XP,
+    AV_VALUE_LAYERS,
+    AV_LEVEL_RELATIVE_ZERO,
 ];
 
 /// The rule an opcode's meaning rests on; `None` for an opcode without a
@@ -979,18 +992,30 @@ pub const SIT_EVENTS_ENDED_BY_OTHER_ACTIVATION: &str =
 pub const AV_BASE_RECORDS: &str = "av_base_records_v1";
 /// An actor value neither PRPS lists starts at its AVIF's NAM0.
 pub const AV_BASE_AVIF_DEFAULT: &str = "av_base_avif_default_v1";
-/// The value is the base less the damage; `SetValue` sets the base,
-/// `DamageValue` adds damage and `RestoreValue` takes it off, never below
-/// none; no other contribution is added.
-pub const AV_VALUE: &str = "av_value_base_minus_damage_v1";
+/// AV1 (measured): the value is the base plus the modifier less the damage;
+/// `SetValue` sets the base (modifier and damage kept), `DamageValue` adds
+/// damage, `RestoreValue` takes it off never below none, `ModValue` moves the
+/// modifier (whether permanent or temporary is not told apart). It replaces
+/// the refuted `av_value_base_minus_damage_v1`.
+pub const AV_VALUE_LAYERS: &str = "av_value_layers_av1_v1";
 /// An untemplated NPC_ with ACBS flag bit 7 clear is at the level of its
 /// ACBS u16 at 6; the player starts at its base's.
 pub const AV_LEVEL_RECORD: &str = "av_level_record_v1";
 /// An untemplated NPC_ with ACBS flag bit 7 set is at the player's level
-/// times its u16 at 6 in thousandths, at least its u16 at 8 and, when its
-/// u16 at 10 is not zero, at most that; a level that is not whole is left
-/// undetermined.
+/// times its u16 at 6 in thousandths, at least its u16 at 8 as written (0
+/// stays 0) and, when its u16 at 10 is not zero, at most that; a level that
+/// is not whole is left undetermined.
 pub const AV_LEVEL_RELATIVE: &str = "av_level_relative_v1";
+/// AV1 (measured): a relative level whose lower bound is 0 is not raised to
+/// 1 (a word of 750 at player level 1 read level 0).
+pub const AV_LEVEL_RELATIVE_ZERO: &str = "av_level_relative_zero_av1_v1";
+/// A relative level that is not whole is rounded down (seen in AV1 after
+/// its run, at 170 points of 10 actors; not judged).
+pub const AV_LEVEL_RELATIVE_FLOOR: &str = "av_level_relative_floor_v1";
+/// An actor's listed attribute reads the race's and base's listed sum plus
+/// 4 (seen in AV1 for every listed attribute of five actors; the source of
+/// the 4 is not identified).
+pub const AV_NPC_ATTRIBUTES_PLUS_FOUR: &str = "av_npc_attributes_plus_four_v1";
 /// E1 (measured): the player's maximum health is 80 + 5E + (L-1)(2.5 +
 /// 0.5E), levels 1 to 50, Endurance 1 to 10.
 pub const AV_PLAYER_HEALTH_E1: &str = "av_player_max_health_e1_v1";
@@ -1000,13 +1025,18 @@ pub const AV_PLAYER_ACTION_POINTS_E1: &str = "av_player_max_action_points_e1_v1"
 pub const AV_PLAYER_CARRY_WEIGHT_E1: &str = "av_player_max_carry_weight_e1_v1";
 /// E1's formulas outside the levels and attributes E1 covered.
 pub const AV_DERIVED_OUTSIDE_E1: &str = "av_player_derived_outside_e1_v1";
-/// `GetValue`, `GetBaseValue`, `SetValue`, `DamageValue`, `RestoreValue`
-/// on a reference and `Actor.GetLevel` answered from the store; `ModValue`
-/// and a change with an undetermined argument leave the value open.
+/// `GetValue`, `GetBaseValue`, `SetValue`, `DamageValue`, `RestoreValue`,
+/// `ModValue` on a reference, `Actor.GetLevel` and `Game.RewardPlayerXP`
+/// answered from the store; a change with an undetermined argument leaves
+/// the value open.
 pub const AV_NATIVES: &str = "av_natives_store_v1";
-/// The XP needed per level (not used by any code: the curve is not
-/// measured).
+/// AV1 (measured): the total XP to obtain level L is 200(L-1) +
+/// 75(L-1)(L-2)/2 (levels 1 to 101); the player's XP is a running total and
+/// the level is the highest whose total it reaches.
 pub const AV_XP_LEVEL_CURVE: &str = "av_xp_level_curve_v1";
+/// AV1 (measured): `Game.RewardPlayerXP(N, direct)` gives N when direct,
+/// else N(1 + 0.03 Intelligence), unrounded.
+pub const AV_REWARD_XP: &str = "av_reward_xp_av1_v1";
 /// Condition function 14 (`cond.fn.14`): the value of the actor value its
 /// first parameter names on the subject, from the store.
 pub const COND_FN_14: &str = "cond_fn_14_actor_value_v1";

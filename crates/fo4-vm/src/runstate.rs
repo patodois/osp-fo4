@@ -27,7 +27,7 @@ use fo4_plugin::typed::Store;
 use std::collections::BTreeMap;
 
 /// The natives this module answers when a switch turns it on.
-pub const NATIVES: [&str; 23] = [
+pub const NATIVES: [&str; 24] = [
     "globalvariable.setvalue",
     "globalvariable.getvalue",
     "objectreference.lock",
@@ -42,6 +42,7 @@ pub const NATIVES: [&str; 23] = [
     "objectreference.restorevalue",
     "objectreference.modvalue",
     "actor.getlevel",
+    "game.rewardplayerxp",
     "actor.hasperk",
     "actor.addperk",
     "actor.removeperk",
@@ -370,6 +371,45 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
         {
             let (holder, av) = av_parties(c, w)?;
             av_native(store, max, &full, holder, av, c, w)
+        }
+        "game.rewardplayerxp" if w.runstate.avs.on => {
+            // `Game.RewardPlayerXP(int, bool abDirect)` (av_reward_xp_av1_v1).
+            let n = match c.args.first() {
+                Some(Val::Int(i)) => Some(f64::from(*i)),
+                Some(Val::Float(f)) => Some(f64::from(*f)),
+                _ => None,
+            };
+            let direct = match c.args.get(1) {
+                Some(Val::Bool(b)) => Some(*b),
+                None => Some(false),
+                _ => None,
+            };
+            let (Some(n), Some(direct)) = (n, direct) else {
+                w.runstate.avs.open_xp();
+                w.runstate.count(
+                    "actor values\tRewardPlayerXP with an undetermined argument: the XP and the level are open",
+                );
+                return None;
+            };
+            let mut used = crate::avstore::Used::new();
+            let got = w.runstate.avs.reward(store, max, n, direct, &mut used);
+            for u in used {
+                w.runstate.using(u);
+            }
+            match got {
+                Ok(_) => {
+                    w.runstate.using(rules::AV_NATIVES);
+                    w.runstate
+                        .count("actor values\tRewardPlayerXP held by the store");
+                    Some(Reply::Value(Val::None))
+                }
+                Err(why) => {
+                    w.runstate.count(format!(
+                        "actor values\tRewardPlayerXP: the XP and the level are open: {why}"
+                    ));
+                    None
+                }
+            }
         }
         "actor.getlevel" if w.runstate.avs.on => {
             let Some(who) = receiver_key(c, w)
@@ -712,9 +752,11 @@ fn av_native(
                 }
             }
         }
-        "objectreference.modvalue" => {
-            s.avs.open(&who, &av);
-            s.count("actor values\tModValue: which modifier it changes is not measured, the value is open");
+        _ if s.avs.is_xp(&who, &av) => {
+            // AV1 measured the XP from the console's modav and from rewards,
+            // not a script's change of the XP actor value.
+            s.avs.open_xp();
+            s.count("actor values\ta script change of the player's XP actor value: the XP and the level are open");
             return None;
         }
         _ => {
@@ -726,9 +768,10 @@ fn av_native(
             match full {
                 "objectreference.setvalue" => s.avs.set_base(&who, &av, x),
                 "objectreference.damagevalue" => s.avs.damage(&who, &av, x),
+                "objectreference.modvalue" => s.avs.modify(&who, &av, x),
                 _ => s.avs.restore(&who, &av, x),
             }
-            used.insert(rules::AV_VALUE);
+            used.insert(rules::AV_VALUE_LAYERS);
             s.count(format!(
                 "actor values\t{} held by the store",
                 full.trim_start_matches("objectreference.")

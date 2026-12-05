@@ -2285,6 +2285,12 @@ pub(super) fn av_setup(
         }
         None => s.start_level(store, max, &mut used).ok(),
     };
+    // AV1: XP 0 at level 1 from the records (a new game); after the
+    // caller's level it is not known (the XP after setlevel is reported,
+    // not judged).
+    s.xp = (then.player_level.is_none() && s.player_level == Some(1)).then_some(0.0);
+    s.npc_plus_four = then.av_npc_plus_four;
+    s.relative_floor = then.av_relative_floor;
     for ((h, av), x) in &then.set_actor_values {
         let who = crate::avstore::Holder::of_key(h)
             .ok_or("--set-actor-value: a holder is player or PLUGIN:OBJECTID")?;
@@ -2302,6 +2308,12 @@ pub(super) fn av_census_lines(then: &Then) -> Vec<String> {
     }
     out.push("switch: functions 14 and 80 and the actor-value and level natives answered from the actor-value store (--actor-values)".into());
     out.push("assumption from the command line: the actor-value records of the measured roles (--actor-value-role)".into());
+    if then.av_npc_plus_four {
+        out.push("switch: an actor's listed attribute reads the listed sum plus 4, seen in AV1 from a source not identified (--av-npc-attributes-plus-four)".into());
+    }
+    if then.av_relative_floor {
+        out.push("switch: a level relative to the player that is not whole is rounded down, seen in AV1 after its run (--av-level-relative-floor)".into());
+    }
     if let Some(n) = then.player_level {
         out.push(format!(
             "assumption from the command line: the player's level is {n} (--player-level)"
