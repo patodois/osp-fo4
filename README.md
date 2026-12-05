@@ -306,6 +306,63 @@ listed there.
 The comparison prints coverage agreement and colour differences; it defines
 no pass threshold.
 
+#### Run on Windows
+
+The window and the headless replay build and run on Windows 10 and 11
+(64-bit) with the same commands' arguments; PowerShell scripts in
+[scripts/windows](scripts/windows) do what a session needs. You need your
+own copy of the game (the scripts read its `Data` folder and nothing
+else; they never start the game), [Rust](https://rustup.rs) with its
+default MSVC toolchain, and the Visual Studio Build Tools with the
+"Desktop development with C++" workload. In PowerShell, from the
+repository:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass   # lets this window run the scripts
+.\scripts\windows\build.ps1                  # the window and play_run, release
+.\scripts\windows\play.ps1 -LocalArgs opening.local.args
+.\scripts\windows\replay.ps1                 # the newest session, headless
+```
+
+`build.ps1` writes `target\fo4-view\release\fo4-view.exe` (built with
+`--features script-event`) and `target\release\examples\play_run.exe`;
+the first build fetches the crates and is long (about 28 minutes on a
+two-core laptop-class processor with 8 GB, peak 1.6 GB for the compilers).
+`play.ps1` finds the `Data` folder from `-Data DIR`, else `FO4_DATA`, else
+the Steam libraries the registry and `libraryfolders.vdf` name, and
+starts the window with `apps/fo4-view/presets/play-opening.args`.
+`opening.local.args` is the same file as above (manifest, data folder,
+start cell and pose, the run's switches file, the named platforms and the
+person's doors and activations); in it, and in the manifest it names,
+`@DATA@` stands for the `Data` folder found. Each session keeps its own
+folder, `build\play\NAME`: what the window read (`local.args`,
+`preset.args`, `run.args`), your commands (`record.input`), the run's
+outputs (`out\`, `run.timeline`), `frames.tsv` and the window's log;
+`-ShotEvery SECONDS` adds frames to `shots\`. The keys are the Mac's:
+W/A/S/D move, Shift runs, hold the left mouse button and move the mouse
+(or use the arrow keys) to look, E uses what the crosshair meets, P
+pauses, Escape ends the input; the run then writes its outputs and the
+window closes. `replay.ps1 [-Name NAME]` runs `play_run` headless with
+the session's record and the play options the window read, and compares
+every output with the session's byte for byte (`play.txt` also without
+its timing lines): `REPLAY NAME: SAME` is what to expect. A record made
+on a Mac replays on Windows to the same run: the track, the timeline and
+the quest reports come out byte for byte the same, once the data folder's
+own path is set aside; `play.txt` differs in its timing lines and in the
+last digit of an activation's printed direction (the system's sine and
+cosine).
+
+What to expect: the window uses Direct3D 12 (set `WGPU_BACKEND=vulkan`
+to try Vulkan; one integrated GPU's Vulkan driver crashed while the window
+loaded). On a two-core laptop-class processor with an integrated GPU the
+play preset loads in about 20 seconds and runs at about 20 frames a second
+at 960x540, bound by the GPU; a smaller window helps most there, and
+`--texture-cap 512` a little. The pad (`--play-pad`) is read only
+on macOS; on Windows the switch is refused and the keyboard and mouse
+play. `FO4_VIEW_WINDOW=960x540` (any `WIDTHxHEIGHT`, logical pixels) opens
+a smaller window, and `FO4_VIEW_WINDOW=novsync` presents frames without
+waiting for the display (measurement only).
+
 ### Command-line tool
 
 `fo4-unpack` reports on an installation without rendering: `inventory`,

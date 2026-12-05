@@ -263,6 +263,13 @@ person's `pad` lines): a short window session's record replays by `play_run` wit
 `play.txt`'s timing lines. Not yet run with the device: the owner's session, then `--frame-log` holds with the pad
 on and off; the analog speed (a `move` command) is a later, optional step with its own pending rule.
 
+Windows step: the window and `play_run` build and run on Windows 10 (`scripts/windows/`, README "Run on Windows",
+a Windows CI job). There the viewer asks for Direct3D 12 unless `WGPU_BACKEND` names a backend (an integrated GPU's
+Vulkan driver crashed while the window loaded), and the soft depth copy lands at 512 bytes, Direct3D 12's copy
+alignment, so no per-frame intermediate buffer is made. The pad reader stays macOS-only (`cli::PAD_DEVICE`). Open: a
+Windows pad source behind the same commands (records unchanged), and the frame rate on an integrated GPU, where the
+play window is bound by the GPU (`FO4_VIEW_WINDOW` and `--texture-cap` are the settings that help today).
+
 Eighteenth-session fixes: the play preset draws the cast with `--actor-template-bits` and `--actor-leveled-seed 1`
 (owner's order; pending, on `docs/unmeasured.md`), and keeps an actor drawn at the walker clear of it
 (`play_cast_kept_clear_of_walker_v1`); a held door's E confirms `held`; the `Go back` cue follows the walker's

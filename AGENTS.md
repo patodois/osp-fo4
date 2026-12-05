@@ -1,6 +1,7 @@
 # Contributor and agent guide
 
 Read [README.md](README.md) first for what the project is and how to run it.
+On Windows, see its "Run on Windows" section and `scripts/windows/`.
 
 Where the work currently stops and what to do next: `docs/next-steps.md`. Update it whenever a step lands.
 
