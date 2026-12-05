@@ -114,6 +114,11 @@ pub struct QuestInfo {
     /// (`quest_alias_external_live_v1`; read only when a run turns
     /// [`Quests::external_fills`] on).
     pub external: BTreeMap<u32, (FormKey, i32)>,
+    /// Reference and collection aliases that store conditions and no other
+    /// fill value: their conditions, for the search over placed references
+    /// (`quest_alias_match_conditions_v1`; read only when a run gives
+    /// [`Quests::matcher`]).
+    pub searched: BTreeMap<u32, Vec<Condition>>,
 }
 
 /// What a reference alias created at run time names: the base record to
@@ -321,6 +326,23 @@ impl QuestInfo {
                 }
             }
         }
+        let searched = q
+            .aliases
+            .iter()
+            .filter(|a| a.kind != fo4_plugin::quest::AliasKind::Location)
+            .filter(|a| is_searched(a))
+            .map(|a| {
+                let list = a
+                    .values
+                    .iter()
+                    .filter_map(|v| match v {
+                        fo4_plugin::quest::AliasValue::Condition(c) => Some(Condition::from(c)),
+                        _ => None,
+                    })
+                    .collect();
+                (a.id, list)
+            })
+            .collect();
         Ok(Some((
             QuestInfo {
                 key: k.clone(),
@@ -342,10 +364,34 @@ impl QuestInfo {
                 event_conditions: q.event_conditions.iter().map(Condition::from).collect(),
                 created,
                 external,
+                searched,
             },
             merged,
         )))
     }
+}
+
+/// Whether an alias stores conditions and no fill value but them (no
+/// forced or unique reference, forced location, location alias reference,
+/// story event, created, external, `ALFI` or linked fill): the aliases the
+/// search over placed references fills (`quest_alias_match_conditions_v1`).
+pub fn is_searched(a: &fo4_plugin::quest::Alias) -> bool {
+    use fo4_plugin::quest::AliasValue as V;
+    a.values.iter().any(|v| matches!(v, V::Condition(_)))
+        && !a.values.iter().any(|v| {
+            matches!(
+                v,
+                V::ForcedReference(_)
+                    | V::UniqueActor(_)
+                    | V::ForcedLocation(_)
+                    | V::LocationAliasReference { .. }
+                    | V::FromEvent { .. }
+                    | V::CreateObject { .. }
+                    | V::External { .. }
+                    | V::Alfi(_)
+                    | V::LinkedAlias { .. }
+            )
+        })
 }
 
 /// The record flag bit the partial reading follows
@@ -825,6 +871,26 @@ pub struct Quests {
     pub partial_previous: bool,
     /// The quests read that way, by record key, in the order read.
     pub partial_read: Vec<String>,
+    /// The placed references an alias search tries
+    /// (`quest_alias_match_conditions_v1`; `quest_run
+    /// --alias-match-conditions`). `None` by default: such an alias has no
+    /// reference, as before.
+    pub matcher: Option<Rc<crate::matchfill::MatchIndex>>,
+    /// With [`Quests::matcher`]: several matches of a reference alias give
+    /// the first in placement order, and a searched collection's order is
+    /// placement order (`quest_alias_match_placement_order_v1`; `quest_run
+    /// --alias-match-order`). Off by default.
+    pub match_order: bool,
+    /// What each search found, by (quest record key, alias id), kept once
+    /// read.
+    pub match_found: BTreeMap<(String, u32), crate::matchfill::Found>,
+    /// Searches under way (a search that reads its own alias is open).
+    pub match_busy: BTreeSet<(String, u32)>,
+    /// What the searches gave and why not, counted.
+    pub match_counts: BTreeMap<String, u64>,
+    /// Collections a search filled whose order the run does not know
+    /// (without [`Quests::match_order`]), by (quest record key, alias id).
+    pub match_unordered: BTreeSet<(String, i32)>,
 }
 
 /// The key of the reference the run makes for a created alias
@@ -1223,6 +1289,8 @@ pub struct RunFacts<'a, 's> {
     /// The lists are a scene's phase lists (`crate::scene`), whose subject
     /// is the player under `cond_scene_subject_player_v1`.
     pub scene: bool,
+    /// The reference an alias search tries as the subject (run-on 0).
+    pub candidate: Option<FormKey>,
 }
 
 /// What the quest host gives the condition evaluator besides the state:
@@ -1279,7 +1347,89 @@ impl<'a, 's> RunFacts<'a, 's> {
             owner,
             parties: None,
             scene: false,
+            candidate: None,
         }
+    }
+}
+
+/// What a searched alias holds (`quest_alias_match_conditions_v1`), when
+/// the run reads searches and the alias is one: the references whose
+/// conditions hold, in placement order, kept once found. The rules the
+/// search relied on go to [`Quests::fill_used`].
+pub fn search_fill<'s>(
+    data: &DataHost<'s>,
+    cond: &CondInputs<'s>,
+    w: &mut World,
+    info: &QuestInfo,
+    id: u32,
+) -> Option<crate::matchfill::Found> {
+    let ix = w.quests.matcher.clone()?;
+    let list = info.searched.get(&id)?;
+    let key = (bind::record_key(&info.key), id);
+    if let Some(r) = w.quests.match_found.get(&key) {
+        return Some(r.clone());
+    }
+    if !w.quests.match_busy.insert(key.clone()) {
+        return Some(Err("the search reads its own alias"));
+    }
+    let ctx = Context {
+        order: data.store.order(),
+        plugin: info.plugin,
+    };
+    let mut used = BTreeSet::new();
+    let r = {
+        let mut facts = RunFacts {
+            data,
+            w: &mut *w,
+            event: None,
+            cond,
+            owner: Some(info.key.clone()),
+            parties: None,
+            scene: false,
+            candidate: None,
+        };
+        crate::matchfill::search(&ix, list, ctx, &info.file, &mut facts, &mut used)
+    };
+    w.quests.match_busy.remove(&key);
+    let kind = if info.collections.contains(&id) {
+        "collection"
+    } else {
+        "reference alias"
+    };
+    let what = match &r {
+        Ok(v) => format!(
+            "{kind}\t{}",
+            match v.len() {
+                0 => "no reference matches",
+                1 => "one reference matches",
+                _ => "several references match",
+            }
+        ),
+        Err(why) => format!("{kind}\topen: {why}"),
+    };
+    *w.quests.match_counts.entry(what).or_default() += 1;
+    w.quests.fill_used.borrow_mut().extend(used);
+    w.quests.match_found.insert(key, r.clone());
+    Some(r)
+}
+
+/// A searched reference alias's reference from what the search found: the
+/// one match, none, or with [`Quests::match_order`] the first of several.
+pub fn searched_reference(
+    w: &World,
+    found: crate::matchfill::Found,
+) -> Result<Option<FormKey>, &'static str> {
+    let v = found?;
+    match v.len() {
+        0 | 1 => Ok(v.into_iter().next()),
+        _ if w.quests.match_order => {
+            w.quests
+                .fill_used
+                .borrow_mut()
+                .insert(rules::ALIAS_MATCH_ORDER);
+            Ok(v.into_iter().next())
+        }
+        _ => Err("several references match the search: the game's choice is not established (--alias-match-order)"),
     }
 }
 impl RunFacts<'_, '_> {
@@ -1337,6 +1487,56 @@ impl Facts for RunFacts<'_, '_> {
     }
     fn subject_party(&mut self) -> Option<cond::Party> {
         (self.scene && self.cond.scene_subject_player).then_some(cond::Party::Player)
+    }
+    fn set_fill_candidate(&mut self, candidate: Option<FormKey>) -> bool {
+        self.candidate = candidate;
+        true
+    }
+    fn fill_candidate(&self) -> Option<&FormKey> {
+        self.candidate.as_ref()
+    }
+    fn ref_has_type(&mut self, r: &FormKey, t: &FormKey) -> Result<bool, &'static str> {
+        let ix = self
+            .w
+            .quests
+            .matcher
+            .clone()
+            .ok_or("references are not indexed (--alias-match-conditions off)")?;
+        Ok(ix.has_ref_type(r, t))
+    }
+    /// Where the world model places the candidate, else where its record
+    /// places it (`world_placed_position_v1`).
+    fn candidate_cell(
+        &mut self,
+        k: &FormKey,
+        used: &mut std::collections::BTreeSet<&'static str>,
+    ) -> Result<FormKey, &'static str> {
+        let modelled = self.state_cell(&cond::Party::Record(k.clone()), used);
+        if modelled.is_ok() {
+            return modelled;
+        }
+        let ix = self
+            .w
+            .quests
+            .matcher
+            .clone()
+            .ok_or("references are not indexed (--alias-match-conditions off)")?;
+        let c = ix.stored_cell(self.data.store, self.data.max_memory, k)?;
+        used.insert(rules::WORLD_PLACED_POSITION);
+        Ok(c)
+    }
+    fn keyword_in_no_source(
+        &mut self,
+        base: &FormKey,
+        keyword: &FormKey,
+    ) -> Result<bool, &'static str> {
+        let ix = self
+            .w
+            .quests
+            .matcher
+            .clone()
+            .ok_or("references are not indexed (--alias-match-conditions off)")?;
+        ix.no_source(self.data.store, self.data.max_memory, base, keyword)
     }
     fn player_sex(&self) -> Option<u32> {
         let scoped = self.owner.as_ref().is_some_and(|q| {
@@ -1621,7 +1821,13 @@ impl Facts for RunFacts<'_, '_> {
             crate::track::Spot::At { space, pos, .. } => {
                 used.insert(rules::WORLD_CELL_NATIVES);
                 if store.signature(&space) == Some(*b"WRLD") {
-                    crate::track::exterior_cell(store, max, self.w, &space, pos)
+                    // With the search on, the index's grid (read once) gives
+                    // the same cell without a walk over every cell per
+                    // grid square.
+                    match self.w.quests.matcher.clone() {
+                        Some(ix) => ix.grid.borrow_mut().cell(store, max, &space, pos),
+                        None => crate::track::exterior_cell(store, max, self.w, &space, pos),
+                    }
                 } else {
                     Ok(space)
                 }
@@ -1718,7 +1924,12 @@ impl Facts for RunFacts<'_, '_> {
                 match self.w.quests.fill(&i, id)? {
                     Some(Fill::Record(k)) => Ok(Some(k)),
                     Some(Fill::Player) => Err("the alias holds the player"),
-                    None => Err("the alias has no forced reference"),
+                    None => match search_fill(self.data, self.cond, self.w, &i, id) {
+                        Some(found) if !i.collections.contains(&id) => {
+                            searched_reference(self.w, found)
+                        }
+                        _ => Err("the alias has no forced reference"),
+                    },
                 }
             }
         }
@@ -2398,6 +2609,35 @@ impl<'s> QuestHost<'s> {
                                     None => (Val::None, data::Answer::NoRecord),
                                 });
                             }
+                            if !i.collections.contains(&id) {
+                                if let Some(found) = search_fill(&self.data, &self.cond, w, &i, id)
+                                {
+                                    let r = searched_reference(w, found);
+                                    let used =
+                                        std::mem::take(&mut *w.quests.fill_used.borrow_mut());
+                                    for u in used.iter() {
+                                        self.using(u);
+                                    }
+                                    w.quests.fill_used.borrow_mut().extend(used);
+                                    return match r? {
+                                        None => Ok((Val::None, data::Answer::NoRecord)),
+                                        Some(k) => {
+                                            let b = Budget::new(self.data.max_memory);
+                                            let o = record_object(
+                                                w,
+                                                self.data.store,
+                                                &k,
+                                                "objectreference",
+                                                &b,
+                                            )
+                                            .map_err(|_| {
+                                                "a matching reference could not be read"
+                                            })?;
+                                            Ok((Val::Object(o), data::Answer::Record))
+                                        }
+                                    };
+                                }
+                            }
                         }
                         let k = forced.as_ref().ok_or("the alias has no forced reference")?;
                         if self.data.store.signature(k).is_none() {
@@ -2515,6 +2755,34 @@ impl QuestHost<'_> {
                 self.using(rules::COLLECTION_UNFILLED_EMPTY);
                 Vec::new()
             }
+            Some(true)
+                if rows.is_none()
+                    && w.quests.matcher.is_some()
+                    && u32::try_from(id).is_ok_and(|u| i.searched.contains_key(&u)) =>
+            {
+                let u = u32::try_from(id).expect("checked");
+                let found = search_fill(&self.data, &self.cond, w, i, u).expect("searched")?;
+                let used = std::mem::take(&mut *w.quests.fill_used.borrow_mut());
+                for r in used.iter() {
+                    self.using(r);
+                }
+                w.quests.fill_used.borrow_mut().extend(used);
+                if w.quests.match_order {
+                    self.using(rules::ALIAS_MATCH_ORDER);
+                } else {
+                    w.quests
+                        .match_unordered
+                        .insert((bind::record_key(&i.key), id));
+                }
+                let b = Budget::new(self.data.max_memory);
+                let mut out = Vec::new();
+                for k in found {
+                    let o = record_object(w, self.data.store, &k, "objectreference", &b)
+                        .map_err(|_| "a matching reference could not be read")?;
+                    out.push(Val::Object(o));
+                }
+                out
+            }
             Some(true) => {
                 let rows = rows.ok_or("the collection is not filled from a location's rows")?;
                 let b = Budget::new(self.data.max_memory);
@@ -2564,10 +2832,33 @@ impl QuestHost<'_> {
         let set = |w: &mut World, v: Option<Vec<Val>>| {
             w.quests.state(&i).collections.insert(id, v);
         };
+        let unordered = w
+            .quests
+            .match_unordered
+            .contains(&(bind::record_key(&i.key), id));
         let reply = match (name.as_str(), cur) {
             ("removeall", _) => {
                 set(w, Some(Vec::new()));
+                w.quests
+                    .match_unordered
+                    .remove(&(bind::record_key(&i.key), id));
                 Reply::Value(Val::None)
+            }
+            ("getat", Ok(_)) if unordered => {
+                Self::collection_count(
+                    w,
+                    format!("{name}\tnot answered: the order of a searched collection is not established (--alias-match-order)"),
+                );
+                return None;
+            }
+            ("find", Ok(items))
+                if unordered && matches!(c.args.first(), Some(v) if items.contains(v)) =>
+            {
+                Self::collection_count(
+                    w,
+                    format!("{name}\tnot answered: the order of a searched collection is not established (--alias-match-order)"),
+                );
+                return None;
             }
             ("addref" | "removeref", Err(_)) => Reply::Value(Val::None),
             ("addref" | "removeref", Ok(mut items)) => {

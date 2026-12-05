@@ -1,5 +1,7 @@
 # alias_fill_census: kinds and counts only (spec/vm.md, Alias fills from repeated and placed rows). Sections: 1 reference and collection aliases of every winning quest by fill and what the existing readings give;
-# 2 aliases filled from a forced location by a ref type: placed references carrying the type, by how they are tied to the location, against the special reference list; 3 placed references carrying XLRT; 4 flag bits of the aliases the list does not resolve to one row.
+# 2 aliases filled from a forced location by a ref type: placed references carrying the type, by how they are tied to the location, against the special reference list; 3 placed references carrying XLRT; 4 flag bits of the aliases the list does not resolve to one row;
+# 5 the aliases a search over placed references fills (conditions and no other fill value): their conditions by function and run-on word, and their flag bits;
+# 6 which fill kinds the engine fills, by switch (a table, 1 each); 7 what the search gives each at a new game (quest_alias_match_conditions_v1, every state function on).
 6	1 aliases by fill	collection alias	a display name only (ALDN): empty
 24	1 aliases by fill	collection alias	an alias of another quest (ALEQ): empty
 32	1 aliases by fill	collection alias	by conditions only (CTDA): empty
@@ -114,3 +116,196 @@
 93	4 flag bits of the aliases the list does not resolve to one reference	several distinct references of the type	bit 0x8000
 97	4 flag bits of the aliases the list does not resolve to one reference	several distinct references of the type	bit 0x80000
 134	4 flag bits of the aliases the list does not resolve to one reference	several distinct references of the type	no bit
+32	5 aliases of section 1's conditions only, not searched	reference alias	an alias index (ALFI)
+6	5 aliases with a condition of function and run-on word	collection alias	function 1	run-on 0
+1	5 aliases with a condition of function and run-on word	collection alias	function 1	run-on 5
+4	5 aliases with a condition of function and run-on word	collection alias	function 14	run-on 0
+1	5 aliases with a condition of function and run-on word	collection alias	function 310	run-on 0
+1	5 aliases with a condition of function and run-on word	collection alias	function 353	run-on 0
+1	5 aliases with a condition of function and run-on word	collection alias	function 359	run-on 0
+2	5 aliases with a condition of function and run-on word	collection alias	function 432	run-on 0
+5	5 aliases with a condition of function and run-on word	collection alias	function 449	run-on 0
+1	5 aliases with a condition of function and run-on word	collection alias	function 45	run-on 0
+19	5 aliases with a condition of function and run-on word	collection alias	function 560	run-on 0
+1	5 aliases with a condition of function and run-on word	collection alias	function 561	run-on 0
+4	5 aliases with a condition of function and run-on word	collection alias	function 562	run-on 0
+5	5 aliases with a condition of function and run-on word	collection alias	function 566	run-on 4
+3	5 aliases with a condition of function and run-on word	collection alias	function 576	run-on 0
+1	5 aliases with a condition of function and run-on word	collection alias	function 603	run-on 0
+1	5 aliases with a condition of function and run-on word	collection alias	function 650	run-on 0
+1	5 aliases with a condition of function and run-on word	collection alias	function 66	run-on 0
+8	5 aliases with a condition of function and run-on word	collection alias	function 660	run-on 0
+7	5 aliases with a condition of function and run-on word	collection alias	function 71	run-on 0
+3	5 aliases with a condition of function and run-on word	collection alias	function 72	run-on 0
+41	5 aliases with a condition of function and run-on word	reference alias	function 1	run-on 0
+8	5 aliases with a condition of function and run-on word	reference alias	function 1	run-on 5
+26	5 aliases with a condition of function and run-on word	reference alias	function 14	run-on 0
+3	5 aliases with a condition of function and run-on word	reference alias	function 181	run-on 0
+1	5 aliases with a condition of function and run-on word	reference alias	function 182	run-on 0
+8	5 aliases with a condition of function and run-on word	reference alias	function 203	run-on 0
+1	5 aliases with a condition of function and run-on word	reference alias	function 242	run-on 0
+1	5 aliases with a condition of function and run-on word	reference alias	function 255	run-on 0
+22	5 aliases with a condition of function and run-on word	reference alias	function 277	run-on 0
+13	5 aliases with a condition of function and run-on word	reference alias	function 310	run-on 0
+8	5 aliases with a condition of function and run-on word	reference alias	function 353	run-on 0
+2	5 aliases with a condition of function and run-on word	reference alias	function 360	run-on 0
+4	5 aliases with a condition of function and run-on word	reference alias	function 361	run-on 0
+10	5 aliases with a condition of function and run-on word	reference alias	function 365	run-on 0
+21	5 aliases with a condition of function and run-on word	reference alias	function 426	run-on 0
+14	5 aliases with a condition of function and run-on word	reference alias	function 449	run-on 0
+10	5 aliases with a condition of function and run-on word	reference alias	function 46	run-on 0
+3	5 aliases with a condition of function and run-on word	reference alias	function 49	run-on 0
+1	5 aliases with a condition of function and run-on word	reference alias	function 555	run-on 0
+68	5 aliases with a condition of function and run-on word	reference alias	function 560	run-on 0
+20	5 aliases with a condition of function and run-on word	reference alias	function 561	run-on 0
+8	5 aliases with a condition of function and run-on word	reference alias	function 562	run-on 0
+8	5 aliases with a condition of function and run-on word	reference alias	function 566	run-on 4
+2	5 aliases with a condition of function and run-on word	reference alias	function 567	run-on 0
+1	5 aliases with a condition of function and run-on word	reference alias	function 618	run-on 0
+1	5 aliases with a condition of function and run-on word	reference alias	function 629	run-on 0
+1	5 aliases with a condition of function and run-on word	reference alias	function 650	run-on 0
+1	5 aliases with a condition of function and run-on word	reference alias	function 659	run-on 0
+10	5 aliases with a condition of function and run-on word	reference alias	function 66	run-on 0
+11	5 aliases with a condition of function and run-on word	reference alias	function 660	run-on 0
+3	5 aliases with a condition of function and run-on word	reference alias	function 69	run-on 0
+30	5 aliases with a condition of function and run-on word	reference alias	function 71	run-on 0
+75	5 aliases with a condition of function and run-on word	reference alias	function 72	run-on 0
+3	5 aliases with a condition of function and run-on word	reference alias	function 734	run-on 0
+4	5 aliases with a condition of function and run-on word	reference alias	function 74	run-on 0
+3	5 aliases with a condition of function and run-on word	reference alias	function 753	run-on 0
+8	5 aliases with a condition of function and run-on word	reference alias	function 77	run-on 0
+3	5 aliases with a condition of function and run-on word	reference alias	function 794	run-on 0
+1	5 aliases with a condition of function and run-on word	reference alias	function 797	run-on 0
+8	5 searched aliases	collection alias	1 conditions
+8	5 searched aliases	collection alias	2 conditions
+12	5 searched aliases	collection alias	3 conditions
+3	5 searched aliases	collection alias	4 to 6 conditions
+1	5 searched aliases	collection alias	7 or more conditions
+85	5 searched aliases	reference alias	1 conditions
+27	5 searched aliases	reference alias	2 conditions
+21	5 searched aliases	reference alias	3 conditions
+63	5 searched aliases	reference alias	4 to 6 conditions
+13	5 searched aliases	reference alias	7 or more conditions
+9	5 their conditions by function and run-on word	collection alias	function 1	run-on 0
+1	5 their conditions by function and run-on word	collection alias	function 1	run-on 5
+4	5 their conditions by function and run-on word	collection alias	function 14	run-on 0
+1	5 their conditions by function and run-on word	collection alias	function 310	run-on 0
+1	5 their conditions by function and run-on word	collection alias	function 353	run-on 0
+1	5 their conditions by function and run-on word	collection alias	function 359	run-on 0
+3	5 their conditions by function and run-on word	collection alias	function 432	run-on 0
+5	5 their conditions by function and run-on word	collection alias	function 449	run-on 0
+1	5 their conditions by function and run-on word	collection alias	function 45	run-on 0
+24	5 their conditions by function and run-on word	collection alias	function 560	run-on 0
+1	5 their conditions by function and run-on word	collection alias	function 561	run-on 0
+4	5 their conditions by function and run-on word	collection alias	function 562	run-on 0
+5	5 their conditions by function and run-on word	collection alias	function 566	run-on 4
+3	5 their conditions by function and run-on word	collection alias	function 576	run-on 0
+1	5 their conditions by function and run-on word	collection alias	function 603	run-on 0
+1	5 their conditions by function and run-on word	collection alias	function 650	run-on 0
+1	5 their conditions by function and run-on word	collection alias	function 66	run-on 0
+8	5 their conditions by function and run-on word	collection alias	function 660	run-on 0
+7	5 their conditions by function and run-on word	collection alias	function 71	run-on 0
+3	5 their conditions by function and run-on word	collection alias	function 72	run-on 0
+45	5 their conditions by function and run-on word	reference alias	function 1	run-on 0
+8	5 their conditions by function and run-on word	reference alias	function 1	run-on 5
+39	5 their conditions by function and run-on word	reference alias	function 14	run-on 0
+6	5 their conditions by function and run-on word	reference alias	function 181	run-on 0
+1	5 their conditions by function and run-on word	reference alias	function 182	run-on 0
+8	5 their conditions by function and run-on word	reference alias	function 203	run-on 0
+1	5 their conditions by function and run-on word	reference alias	function 242	run-on 0
+1	5 their conditions by function and run-on word	reference alias	function 255	run-on 0
+22	5 their conditions by function and run-on word	reference alias	function 277	run-on 0
+13	5 their conditions by function and run-on word	reference alias	function 310	run-on 0
+8	5 their conditions by function and run-on word	reference alias	function 353	run-on 0
+2	5 their conditions by function and run-on word	reference alias	function 360	run-on 0
+4	5 their conditions by function and run-on word	reference alias	function 361	run-on 0
+10	5 their conditions by function and run-on word	reference alias	function 365	run-on 0
+27	5 their conditions by function and run-on word	reference alias	function 426	run-on 0
+22	5 their conditions by function and run-on word	reference alias	function 449	run-on 0
+10	5 their conditions by function and run-on word	reference alias	function 46	run-on 0
+3	5 their conditions by function and run-on word	reference alias	function 49	run-on 0
+1	5 their conditions by function and run-on word	reference alias	function 555	run-on 0
+99	5 their conditions by function and run-on word	reference alias	function 560	run-on 0
+70	5 their conditions by function and run-on word	reference alias	function 561	run-on 0
+15	5 their conditions by function and run-on word	reference alias	function 562	run-on 0
+8	5 their conditions by function and run-on word	reference alias	function 566	run-on 4
+2	5 their conditions by function and run-on word	reference alias	function 567	run-on 0
+1	5 their conditions by function and run-on word	reference alias	function 618	run-on 0
+1	5 their conditions by function and run-on word	reference alias	function 629	run-on 0
+1	5 their conditions by function and run-on word	reference alias	function 650	run-on 0
+1	5 their conditions by function and run-on word	reference alias	function 659	run-on 0
+10	5 their conditions by function and run-on word	reference alias	function 66	run-on 0
+14	5 their conditions by function and run-on word	reference alias	function 660	run-on 0
+3	5 their conditions by function and run-on word	reference alias	function 69	run-on 0
+38	5 their conditions by function and run-on word	reference alias	function 71	run-on 0
+90	5 their conditions by function and run-on word	reference alias	function 72	run-on 0
+3	5 their conditions by function and run-on word	reference alias	function 734	run-on 0
+4	5 their conditions by function and run-on word	reference alias	function 74	run-on 0
+3	5 their conditions by function and run-on word	reference alias	function 753	run-on 0
+8	5 their conditions by function and run-on word	reference alias	function 77	run-on 0
+3	5 their conditions by function and run-on word	reference alias	function 794	run-on 0
+1	5 their conditions by function and run-on word	reference alias	function 797	run-on 0
+18	5 their flag bits (FNAM)	collection alias	bit 0x2
+19	5 their flag bits (FNAM)	collection alias	bit 0x20
+10	5 their flag bits (FNAM)	collection alias	bit 0x200
+3	5 their flag bits (FNAM)	collection alias	bit 0x2000
+18	5 their flag bits (FNAM)	collection alias	bit 0x40000
+10	5 their flag bits (FNAM)	collection alias	bit 0x8
+2	5 their flag bits (FNAM)	reference alias	bit 0x1
+15	5 their flag bits (FNAM)	reference alias	bit 0x10
+12	5 their flag bits (FNAM)	reference alias	bit 0x100
+1	5 their flag bits (FNAM)	reference alias	bit 0x1000
+75	5 their flag bits (FNAM)	reference alias	bit 0x2
+145	5 their flag bits (FNAM)	reference alias	bit 0x20
+40	5 their flag bits (FNAM)	reference alias	bit 0x200
+17	5 their flag bits (FNAM)	reference alias	bit 0x2000
+1	5 their flag bits (FNAM)	reference alias	bit 0x4
+2	5 their flag bits (FNAM)	reference alias	bit 0x40
+9	5 their flag bits (FNAM)	reference alias	bit 0x400
+61	5 their flag bits (FNAM)	reference alias	bit 0x40000
+9	5 their flag bits (FNAM)	reference alias	bit 0x8
+6	5 their flag bits (FNAM)	reference alias	bit 0x80
+10	5 their flag bits (FNAM)	reference alias	bit 0x800
+1	5 their flag bits (FNAM)	reference alias	bit 0x800000
+1	6 fill kinds the engine fills	a display name only (ALDN)	not filled
+1	6 fill kinds the engine fills	a forced reference (ALFR)	always (quest_alias_forced_reference_v1)
+1	6 fill kinds the engine fills	a unique actor (ALUA)	--alias-unique-actors (quest_alias_unique_actor_ref_v1)
+1	6 fill kinds the engine fills	an alias of another quest (ALEQ)	--alias-external (quest_alias_external_live_v1), reference aliases only
+1	6 fill kinds the engine fills	by conditions only (CTDA), or a display name and conditions	--alias-match-conditions (quest_alias_match_conditions_v1); several matches with --alias-match-order (quest_alias_match_placement_order_v1)
+1	6 fill kinds the engine fills	conditions and an alias index (ALFI), counted as conditions only in section 1	not filled: what the index means is not established
+1	6 fill kinds the engine fills	created at run time (ALCO)	--alias-created-refs (quest_alias_created_reference_v1), reference aliases only
+1	6 fill kinds the engine fills	from a location alias (ALFA) with a ref type, a forced location	--alias-location-refs, with --location-refs-distinct, --location-refs-shared, --alias-location-placed-refs (quest_alias_location_ref_v1 and after); collections --collection-location-refs
+1	6 fill kinds the engine fills	from a location alias (ALFA), any other location	not filled: the location alias is not filled
+1	6 fill kinds the engine fills	from the story event (ALFE)	not filled: the story event's data is not modelled
+1	6 fill kinds the engine fills	linked to another alias (ALNA)	not filled: what the link means is not established
+1	6 fill kinds the engine fills	no fill value	collections: empty with --collection-unfilled-empty (quest_collection_alias_unfilled_empty_v1); reference aliases not filled
+1	7 aliases with an initially disabled match	collection alias
+4	7 aliases with open candidates by reason	collection alias	a templated actor base: which template gives the trait is not established
+2	7 aliases with open candidates by reason	collection alias	absent from the records read, which do not cover every source
+11	7 aliases with open candidates by reason	collection alias	the function is not evaluated
+3	7 aliases with open candidates by reason	reference alias	a templated actor base: which template gives the trait is not established
+3	7 aliases with open candidates by reason	reference alias	absent from the records read, which do not cover every source
+57	7 aliases with open candidates by reason	reference alias	the function is not evaluated
+6	7 aliases with open candidates by reason	reference alias	the run raised no death of the actor: whether it lives is not in the state
+1	7 candidates tried	collection alias	1
+17	7 candidates tried	collection alias	7 or more
+49	7 candidates tried	reference alias	1
+2	7 candidates tried	reference alias	4 to 6
+67	7 candidates tried	reference alias	7 or more
+5	7 candidates tried	reference alias	none
+1792290	7 placed references a search tries
+1	7 searched aliases at a new game	collection alias	no reference matches
+2	7 searched aliases at a new game	collection alias	one reference matches
+4	7 searched aliases at a new game	collection alias	open: a templated actor base: which template gives the trait is not established
+2	7 searched aliases at a new game	collection alias	open: absent from the records read, which do not cover every source
+14	7 searched aliases at a new game	collection alias	open: no condition that must hold narrows the search (a base, a keyword or a ref type)
+7	7 searched aliases at a new game	collection alias	open: the function is not evaluated
+2	7 searched aliases at a new game	collection alias	several references match (a collection holds them all)
+6	7 searched aliases at a new game	reference alias	no reference matches
+48	7 searched aliases at a new game	reference alias	one reference matches
+3	7 searched aliases at a new game	reference alias	open: a templated actor base: which template gives the trait is not established
+3	7 searched aliases at a new game	reference alias	open: absent from the records read, which do not cover every source
+86	7 searched aliases at a new game	reference alias	open: no condition that must hold narrows the search (a base, a keyword or a ref type)
+55	7 searched aliases at a new game	reference alias	open: the function is not evaluated
+6	7 searched aliases at a new game	reference alias	open: the run raised no death of the actor: whether it lives is not in the state
+2	7 searched aliases at a new game	reference alias	several references match (open without --alias-match-order)

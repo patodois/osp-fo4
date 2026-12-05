@@ -15,6 +15,7 @@ mod home;
 mod items;
 mod kw;
 mod load3d;
+mod matchfill;
 mod museum;
 mod onward;
 mod open2;

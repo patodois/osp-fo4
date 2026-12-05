@@ -134,6 +134,12 @@ pub const LEVEL: u16 = 80;
 /// from the inventory model under `cond_fn_47_item_count_v1`, behind the
 /// model's switch and off by default (not one of [`ADDED`]).
 pub const ITEM_COUNT: u16 = 47;
+/// Function 561, a reference's location ref type, read only on an alias
+/// search's candidate (`cond_fn_561_ref_type_v1`).
+pub const REF_TYPE: u16 = 561;
+/// Function 562, a keyword of the location the subject stands in, read only
+/// on an alias search's candidate (`cond_fn_562_location_keyword_v1`).
+pub const LOCATION_KEYWORD: u16 = 562;
 
 /// Function indexes read from the state the engine holds or the records
 /// give in the conditions state step (`spec/conditions.md`, The state
@@ -534,6 +540,47 @@ pub trait Facts {
         let _ = function;
         None
     }
+    /// Sets the reference an alias search tries as the subject (run-on word
+    /// 0) of the next lists, `None` to end the search
+    /// (`quest_alias_match_conditions_v1`); `false` when these facts cannot
+    /// try one.
+    fn set_fill_candidate(&mut self, candidate: Option<FormKey>) -> bool {
+        let _ = candidate;
+        false
+    }
+    /// The reference an alias search tries now.
+    fn fill_candidate(&self) -> Option<&FormKey> {
+        None
+    }
+    /// The cell a search's candidate stands in (function 562): where the
+    /// run's world model places it, else where its record places it.
+    fn candidate_cell(
+        &mut self,
+        candidate: &FormKey,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<FormKey, &'static str> {
+        self.state_cell(&Party::Record(candidate.clone()), used)
+    }
+    /// [`crate::matchfill::keyword_in_no_source`] for a search's candidate,
+    /// with the object modifications' keywords where these facts read them.
+    fn keyword_in_no_source(
+        &mut self,
+        base: &FormKey,
+        keyword: &FormKey,
+    ) -> Result<bool, &'static str> {
+        let max = self.max_memory();
+        crate::matchfill::keyword_in_no_source(self.store(), max, base, keyword, None)
+    }
+    /// Whether a reference carries a location ref type (function 561 on a
+    /// search's candidate).
+    fn ref_has_type(
+        &mut self,
+        reference: &FormKey,
+        ref_type: &FormKey,
+    ) -> Result<bool, &'static str> {
+        let _ = (reference, ref_type);
+        Err("location ref types are not read here")
+    }
 }
 
 /// The winning record of type `sig` a word names, read as a FormID
@@ -558,6 +605,7 @@ fn record(
             b"KYWD" => "a parameter names no winning KYWD",
             b"CELL" => "a parameter names no winning CELL",
             b"LCTN" => "a parameter names no winning LCTN",
+            b"LCRT" => "a parameter names no winning LCRT",
             _ => "a parameter names no winning GLOB",
         });
     }
@@ -599,6 +647,9 @@ pub fn subject(
             facts
                 .alias_reference(&q, c.param3)?
                 .ok_or("the alias holds no reference")
+        }
+        0 if facts.fill_candidate().is_some() => {
+            Ok(facts.fill_candidate().cloned().expect("checked"))
         }
         _ => Err("the condition runs on a subject the interpreter does not know"),
     }
@@ -651,6 +702,11 @@ fn actor_subject(
     }
     if c.flags() & flag::SWAP != 0 {
         return Err("subject and target are swapped");
+    }
+    if c.run_on == 0 {
+        if let Some(k) = facts.fill_candidate() {
+            return Ok(Party::Record(k.clone()));
+        }
     }
     if let Some(p) = facts.conversation_party(c.run_on) {
         return p;
@@ -727,6 +783,9 @@ pub fn distance_parties(
             .ok_or("the alias holds no reference")
     };
     let a = match c.run_on {
+        0 if facts.fill_candidate().is_some() => {
+            Party::Record(facts.fill_candidate().cloned().expect("checked"))
+        }
         0 => scene_subject(facts, used)?,
         2 => party_word(c.reference, ctx, file, facts, used)?,
         5 => alias(facts, c.param3)?,
@@ -794,7 +853,23 @@ fn state_value(
         }
         560 => {
             let k = record(facts, ctx, c.param1, file, b"KYWD")?;
-            facts.has_keyword(&who, &k).map(b)
+            match facts.has_keyword(&who, &k) {
+                // A search's candidate whose base the records leave open:
+                // absent from every source its template can give
+                // (`quest_alias_match_conditions_v1`).
+                Err(why)
+                    if facts.fill_candidate().is_some()
+                        && (why == crate::condstate::TEMPLATED
+                            || why == crate::condstate::NOT_WHOLE) =>
+                {
+                    let base = facts.state_base(&who)?;
+                    facts
+                        .keyword_in_no_source(&base, &k)
+                        .map_err(|_| why)
+                        .map(b)
+                }
+                r => r.map(b),
+            }
         }
         _ => Err(NOT_EVALUATED),
     }?;
@@ -1022,6 +1097,38 @@ fn eval_with_text(
             Err(why) => Truth::open(f, why),
         };
     }
+    if (f == REF_TYPE || f == LOCATION_KEYWORD) && facts.fill_candidate().is_some() {
+        // Functions 561 and 562 on an alias search's candidate, read only
+        // inside the search (`quest_alias_match_conditions_v1`).
+        used.insert(rules::COND_FLAGS);
+        used.insert(rules::COND_RUN_ON);
+        if c.flags() & (flag::ALIASES | flag::PACK_DATA | flag::SWAP) != 0 || c.run_on != 0 {
+            return Truth::open(f, "the condition does not run on the search's candidate");
+        }
+        let k = facts.fill_candidate().cloned().expect("checked");
+        let v = if f == REF_TYPE {
+            used.insert(rules::COND_FN_561);
+            record(facts, ctx, c.param1, file, b"LCRT").and_then(|t| facts.ref_has_type(&k, &t))
+        } else {
+            used.insert(rules::COND_FN_562);
+            record(facts, ctx, c.param1, file, b"KYWD").and_then(|kw| {
+                let cell = facts.candidate_cell(&k, used)?;
+                let max = facts.max_memory();
+                match crate::matchfill::candidate_location(facts.store(), max, &cell)? {
+                    Some(at) => {
+                        crate::matchfill::location_has_keyword(facts.store(), max, &at, &kw)
+                    }
+                    // A cell (and, outside, its worldspace) naming no
+                    // location: the subject stands in none.
+                    None => Ok(false),
+                }
+            })
+        };
+        return match v {
+            Ok(v) => compare(c, if v { 1.0 } else { 0.0 }, ctx, file, facts, used),
+            Err(why) => Truth::open(f, why),
+        };
+    }
     if f != 74 && facts.switches().state(f) {
         // The state step's reading of the function, off by default
         // (`spec/conditions.md`, The state step).
@@ -1228,6 +1335,10 @@ pub struct StaticFacts<'s> {
     /// `cond_scene_subject_player_v1`, when a caller turns it on, and
     /// whether the next lists are a scene's phase lists.
     scene_subject: (bool, bool),
+    /// The placed references an alias search tries, and the one it tries
+    /// now (`quest_alias_match_conditions_v1`).
+    matcher: Option<std::rc::Rc<crate::matchfill::MatchIndex>>,
+    candidate: Option<FormKey>,
 }
 impl<'s> StaticFacts<'s> {
     pub fn new_game(store: &'s Store, max_memory: u64) -> Self {
@@ -1244,7 +1355,15 @@ impl<'s> StaticFacts<'s> {
             player_base: None,
             grid: crate::condstate::Grid::default(),
             scene_subject: (false, false),
+            matcher: None,
+            candidate: None,
         }
+    }
+    /// The same facts able to try an alias search's candidates over these
+    /// references (`quest_alias_match_conditions_v1`).
+    pub fn with_matcher(mut self, ix: std::rc::Rc<crate::matchfill::MatchIndex>) -> Self {
+        self.matcher = Some(ix);
+        self
     }
     /// The same facts reading a scene phase list's subject (run-on 0) as the
     /// player (`cond_scene_subject_player_v1`).
@@ -1426,6 +1545,25 @@ impl Facts for StaticFacts<'_> {
     /// state (`cond_fn_46_run_dead_v1` answers only the run's deaths).
     fn state_dead(&mut self, _: &Party) -> Result<bool, &'static str> {
         Err("the run raised no death of the actor: whether it lives is not in the state")
+    }
+    fn set_fill_candidate(&mut self, candidate: Option<FormKey>) -> bool {
+        self.candidate = candidate;
+        self.matcher.is_some()
+    }
+    fn fill_candidate(&self) -> Option<&FormKey> {
+        self.candidate.as_ref()
+    }
+    fn ref_has_type(&mut self, r: &FormKey, t: &FormKey) -> Result<bool, &'static str> {
+        let ix = self.matcher.as_ref().ok_or("references are not indexed")?;
+        Ok(ix.has_ref_type(r, t))
+    }
+    fn keyword_in_no_source(
+        &mut self,
+        base: &FormKey,
+        keyword: &FormKey,
+    ) -> Result<bool, &'static str> {
+        let ix = self.matcher.as_ref().ok_or("references are not indexed")?;
+        ix.no_source(self.store, self.max_memory, base, keyword)
     }
     /// A placed reference where its record places it
     /// (`world_placed_position_v1`); the player stands nowhere the new-game

@@ -623,6 +623,13 @@ pub(super) fn new_game(
         u.player_base = player_base.clone();
         vm.world.quests.unique = Some(Rc::new(u));
     }
+    for l in match_switch_lines(then) {
+        bump(&mut c, l);
+    }
+    if then.alias_match {
+        vm.world.quests.matcher = Some(Rc::new(crate::matchfill::MatchIndex::read(store, &b)));
+        vm.world.quests.match_order = then.alias_match_order;
+    }
     // Dialogue outside scenes.
     let t = then.talk;
     if t.greeting || t.hello || t.priority {
@@ -968,6 +975,9 @@ pub(super) fn new_game(
     }
     for (k, v) in &vm.world.quests.collection_counts {
         *c.entry(format!("collection alias\t{k}")).or_default() += v;
+    }
+    for (k, v) in &vm.world.quests.match_counts {
+        *c.entry(format!("alias search\t{k}")).or_default() += v;
     }
     if then.av_store && !then.census_run_state {
         for (k, v) in &vm.world.runstate.counts {
@@ -2435,6 +2445,76 @@ pub(super) fn sweep_state_switches(then: &Then) -> [(bool, &'static str); 15] {
         (then.collection_fills, "a collection alias holds the distinct references of its location's rows (--collection-location-refs)"),
         (then.collection_unfilled_empty, "a collection alias that stores no fill data starts empty (--collection-unfilled-empty)"),
     ]
+}
+
+/// The census lines of the alias search switches.
+pub(super) fn match_switch_lines(then: &Then) -> Vec<&'static str> {
+    let mut v = Vec::new();
+    if then.alias_match {
+        v.push("switch: an alias storing only conditions holds the placed references whose conditions hold with each tried as the subject (--alias-match-conditions)");
+    }
+    if then.alias_match_order {
+        v.push("switch: of several matching references a searched reference alias holds the first in placement order, and a searched collection keeps placement order (--alias-match-order)");
+    }
+    v
+}
+
+/// The alias readings every fresh interpreter of the stage sweep starts
+/// with, read once.
+#[derive(Default)]
+pub(super) struct SweepAliases {
+    unique: Option<Rc<quest::UniqueActors>>,
+    placed: Option<Rc<quest::LocationPlaced>>,
+    matcher: Option<Rc<crate::matchfill::MatchIndex>>,
+}
+
+/// Reads the alias readings the caller turns on for the stage sweep, and
+/// their census lines.
+pub(super) fn sweep_aliases_setup(
+    store: &Store,
+    b: &Budget,
+    then: &Then,
+    player_base: Option<FormKey>,
+) -> (SweepAliases, Vec<&'static str>) {
+    let mut lines = Vec::new();
+    let mut a = SweepAliases::default();
+    if then.unique_fills {
+        lines.push("switch: reference aliases filled by a unique actor hold its one placed actor (--alias-unique-actors)");
+        let mut u = quest::UniqueActors::read(store, b);
+        u.player_base = player_base;
+        a.unique = Some(Rc::new(u));
+    }
+    for (on, what) in [
+        (then.location_distinct, "switch: repeated rows of a location's special references naming one reference count once (--location-refs-distinct)"),
+        (then.location_placed, "switch: an alias whose location lists no row of its ref type holds the one placed reference of the location's cells carrying it (--alias-location-placed-refs)"),
+        (then.location_shared, "switch: aliases of a quest sharing a location and ref type hold its distinct references one each, by alias id and row order (--location-refs-shared)"),
+        (then.alias_created, "switch: a reference alias created at run time holds a reference the run makes for it, with no record, while its quest runs (--alias-created-refs)"),
+        (then.alias_external, "switch: a reference alias filled from another quest's alias holds what that alias holds whenever it is read (--alias-external)"),
+    ] {
+        if on {
+            lines.push(what);
+        }
+    }
+    if then.location_placed {
+        a.placed = Some(Rc::new(quest::LocationPlaced::read(store, b)));
+    }
+    lines.extend(match_switch_lines(then));
+    if then.alias_match {
+        a.matcher = Some(Rc::new(crate::matchfill::MatchIndex::read(store, b)));
+    }
+    (a, lines)
+}
+
+/// Applies [`sweep_aliases_setup`]'s readings to a fresh interpreter.
+pub(super) fn sweep_aliases(vm: &mut Vm<'_>, then: &Then, a: &SweepAliases) {
+    vm.world.quests.unique = a.unique.clone();
+    vm.world.quests.location_distinct = then.location_distinct;
+    vm.world.quests.location_shared = then.location_shared;
+    vm.world.quests.location_placed = a.placed.clone();
+    vm.world.quests.created_refs = then.alias_created;
+    vm.world.quests.external_fills = then.alias_external;
+    vm.world.quests.matcher = a.matcher.clone();
+    vm.world.quests.match_order = then.alias_match_order;
 }
 
 /// Applies [`sweep_state_switches`]' readings to a fresh interpreter of

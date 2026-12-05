@@ -34,7 +34,7 @@ fn untemplated(
         return Err("the base is not an actor base (NPC_)");
     }
     if r.subrecords.iter().any(|s| s.signature == *b"TPLT") {
-        return Err("a templated actor base: which template gives the trait is not established");
+        return Err(TEMPLATED);
     }
     Ok((r, plugin))
 }
@@ -107,6 +107,12 @@ pub fn sex(store: &Store, max: u64, base: &FormKey) -> Result<u32, &'static str>
     Ok(u32::from_le_bytes([d[0], d[1], d[2], d[3]]) & 1)
 }
 
+/// Why a trait of a templated actor base is open.
+pub const TEMPLATED: &str =
+    "a templated actor base: which template gives the trait is not established";
+/// Why a keyword absent from a base's records read is open.
+pub const NOT_WHOLE: &str = "absent from the records read, which do not cover every source";
+
 /// Whether a base's keywords, with its race's for an actor base, hold the
 /// keyword (`keyword::of_base`): `Err` where the records read do not cover
 /// every source of a keyword the base lacks.
@@ -120,7 +126,7 @@ pub fn base_has_keyword(
         crate::keyword::Base::Read(set, whole) => {
             let has = set.contains(keyword);
             if !has && !whole {
-                return Err("absent from the records read, which do not cover every source");
+                return Err(NOT_WHOLE);
             }
             Ok(has)
         }

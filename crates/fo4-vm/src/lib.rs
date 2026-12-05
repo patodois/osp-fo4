@@ -44,6 +44,7 @@ pub mod invstore_run;
 pub mod keyword;
 pub mod line;
 pub mod load;
+pub mod matchfill;
 pub mod menu;
 pub mod player;
 pub mod program;

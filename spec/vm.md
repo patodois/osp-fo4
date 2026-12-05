@@ -1977,6 +1977,69 @@ while the quest does not run); `RefCollectionAlias.GetCount`, `GetAt` and
 Collections filled any other way stay undetermined (counted). The
 contents a run read are kept with the quest's state, as alias fills are.
 
+## Alias fills by search
+
+Census first ([alias-fill-census.txt](alias-fill-census.txt), sections 1,
+5, 6 and 7; `alias_fill_census`): our reading of the quest alias records'
+fill fields (the values between `FNAM` and `ALED`: `ALFR`, `ALUA`, `ALFL`,
+`ALFA`/`ALRT`, `ALFE`/`ALFD`, `ALCO`/`ALCA`/`ALCL`, `ALEQ`/`ALEA`, `ALFI`,
+`ALNA`/`ALNT`, `CTDA`, as `fo4_plugin::quest` reads them) classifies every
+reference and collection alias by how the data fills it, and section 6
+names which kinds the engine fills and under which switch. A reference or
+collection alias that stores conditions and no other fill value
+(`quest::is_searched`; a display name may be there too) is read as a
+search over references: 209 reference and 32 collection aliases. Section 1
+counts 32 more reference aliases under conditions only: they also store an
+alias index (`ALFI`), whose meaning is not established, and the search
+leaves them unfilled (section 5 counts them).
+
+`--alias-match-conditions` (`quest_alias_match_conditions_v1`, off by
+default; `quest_run new-game` and `stages`): such an alias, read while its
+quest runs and no run set its fill, is filled by trying every winning,
+not deleted placed reference (`crate::matchfill::MatchIndex`, read once)
+as the subject of its conditions:
+
+- candidates: the narrowest condition that must hold (in an OR group of
+  one, comparing true) of function 72 (a base), 560 (a keyword: bases
+  listing it and bases whose keywords the records leave open) or 561 (a
+  location ref type: the reference's `XLRT` and every location's special
+  reference rows); with none, the search is open;
+- each candidate is the subject of the list (`cond_list_or_groups_v1`):
+  functions 72, 14, 80 and the state step's read it; 561 and 562
+  (`cond_fn_562_location_keyword_v1`: the location of the cell the
+  candidate stands in, where the world model or else its record places it,
+  holds the keyword; an exterior cell naming no location takes its
+  worldspace's `XLCN`; a cell naming none, with its worldspace, is in no
+  location; only a parent holding it is open) are read only here; 560 on a base the records
+  leave open is 0 when no source a template or an object modification can
+  give holds the keyword;
+- a reference alias holds the one match, nothing when none matches; a
+  collection all matches; any open candidate, or an initially disabled one
+  (record flag 0x800) that matches, leaves the alias open;
+- several matches of a reference alias are open: the game's choice (order,
+  nearness, chance) is not in the data. `--alias-match-order`
+  (`quest_alias_match_placement_order_v1`, off by default) takes the first
+  in placement order and gives a searched collection placement order for
+  `GetAt` and `Find`; without it those two stay open (a `Find` that does
+  not find answers -1).
+
+At a new game (section 7; candidates are the 1,792,290 winning placed
+references) the search gives 48 reference aliases one match, 6 none and 2
+several; 153 stay open, most because no condition that must hold narrows
+the candidates (86) or a function on the candidate is not evaluated (55:
+distance, 426, 277, 449 and others). Collections: 2 one match, 2 several,
+1 none, 27 open. In the stage sweep with every reading on, 55
+`GetReference` reads reach the search: 4 get none, 51 stay open with its
+reasons; one more fragment completes.
+
+Not read, each a reason the rule may be wrong: the flag bits (`FNAM`) that
+restrict the search to the loaded area or the closest reference, or allow
+disabled, dead or reserved references (which bit is which is not
+established); references other aliases hold; enable parents; when the fill
+happens (here: when first read, kept for the run). Every output that uses
+a search names the rule (`alias search` lines of the census, the run's
+rules).
+
 ## Scene actions whose start phase was skipped
 
 With the scene clock, an action holds every phase it spans until it
@@ -3167,6 +3230,8 @@ before. The play mode's elevator ride: `spec/play.md`, The elevator ride.
 | --- | --- | --- |
 | `--alias-created-refs` | a created alias holds one run-only reference while its quest runs (no record, no scripts, alive until killed) | `quest_alias_created_reference_v1` |
 | `--alias-external` | an alias filled from another quest's alias holds what that alias holds whenever it is read | `quest_alias_external_live_v1` |
+| `--alias-match-conditions` | an alias storing only conditions holds the placed references whose conditions hold, each tried as the subject | `quest_alias_match_conditions_v1` |
+| `--alias-match-order` | of several matches the first in placement order; a searched collection in placement order | `quest_alias_match_placement_order_v1` |
 | `--line-script-events` | a line the run plays delivers its begin and end to the scripts its record attaches of its own | `dialogue_line_script_events_v1` |
 | `--sit-end-walk UNITS` (with `--sit-events`) | the player's sit ends, as a get-up, when the track takes the player farther than UNITS from the furniture's stored position | `vm_sit_ended_by_track_v1` |
 | `--sit-end-walk-events UNITS` (with `--activate-furniture-events`) | only the player's sit a script's activation with events brought ends, as a get-up, when the track takes the player farther than UNITS from the furniture's stored position; looked at also before each caller or input action | `vm_sit_events_activation_ended_by_track_v1` |

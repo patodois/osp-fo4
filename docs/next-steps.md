@@ -403,6 +403,17 @@ Next: a model of the alias fill search (the candidate as run-on 0 over placed re
 parents' find-matching collection also needs), then 1 (distance, 457 lists alone), 561 (ref type, 276) and 426 (voice
 type, 223) on that candidate; and the measurement batch of the thirteen new rows of `spec/hypotheses.tsv`.
 
+Alias fills by search (spec/vm.md, Alias fills by search; mechanics step 4): `--alias-match-conditions` fills an
+alias that stores only conditions by trying every placed reference the data narrows to as run-on 0, with 561 and 562
+read on the candidate and 560 settled on templated bases and object modifications; several matches of a reference
+alias, and a searched collection's order, stay open unless `--alias-match-order` (placement order, pending). The stage
+sweep now takes the alias readings of the earlier steps (unique actors, created, external, location refs): with them
+`GetReference` stops 823 stage fragments and 157 cascades instead of 1,607 and 531; the search itself moves one
+fragment. At a new game it fills 48 reference aliases with one match and the settlement parent's collection; the
+quest-start test against the real game stays at 10 and 10. Next: what stops the settlement parents after their
+collection (a script property naming an object no plugin holds, `Game.IsPluginInstalled`), functions 1, 426, 277 and
+449 on the candidate, the alias index `ALFI` and the linked alias `ALNA`, and the fill flags (`FNAM`).
+
 Eighteenth-session fixes: the play preset draws the cast with `--actor-template-bits` and `--actor-leveled-seed 1`
 (owner's order; pending, on `docs/unmeasured.md`), and keeps an actor drawn at the walker clear of it
 (`play_cast_kept_clear_of_walker_v1`); a held door's E confirms `held`; the `Go back` cue follows the walker's

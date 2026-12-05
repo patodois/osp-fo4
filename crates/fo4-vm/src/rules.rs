@@ -169,7 +169,7 @@ pub const XESP_BIT1: &str = "xesp_flag_bit1_not_presence_v1";
 pub const XESP_PROPAGATES: &str = "xesp_script_change_propagates_v1";
 
 /// Every rule above.
-pub const ALL: [&str; 251] = [
+pub const ALL: [&str; 255] = [
     ARITHMETIC,
     COMPARE,
     NOT_COPY_CAST,
@@ -367,6 +367,10 @@ pub const ALL: [&str; 251] = [
     FACTION_BASE_LIST,
     ALIAS_CREATED_REFERENCE,
     ALIAS_EXTERNAL_LIVE,
+    ALIAS_MATCH_CONDITIONS,
+    ALIAS_MATCH_ORDER,
+    COND_FN_561,
+    COND_FN_562,
     LINE_SCRIPT_EVENTS,
     SIT_ENDED_BY_TRACK,
     QUEST_PARTIAL_PREVIOUS,
@@ -904,6 +908,25 @@ pub const ALIAS_CREATED_REFERENCE: &str = "quest_alias_created_reference_v1";
 /// holds, whenever it is read, what that alias holds at that moment (a
 /// live link, not a fill made once when its quest starts).
 pub const ALIAS_EXTERNAL_LIVE: &str = "quest_alias_external_live_v1";
+/// A reference or collection alias storing conditions and no other fill
+/// value is filled by a search over every winning placed reference, each
+/// tried as the subject (run-on 0) of its conditions: a reference alias
+/// holds the one that matches (nothing when none does), a collection all
+/// that match; evaluated when the run first reads the alias while its
+/// quest runs. Flag bits, loaded area, nearness, other aliases' holdings
+/// and enable parents are not read (`crate::matchfill`).
+pub const ALIAS_MATCH_CONDITIONS: &str = "quest_alias_match_conditions_v1";
+/// Where several references match a searched reference alias, it holds the
+/// first in placement order; a searched collection's order is placement
+/// order (for `GetAt` and `Find`).
+pub const ALIAS_MATCH_ORDER: &str = "quest_alias_match_placement_order_v1";
+/// Condition function 561 on a search's candidate: 1 when its `XLRT` or a
+/// location's special reference rows give it the ref type.
+pub const COND_FN_561: &str = "cond_fn_561_ref_type_v1";
+/// Condition function 562 on a search's candidate: 1 when the location of
+/// the cell it stands in holds the keyword, 0 when neither it nor a parent
+/// does.
+pub const COND_FN_562: &str = "cond_fn_562_location_keyword_v1";
 /// A spoken line the run plays delivers `OnBegin(speaker, said)` as it
 /// begins and `OnEnd(speaker, said)` as it ends to the scripts its record's
 /// VMAD attaches of its own (not the fragment block), on the line's handle,

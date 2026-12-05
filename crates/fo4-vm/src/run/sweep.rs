@@ -112,7 +112,12 @@ pub(super) fn stages(
     // The actor-value store every stage starts with, when the caller turns
     // it on (`--actor-values`; the same start for each fresh interpreter).
     let player_base = match &then.player_base {
-        Some(e) if then.av_store || then.inventories || then.player_base_object => {
+        Some(e)
+            if then.av_store
+                || then.inventories
+                || then.player_base_object
+                || then.unique_fills =>
+        {
             Some(npc_by_editor_id(store, &b, e)?)
         }
         _ => None,
@@ -132,7 +137,7 @@ pub(super) fn stages(
     }
     // The inventory model every stage starts with (`--inventories`).
     let mut start_avs = av.as_ref().map(|(a, _)| a.clone()).unwrap_or_default();
-    let items = super::game::items_setup(store, max, player_base, then, &mut start_avs)?;
+    let items = super::game::items_setup(store, max, player_base.clone(), then, &mut start_avs)?;
     if let Some((a, _)) = av.as_mut() {
         *a = start_avs;
     }
@@ -144,6 +149,15 @@ pub(super) fn stages(
             &mut c,
             "switch: a condition's reference word naming the first plugin's id 0x14 is the player (--cond-player-word)",
         );
+    }
+    let (aliases, lines) = super::game::sweep_aliases_setup(
+        store,
+        &b,
+        then,
+        player_base.clone().filter(|_| then.unique_fills),
+    );
+    for l in lines {
+        bump(&mut c, l);
     }
     let mut names = String::new();
     let all = quests(store, &b)?;
@@ -180,12 +194,21 @@ pub(super) fn stages(
                 vm.rules.extend(used.iter().copied());
             }
             super::game::sweep_state_readings(&mut vm, then, base_object.clone());
+            super::game::sweep_aliases(&mut vm, then, &aliases);
             let o = quest::quest_object(&mut vm, store, k, &b)?;
             let reply = quest::set_stage(&mut vm, store, o, i32::from(*n));
             bump(&mut c, format!("SetCurrentStageID answer: {reply:?}"));
             let top = quest::run_jobs(&mut vm, store, MAX_JOBS, &b);
             let runs = all_runs(&mut vm, top);
             count_effects(&mut c, &vm, "");
+            for (k, v) in &vm.world.quests.match_counts {
+                *c.entry(format!("alias search\t{k}")).or_default() += v;
+            }
+            if then.alias_match {
+                for (k, v) in &vm.world.quests.collection_counts {
+                    *c.entry(format!("collection alias\t{k}")).or_default() += v;
+                }
+            }
             if av.is_some() {
                 for (k, v) in &vm.world.runstate.counts {
                     if k.starts_with("actor values\t") {

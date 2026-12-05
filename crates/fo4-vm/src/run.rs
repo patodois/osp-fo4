@@ -348,6 +348,12 @@ pub struct Then {
     /// read (`quest_alias_external_live_v1`, `--alias-external`).
     pub alias_created: bool,
     pub alias_external: bool,
+    /// Searched aliases filled by a search over placed references
+    /// (`quest_alias_match_conditions_v1`, `--alias-match-conditions`), and
+    /// the first of several matches in placement order
+    /// (`quest_alias_match_placement_order_v1`, `--alias-match-order`).
+    pub alias_match: bool,
+    pub alias_match_order: bool,
     /// A line's begin and end delivered to its own scripts
     /// (`dialogue_line_script_events_v1`, `--line-script-events`).
     pub line_script_events: bool,

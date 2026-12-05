@@ -22,7 +22,15 @@
 //! 3. the placed references that carry an `XLRT` at all: words per
 //!    subrecord, with or without their own `XLCN`, record type;
 //! 4. the alias flag words (FNAM) of the aliases of section 2 the list
-//!    does not resolve to one row, bit by bit as stored.
+//!    does not resolve to one row, bit by bit as stored;
+//! 5. the aliases a search over placed references fills (conditions and
+//!    no other fill value, `quest::is_searched`): their conditions by
+//!    function and run-on word, and their flag bits; and the aliases with
+//!    conditions and an alias index (`ALFI`), which it does not fill;
+//! 6. which fill kinds of section 1 the engine fills, and under which
+//!    switch;
+//! 7. what the search gives each of them with the new-game facts and every
+//!    state function on (`quest_alias_match_conditions_v1`).
 use fo4_core::{Budget, Manifest};
 use fo4_plugin::{
     actor::Context,
@@ -67,6 +75,34 @@ fn several(n: usize) -> &'static str {
         _ => "several",
     }
 }
+
+fn several_n(n: usize) -> &'static str {
+    match n {
+        0 => "no",
+        1 => "1",
+        2 => "2",
+        3 => "3",
+        4..=6 => "4 to 6",
+        _ => "7 or more",
+    }
+}
+
+/// Section 6: which fill kinds of section 1 the engine fills, and under
+/// which `quest_run` switch (all off by default).
+const ENGINE_FILLS: [(&str, &str); 12] = [
+    ("a forced reference (ALFR)", "always (quest_alias_forced_reference_v1)"),
+    ("a unique actor (ALUA)", "--alias-unique-actors (quest_alias_unique_actor_ref_v1)"),
+    ("from a location alias (ALFA) with a ref type, a forced location", "--alias-location-refs, with --location-refs-distinct, --location-refs-shared, --alias-location-placed-refs (quest_alias_location_ref_v1 and after); collections --collection-location-refs"),
+    ("from a location alias (ALFA), any other location", "not filled: the location alias is not filled"),
+    ("created at run time (ALCO)", "--alias-created-refs (quest_alias_created_reference_v1), reference aliases only"),
+    ("an alias of another quest (ALEQ)", "--alias-external (quest_alias_external_live_v1), reference aliases only"),
+    ("by conditions only (CTDA), or a display name and conditions", "--alias-match-conditions (quest_alias_match_conditions_v1); several matches with --alias-match-order (quest_alias_match_placement_order_v1)"),
+    ("conditions and an alias index (ALFI), counted as conditions only in section 1", "not filled: what the index means is not established"),
+    ("from the story event (ALFE)", "not filled: the story event's data is not modelled"),
+    ("linked to another alias (ALNA)", "not filled: what the link means is not established"),
+    ("a display name only (ALDN)", "not filled"),
+    ("no fill value", "collections: empty with --collection-unfilled-empty (quest_collection_alias_unfilled_empty_v1); reference aliases not filled"),
+];
 
 fn run() -> Result<(), E> {
     let mut a: Vec<String> = std::env::args().skip(1).collect();
@@ -241,6 +277,23 @@ fn run() -> Result<(), E> {
         for ty in &t.types {
             by_type.entry(ty.clone()).or_default().push(i);
         }
+    }
+    // 7: the references a search tries, and the new-game facts it tries
+    // them with (every state function on).
+    let ix = std::rc::Rc::new(fo4_vm::matchfill::MatchIndex::read(&store, &b));
+    c.insert(
+        "7 placed references a search tries".into(),
+        ix.refs.len() as u64,
+    );
+    let mut sw = fo4_vm::cond::Switches::all();
+    for (f, _) in fo4_vm::cond::STATE {
+        sw.state_on(f);
+    }
+    let mut facts = fo4_vm::cond::StaticFacts::new_game(&store, max)
+        .with_switches(sw)
+        .with_matcher(ix.clone());
+    if let Some(p) = &player {
+        facts = facts.with_player_base(p.clone());
     }
     // 1, 2, 4: the aliases.
     for k in winners(b"QUST") {
@@ -459,10 +512,153 @@ fn run() -> Result<(), E> {
             };
             bump(&mut c, format!("1 aliases by fill\t{kind}\t{what}"));
             let _ = writeln!(names, "# {label}: {what}");
+            // 5: the conditions of the aliases a search over references
+            // fills (`quest_alias_match_conditions_v1`), 7: what the search
+            // gives at a new game.
+            if what.starts_with("by conditions only") && !fo4_vm::quest::is_searched(al) {
+                let why = if has(b"ALFI") {
+                    "an alias index (ALFI)"
+                } else {
+                    "another fill value"
+                };
+                bump(
+                    &mut c,
+                    format!(
+                        "5 aliases of section 1's conditions only, not searched\t{kind}\t{why}"
+                    ),
+                );
+            }
+            if fo4_vm::quest::is_searched(al) {
+                let list: Vec<fo4_plugin::condition::Condition> = al
+                    .values
+                    .iter()
+                    .filter_map(|v| match v {
+                        AliasValue::Condition(x) => Some(fo4_plugin::condition::Condition::from(x)),
+                        _ => None,
+                    })
+                    .collect();
+                let conds: Vec<fo4_plugin::condition::Ctda> = list.iter().map(|x| x.ctda).collect();
+                facts.set_owner(Some(k.clone()));
+                let mut used = BTreeSet::new();
+                let tried = fo4_vm::matchfill::try_all(
+                    &ix,
+                    &list,
+                    ctx,
+                    &r.source.file,
+                    &mut facts,
+                    &mut used,
+                );
+                let found = tried.as_ref().map_err(|e| *e).and_then(|t| t.found());
+                if let Ok(t) = &tried {
+                    bump(
+                        &mut c,
+                        format!(
+                            "7 candidates tried\t{kind}\t{}",
+                            several_n(t.tried).replace("no", "none")
+                        ),
+                    );
+                    let mut why: BTreeMap<&str, usize> = BTreeMap::new();
+                    for (_, w) in &t.open {
+                        *why.entry(w).or_default() += 1;
+                    }
+                    for (w, n) in &why {
+                        bump(
+                            &mut c,
+                            format!("7 aliases with open candidates by reason\t{kind}\t{w}"),
+                        );
+                        let _ = writeln!(
+                            names,
+                            "#### {label}: {n} open candidates: {w}; first {:?}",
+                            t.open.iter().find(|x| x.1 == *w).map(|x| record_key(&x.0))
+                        );
+                    }
+                    if !t.disabled.is_empty() {
+                        bump(
+                            &mut c,
+                            format!("7 aliases with an initially disabled match\t{kind}"),
+                        );
+                    }
+                    let _ = writeln!(
+                        names,
+                        "#### {label}: tried {}, found {}, disabled {}, open {}",
+                        t.tried,
+                        t.found.len(),
+                        t.disabled.len(),
+                        t.open.len()
+                    );
+                }
+                let outcome = match &found {
+                    Ok(v) => match (kind, v.len()) {
+                        (_, 0) => "no reference matches".to_string(),
+                        (_, 1) => "one reference matches".to_string(),
+                        ("collection alias", _) => {
+                            "several references match (a collection holds them all)".to_string()
+                        }
+                        _ => "several references match (open without --alias-match-order)"
+                            .to_string(),
+                    },
+                    Err(why) => format!("open: {why}"),
+                };
+                bump(
+                    &mut c,
+                    format!("7 searched aliases at a new game\t{kind}\t{outcome}"),
+                );
+                let _ = writeln!(
+                    names,
+                    "### {label}: search {outcome}: {:?}",
+                    found
+                        .as_ref()
+                        .map(|v| v.iter().map(record_key).collect::<Vec<_>>())
+                );
+                bump(
+                    &mut c,
+                    format!(
+                        "5 searched aliases\t{kind}\t{} conditions",
+                        several_n(conds.len())
+                    ),
+                );
+                let mut fns = BTreeSet::new();
+                for x in &conds {
+                    bump(
+                        &mut c,
+                        format!(
+                            "5 their conditions by function and run-on word\t{kind}\tfunction {}\trun-on {}",
+                            x.function, x.run_on
+                        ),
+                    );
+                    fns.insert((x.function, x.run_on));
+                }
+                for (f, r) in fns {
+                    bump(
+                        &mut c,
+                        format!("5 aliases with a condition of function and run-on word\t{kind}\tfunction {f}\trun-on {r}"),
+                    );
+                }
+                for bit in 0..32 {
+                    if al.flags & (1 << bit) != 0 {
+                        bump(
+                            &mut c,
+                            format!("5 their flag bits (FNAM)\t{kind}\tbit 0x{:x}", 1u32 << bit),
+                        );
+                    }
+                }
+                let _ = writeln!(
+                    names,
+                    "## {label}: FNAM {:#x}; conditions {:?}",
+                    al.flags,
+                    conds
+                        .iter()
+                        .map(|x| (x.function, x.run_on, x.param1, x.param2, x.param3))
+                        .collect::<Vec<_>>()
+                );
+            }
         }
     }
+    for (k, how) in ENGINE_FILLS {
+        c.insert(format!("6 fill kinds the engine fills\t{k}\t{how}"), 1);
+    }
     let mut out = String::from(
-        "# alias_fill_census: kinds and counts only (spec/vm.md, Alias fills from repeated and placed rows). Sections: 1 reference and collection aliases of every winning quest by fill and what the existing readings give;\n# 2 aliases filled from a forced location by a ref type: placed references carrying the type, by how they are tied to the location, against the special reference list; 3 placed references carrying XLRT; 4 flag bits of the aliases the list does not resolve to one row.\n",
+        "# alias_fill_census: kinds and counts only (spec/vm.md, Alias fills from repeated and placed rows). Sections: 1 reference and collection aliases of every winning quest by fill and what the existing readings give;\n# 2 aliases filled from a forced location by a ref type: placed references carrying the type, by how they are tied to the location, against the special reference list; 3 placed references carrying XLRT; 4 flag bits of the aliases the list does not resolve to one row;\n# 5 the aliases a search over placed references fills (conditions and no other fill value): their conditions by function and run-on word, and their flag bits;\n# 6 which fill kinds the engine fills, by switch (a table, 1 each); 7 what the search gives each at a new game (quest_alias_match_conditions_v1, every state function on).\n",
     );
     for (k, v) in &c {
         let _ = writeln!(out, "{v}\t{k}");
