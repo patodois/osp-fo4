@@ -1,0 +1,31 @@
+<#
+.SYNOPSIS
+Builds what play.ps1 and replay.ps1 run: the window (apps\fo4-view, release, --features script-event) and play_run.
+
+.DESCRIPTION
+build.ps1 [-Jobs N]
+Needs Rust (rustup, the MSVC toolchain) and the Visual Studio Build Tools' C++ workload. The window goes to
+target\fo4-view\release\fo4-view.exe and play_run to target\release\examples\play_run.exe. The first build fetches
+the crates and takes a long time (on a two-core machine about an hour); later builds are quicker.
+#>
+param([int]$Jobs = 0)
+$ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'common.ps1')
+$j = @(); if ($Jobs -gt 0) { $j = @('-j', "$Jobs") }
+$old = $env:CARGO_TARGET_DIR
+try {
+    Push-Location (Join-Path $RepoRoot 'apps\fo4-view')
+    $env:CARGO_TARGET_DIR = Join-Path $RepoRoot 'target\fo4-view'
+    cargo build --locked --release --features script-event --bin fo4-view @j
+    if ($LASTEXITCODE -ne 0) { throw "the window's build failed (exit $LASTEXITCODE)" }
+    Pop-Location
+    Push-Location $RepoRoot
+    $env:CARGO_TARGET_DIR = Join-Path $RepoRoot 'target'
+    cargo build --locked --release -p fo4-play --example play_run @j
+    if ($LASTEXITCODE -ne 0) { throw "play_run's build failed (exit $LASTEXITCODE)" }
+}
+finally {
+    Pop-Location
+    $env:CARGO_TARGET_DIR = $old
+}
+Write-Host "built: target\fo4-view\release\fo4-view.exe and target\release\examples\play_run.exe"
