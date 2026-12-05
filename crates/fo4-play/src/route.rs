@@ -1645,6 +1645,28 @@ pub const ACTOR_HEIGHT_STEP: f64 = 32.0;
 /// for its height to be read there.
 pub const ACTOR_HEIGHT_REACH: f64 = 24.0;
 
+/// The points of an actor's way (its two places first and last, the
+/// search's points between) read again every [`ACTOR_HEIGHT_STEP`] on
+/// `meshes` for their height: each point, the two places included, takes
+/// the height of the triangle nearest its own within [`ACTOR_HEIGHT_REACH`]
+/// on the ground and [`SNAP_RISE`] in height; a point with none keeps its
+/// own. Until the sixty-second round the two places kept their stored
+/// heights: a place stored 46 units under the raised floor its meshes lie
+/// on (an actor the window stands on a platform's part on arrival) drew
+/// the last stretch of the walk sinking into that floor.
+pub fn actor_heights(meshes: &[&Navmesh], mut points: Vec<[f64; 3]>) -> Vec<[f64; 3]> {
+    points.dedup_by(|a, b| ground(*a, *b) < 1e-6 && (a[2] - b[2]).abs() < 1e-6);
+    fo4_scene::timeline::walk::densify(&points, ACTOR_HEIGHT_STEP)
+        .into_iter()
+        .map(
+            |p| match snap_within(meshes, p, ACTOR_HEIGHT_REACH, SNAP_RISE) {
+                Some((_, q)) => [p[0], p[1], q[2]],
+                None => p,
+            },
+        )
+        .collect()
+}
+
 impl Cache {
     /// The way an actor walks from `from` to `to` in `space` under
     /// `timeline_move_walks_navmesh_v1` (the sixty-first round; drawing
@@ -1653,7 +1675,7 @@ impl Cache {
     /// [`ACTOR_HEIGHT_STEP`] on the meshes it was found over for their
     /// height (the triangle under each nearest in height, within
     /// [`ACTOR_HEIGHT_REACH`]), and the actor's own two places put first and
-    /// last. A place more than [`ACTOR_SNAP_MOST`] off the meshes, or a way
+    /// last, their heights also read there ([`actor_heights`]). A place more than [`ACTOR_SNAP_MOST`] off the meshes, or a way
     /// longer than [`ACTOR_WAY_MOST`], gives an error named for the count of
     /// jumps (`off the meshes`, `too far`); no way, `no way`.
     pub fn actor_way(
@@ -1694,22 +1716,7 @@ impl Cache {
         let mut points = vec![from];
         points.extend(w.points.iter().copied());
         points.push(to);
-        points.dedup_by(|a, b| ground(*a, *b) < 1e-6 && (a[2] - b[2]).abs() < 1e-6);
-        let dense = fo4_scene::timeline::walk::densify(&points, ACTOR_HEIGHT_STEP);
-        let last = dense.len().saturating_sub(1);
-        w.points = dense
-            .into_iter()
-            .enumerate()
-            .map(|(i, p)| {
-                if i == 0 || i == last {
-                    return p;
-                }
-                match snap_within(&meshes, p, ACTOR_HEIGHT_REACH, SNAP_RISE) {
-                    Some((_, q)) => [p[0], p[1], q[2]],
-                    None => p,
-                }
-            })
-            .collect();
+        w.points = actor_heights(&meshes, points);
         w.length = w
             .points
             .windows(2)
@@ -2014,6 +2021,41 @@ mod tests {
         t.extend(q(100.0, 900.0, 200.0, 1000.0));
         t.extend(q(200.0, 900.0, 300.0, 1000.0));
         mesh(&t)
+    }
+
+    /// `timeline_move_walks_navmesh_v1` (the sixty-second round): an
+    /// actor's way onto a raised floor whose place is stored under that
+    /// floor ends on the floor's meshes, not at the stored height; a point
+    /// off the meshes keeps its own height.
+    #[test]
+    fn an_actors_way_ends_on_its_meshes_height_not_its_stored_one() {
+        let q = |x0: f32, x1: f32, z: f32| {
+            [
+                [[x0, 0.0, z], [x1, 0.0, z], [x1, 100.0, z]],
+                [[x0, 0.0, z], [x1, 100.0, z], [x0, 100.0, z]],
+            ]
+        };
+        // Level floor from x 0 to 200, a floor raised 46 units from 200 to
+        // 300 (no ramp: only the heights are read here).
+        let mut t = Vec::new();
+        t.extend(q(0.0, 100.0, 0.0));
+        t.extend(q(100.0, 200.0, 0.0));
+        t.extend(q(200.0, 300.0, 46.0));
+        let m = mesh(&t);
+        let points = vec![[10.0, 50.0, 0.0], [250.0, 50.0, 46.0], [290.0, 50.0, 0.0]];
+        let h = actor_heights(&[&m], points);
+        assert_eq!(h.first(), Some(&[10.0, 50.0, 0.0]));
+        let last = h.last().unwrap();
+        assert_eq!([last[0], last[1]], [290.0, 50.0]);
+        assert!((last[2] - 46.0).abs() < 1e-6, "{h:?}");
+        // Every point past the raised floor's edge stands on it.
+        assert!(h
+            .iter()
+            .filter(|p| p[0] > 200.5)
+            .all(|p| (p[2] - 46.0).abs() < 1e-6));
+        // A place far off the meshes keeps its stored height.
+        let off = actor_heights(&[&m], vec![[10.0, 50.0, 0.0], [10.0, 900.0, -30.0]]);
+        assert_eq!(off.last(), Some(&[10.0, 900.0, -30.0]));
     }
 
     #[test]

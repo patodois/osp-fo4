@@ -314,7 +314,7 @@ then, behind switches off by default:
 
 | Switch | Rule | Reading |
 | --- | --- | --- |
-| `--timeline-walk` (with `--timeline-cast` and `--timeline-walk-speed`) | `timeline_move_walks_navmesh_v1` | a move of a marked actor less than `WALK_LOOKBACK` (120) run seconds before the frame is walked from the place before to the new place along the way `fo4_play::route::Cache::actor_way` finds over the stored meshes (the objective aid's search with no refused places and no weights; points read again every 32 units for the meshes' height; the two places first and last), from the move's second; a place more than 128 units off the meshes, no way, or a way over 6000 units stays a jump, counted by why |
+| `--timeline-walk` (with `--timeline-cast` and `--timeline-walk-speed`) | `timeline_move_walks_navmesh_v1` | a move of a marked actor less than `WALK_LOOKBACK` (120) run seconds before the frame is walked from the place before to the new place along the way `fo4_play::route::Cache::actor_way` finds over the stored meshes (the objective aid's search with no refused places and no weights; the two places first and last; every point, the two places included, read again every 32 units for the meshes' height: `route::actor_heights`), from the move's second; a place more than 128 units off the meshes, no way, or a way over 6000 units stays a jump, counted by why |
 | `--timeline-walk-speed UNITS` | `actor_walk_speed_stated_v1` | the walk's constant speed, the same for every actor |
 | `--timeline-walk-faces-way` | `timeline_actor_faces_way_v1` | while it walks the actor's placement rotation about Z turns its model's +Y along the piece of the way it is on (`walk::heading_along`), its tilts kept; once arrived it faces as the cast gives its new place |
 | `--draw-cast-walk-ground` (play window) | `play_cast_walk_on_ground_v1` | a walking actor's feet on the walking world's ground under its place on the way, as the play thread answers it (`scene::settle_z`), else at the way's height |
@@ -333,6 +333,15 @@ Census of one run (`walk_census`, an example of `fo4-play`, over the 58th G sess
 another space, 9 ways longer than 6,000 units (10,405 to 13,972: neighbours sent from the hill to the town), 4 with no
 stored way between the two places (all four from places about 1,500 units above the vault's floor, where a MoveTo had
 put them on arrival). Every walk's search took under 0.05 s.
+
+Sloped ground and raised floors (the sixty-second round). Round 61 kept the two places' stored heights at the way's
+ends. At the end of one walk on the hill the run's place is stored 46 units under the raised floor its meshes lie on
+(the window stands that actor on a platform's part on arrival, 45.8 units up); the last stretch of the way ran down to
+the stored height, and the window's ground reading (`play_cast_walk_on_ground_v1`) looks for ground only from 32 units
+above the way's point, so for about 0.4 s the walker was drawn 35 to 40 units sunk. The two places now take the meshes'
+height too (`route::actor_heights`, a place with no triangle within 24 units on the ground keeping its own), so the
+way stays on the floor's meshes to its end and the ground reading finds the floor. In a headless frame (no platforms)
+such an actor still stands at its stored height once arrived.
 
 What it does not do: without `--actor-walk-clip` the clip stays the actor's idle start clip while it walks (with it,
 a walking clip chosen by its motion, `character-graph.md`, The walking clip); a move made before the walk before arrived starts from the place the run gave before, not from where the
