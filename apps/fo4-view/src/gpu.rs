@@ -69,6 +69,30 @@ impl Plugin for ViewerPlugin {
                     .before(main_transparent_pass_3d),
             );
         }
+        // A render error stops the drawing for good (Bevy's own policy
+        // quits as well): the window says why, hides, and quits a frame
+        // later, so the run writes its outputs with the window gone and
+        // `window` returns the error ([`renderer_lost`]).
+        app.insert_resource(bevy::render::error_handler::RenderErrorHandler(
+            render_error_policy,
+        ))
+        .add_systems(Last, close_when_lost);
+        if let Some(s) = lose_device_at() {
+            println!("window: the graphics device is lost on purpose after {s} s (FO4_VIEW_LOSE_DEVICE_AT, a test)");
+            app.add_systems(
+                Last,
+                move |device: Option<Res<RenderDevice>>,
+                      time: Res<Time<Real>>,
+                      mut done: Local<bool>| {
+                    if !*done && time.elapsed_secs_f64() >= s {
+                        if let Some(d) = device {
+                            *done = true;
+                            d.wgpu_device().destroy();
+                        }
+                    }
+                },
+            );
+        }
         if let Some(s) = crate::memory::every() {
             app.insert_resource(crate::memory::MemoryLog::new(s))
                 .add_systems(Last, crate::memory::report);
@@ -79,6 +103,78 @@ impl Plugin for ViewerPlugin {
             });
         }
     }
+}
+
+/// Why the drawing stopped for good, as the first render error said it
+/// (the graphics device lost, out of memory, a refused command): set once
+/// by [`render_error_policy`].
+static RENDERER_LOST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Why the drawing stopped for good, if it did.
+pub fn renderer_lost() -> Option<&'static str> {
+    RENDERER_LOST.get().map(String::as_str)
+}
+
+/// Set by [`render_error_policy`]: the frames since the drawing stopped.
+#[derive(Resource, Default)]
+struct DrawingStopped(u32);
+
+/// The viewer's answer to a render error: it is said once, the drawing
+/// stops (Bevy's own policy also stops it, and quits), and
+/// [`close_when_lost`] closes the window.
+fn render_error_policy(
+    error: &bevy::render::error_handler::RenderError,
+    main: &mut World,
+    _render: &mut World,
+) -> bevy::render::error_handler::RenderErrorPolicy {
+    use bevy::render::error_handler::ErrorType;
+    let what = match error.ty {
+        ErrorType::DeviceLost => "the graphics device was lost",
+        ErrorType::OutOfMemory => "the graphics device ran out of memory",
+        ErrorType::Validation => "the graphics device refused a command",
+        ErrorType::Internal => "the graphics device failed",
+    };
+    let why = error.description.trim();
+    let line = if why.is_empty() {
+        what.to_string()
+    } else {
+        format!("{what} ({why})")
+    };
+    if RENDERER_LOST.set(line.clone()).is_ok() {
+        println!("window: {line}: the drawing stops, the run stops and writes its outputs, and the window closes");
+        eprintln!("window: {line}: the drawing stops, the run stops and writes its outputs, and the window closes");
+    }
+    main.init_resource::<DrawingStopped>();
+    bevy::render::error_handler::RenderErrorPolicy::StopRendering
+}
+
+/// After a render error: the window is hidden at once, and the app quits
+/// with an error the frame after (its run then stops and writes its
+/// outputs while nothing shows a frozen picture).
+fn close_when_lost(world: &mut World) {
+    let Some(mut stopped) = world.get_resource_mut::<DrawingStopped>() else {
+        return;
+    };
+    stopped.0 += 1;
+    if stopped.0 == 1 {
+        let mut windows = world.query::<&mut Window>();
+        for mut w in windows.iter_mut(world) {
+            w.visible = false;
+        }
+    } else {
+        world.write_message(AppExit::error());
+    }
+}
+
+/// `FO4_VIEW_LOSE_DEVICE_AT=SECONDS` (a test only): the window destroys
+/// its graphics device that many seconds after it started, as a lost
+/// device would end it.
+fn lose_device_at() -> Option<f64> {
+    std::env::var("FO4_VIEW_LOSE_DEVICE_AT")
+        .ok()?
+        .parse::<f64>()
+        .ok()
+        .filter(|s| s.is_finite() && *s >= 0.0)
 }
 
 /// `FO4_VIEW_FRAME_SLEEP_MS=N` (measurement only, since the fifty-first
@@ -2385,7 +2481,18 @@ pub fn window(
     }
     aids.add_to(&mut app);
     app.run();
-    Ok(())
+    window_ended()
+}
+
+/// How a window's loop ended: an error when the drawing stopped for good
+/// ([`renderer_lost`]); the run has written its outputs by then.
+fn window_ended() -> Result<(), String> {
+    match renderer_lost() {
+        Some(why) => Err(format!(
+            "window: {why}; the window closed and the run wrote its outputs up to there"
+        )),
+        None => Ok(()),
+    }
 }
 
 /// The play mode's link to the run, its last title text and what the
@@ -5595,7 +5702,7 @@ pub fn window_stream(
     );
     aids.add_to(&mut app);
     app.run();
-    Ok(())
+    window_ended()
 }
 
 /// The moving grid window's PBR plugin: per-instance data built on the
