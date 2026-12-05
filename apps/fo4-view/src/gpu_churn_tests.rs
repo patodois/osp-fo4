@@ -194,10 +194,7 @@ fn app(pbr: bevy::pbr::PbrPlugin) -> (App, Handle<Image>) {
             exit_condition: ExitCondition::DontExit,
             ..default()
         })
-        .set(RenderPlugin {
-            synchronous_pipeline_compilation: true,
-            ..default()
-        })
+        .set(crate::gpu::render_plugin(true))
         .set(pbr)
         .disable::<WinitPlugin>()
         // The render world in this thread, as for `headless`.

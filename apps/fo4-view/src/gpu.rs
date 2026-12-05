@@ -89,6 +89,27 @@ pub fn frame_sleep_ms() -> Option<u64> {
         .filter(|ms| *ms > 0)
 }
 
+/// The render plugin every app of the viewer uses. On Windows, unless
+/// `WGPU_BACKEND` names a backend, it asks for Direct3D 12: wgpu's own
+/// choice there is Vulkan first, and an Intel Vulkan driver of 2020
+/// (Iris Plus 640) faults inside the driver as the first frames are drawn,
+/// where Direct3D 12 draws them. Other systems keep Bevy's choice.
+pub fn render_plugin(synchronous_pipeline_compilation: bool) -> RenderPlugin {
+    let mut plugin = RenderPlugin {
+        synchronous_pipeline_compilation,
+        ..default()
+    };
+    if cfg!(windows) && std::env::var_os("WGPU_BACKEND").is_none() {
+        plugin.render_creation = bevy::render::settings::RenderCreation::Automatic(Box::new(
+            bevy::render::settings::WgpuSettings {
+                backends: Some(bevy::render::settings::Backends::DX12),
+                ..default()
+            },
+        ));
+    }
+    plugin
+}
+
 /// `FO4_VIEW_WINDOW=WIDTHxHEIGHT[,novsync]` (measurement only): the
 /// window's size in logical pixels instead of Bevy's 1280x720 (the
 /// system's display scaling applies) and, with `novsync`, frames presented
@@ -1039,10 +1060,7 @@ pub fn headless(
                 exit_condition: ExitCondition::DontExit,
                 ..default()
             })
-            .set(RenderPlugin {
-                synchronous_pipeline_compilation: true,
-                ..default()
-            })
+            .set(render_plugin(true))
             .disable::<WinitPlugin>()
             // Keep the render world in this thread so its pipeline cache can
             // be inspected between frames.
@@ -2252,10 +2270,14 @@ pub fn window(
     if let Some(walk) = walk {
         app.insert_resource(walk);
     }
-    app.add_plugins(DefaultPlugins.set(WindowPlugin {
-        primary_window: Some(primary_window()),
-        ..default()
-    }))
+    app.add_plugins(
+        DefaultPlugins
+            .set(WindowPlugin {
+                primary_window: Some(primary_window()),
+                ..default()
+            })
+            .set(render_plugin(false)),
+    )
     .add_plugins(ViewerPlugin)
     .insert_resource(Fly {
         state: start,
@@ -5546,6 +5568,7 @@ pub fn window_stream(
                 primary_window: Some(primary_window()),
                 ..default()
             })
+            .set(render_plugin(false))
             .set(stream_pbr()),
     )
     .add_plugins(ViewerPlugin)
