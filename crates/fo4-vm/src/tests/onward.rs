@@ -172,6 +172,13 @@ fn lib() -> crate::MapLibrary {
          1 added added aiItemCount
          14 from akSourceContainer",
     ));
+    l.add(assemble(
+        "script Caster
+         func Cast Box global ObjectReference r
+         local Box b
+         14 b r
+         26 b",
+    ));
     l
 }
 
@@ -266,6 +273,93 @@ fn a_scripts_lock_change_raises_its_event_only_under_its_switch() {
     assert_eq!(var(&vm, g, "changed"), Some(Val::Int(1)));
     assert!(vm.rules.contains(rules::LOCK_STATE_EVENT_SCRIPT));
     assert!(vm.world.runstate.lock_changed.is_empty());
+}
+
+#[test]
+fn is_activation_blocked_follows_block_activation_only_under_its_switch() {
+    let s = store();
+    let b = Budget::new(1 << 24);
+    let mut l = lib();
+    let mut host = QuestHost::new(&s, 1 << 24);
+    let mut vm = Vm::new(&mut l, &mut host);
+    let d =
+        crate::data::record_object(&mut vm.world, &s, &key(GATE), "objectreference", &b).unwrap();
+    let is = call(
+        "objectreference",
+        "isactivationblocked",
+        Val::Object(d),
+        vec![],
+        "bool",
+    );
+    let block = |v: Val| {
+        call(
+            "objectreference",
+            "blockactivation",
+            Val::Object(d),
+            vec![v],
+            "none",
+        )
+    };
+    let w = &mut vm.world;
+    // Off: neither native is answered here.
+    assert!(runstate::native(&s, 1 << 24, &is, w).is_none());
+    w.runstate.activation = true;
+    assert!(matches!(
+        runstate::native(&s, 1 << 24, &is, w),
+        Some(Reply::Value(Val::Bool(false)))
+    ));
+    // BlockActivation is recorded and left to the default handling.
+    assert!(runstate::native(&s, 1 << 24, &block(Val::Bool(true)), w).is_none());
+    assert!(matches!(
+        runstate::native(&s, 1 << 24, &is, w),
+        Some(Reply::Value(Val::Bool(true)))
+    ));
+    let open = w.unknown(crate::world::Origin::Native("test.block".into()));
+    runstate::native(&s, 1 << 24, &block(open), w);
+    assert!(runstate::native(&s, 1 << 24, &is, w).is_none());
+    runstate::native(&s, 1 << 24, &block(Val::Bool(false)), w);
+    assert!(matches!(
+        runstate::native(&s, 1 << 24, &is, w),
+        Some(Reply::Value(Val::Bool(false)))
+    ));
+    assert!(w.runstate.used.contains(&rules::ACTIVATION_BLOCKED_STATE));
+}
+
+#[test]
+fn a_cast_to_a_type_the_record_is_known_not_to_be_gives_none_only_under_its_switch() {
+    let s = store();
+    let b = Budget::new(1 << 24);
+    let mut l = lib();
+    let f = l.scripts["caster"].function("", "cast").unwrap().clone();
+    let mut host = QuestHost::new(&s, 1 << 24);
+    let mut vm = Vm::new(&mut l, &mut host);
+    let d =
+        crate::data::record_object(&mut vm.world, &s, &key(GATE), "objectreference", &b).unwrap();
+    // Off: the cast is undetermined.
+    let off = vm.run(None, f.clone(), vec![Val::Object(d)]);
+    assert!(
+        matches!(off, Outcome::Completed(Val::Unknown(_))),
+        "{off:?}"
+    );
+    vm.cast_none = true;
+    assert_eq!(
+        vm.run(None, f.clone(), vec![Val::Object(d)]),
+        Outcome::Completed(Val::None)
+    );
+    assert!(vm.rules.contains(rules::CAST_NOT_OF_TYPE_NONE));
+    // An object of the type is cast to itself; one that stands for no
+    // record stays undetermined.
+    let e = vm.world.object("ref", None, &["objectreference"]);
+    vm.instantiate(Some(e), "box").unwrap();
+    assert_eq!(
+        vm.run(None, f.clone(), vec![Val::Object(e)]),
+        Outcome::Completed(Val::Object(e))
+    );
+    let loose = vm.world.object("ref", None, &["objectreference"]);
+    assert!(matches!(
+        vm.run(None, f, vec![Val::Object(loose)]),
+        Outcome::Completed(Val::Unknown(_))
+    ));
 }
 
 #[test]
@@ -483,6 +577,11 @@ fn every_rule_past_the_museum_is_registered_pending() {
         rules::ITEM_ADDED_COUNT,
         rules::PERK_BASE_LIST,
         rules::FACTION_BASE_LIST,
+        rules::QUEST_CURRENT_HIGHEST,
+        rules::COND_SCENE_SUBJECT_PLAYER,
+        rules::CAST_NOT_OF_TYPE_NONE,
+        rules::ACTIVATION_BLOCKED_STATE,
+        rules::COLLECTION_UNFILLED_EMPTY,
     ] {
         assert_eq!(rules::status(r), Some("pending"), "{r}");
         assert!(rules::ALL.contains(&r), "{r}");

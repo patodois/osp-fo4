@@ -408,6 +408,13 @@ pub trait Facts {
         let _ = run_on;
         None
     }
+    /// The party the subject (run-on word 0) names outside a conversation:
+    /// the player in a scene's phase lists under
+    /// `cond_scene_subject_player_v1` (`--scene-subject-player`); `None`
+    /// elsewhere.
+    fn subject_party(&mut self) -> Option<Party> {
+        None
+    }
     /// A value the caller assumes for every condition of a function index
     /// (a caller assumption, not a rule: `quest_run --assume-cond`).
     fn assumed(&self, function: u16) -> Option<f32> {
@@ -531,6 +538,7 @@ fn actor_subject(
         return p;
     }
     match c.run_on {
+        0 => scene_subject(facts, used),
         2 => party_word(c.reference, ctx, file, facts, used),
         5 => {
             let q = facts
@@ -542,6 +550,22 @@ fn actor_subject(
                 .ok_or("the alias holds no reference")
         }
         _ => Err("the condition runs on a subject the interpreter does not know"),
+    }
+}
+
+/// The subject (run-on word 0) outside a conversation: the player in a
+/// scene's phase lists under `cond_scene_subject_player_v1`, else a
+/// subject the interpreter does not know.
+fn scene_subject(
+    facts: &mut dyn Facts,
+    used: &mut BTreeSet<&'static str>,
+) -> Result<Party, &'static str> {
+    match facts.subject_party() {
+        Some(p) => {
+            used.insert(rules::COND_SCENE_SUBJECT_PLAYER);
+            Ok(p)
+        }
+        None => Err("the condition runs on a subject the interpreter does not know"),
     }
 }
 
@@ -585,6 +609,7 @@ pub fn distance_parties(
             .ok_or("the alias holds no reference")
     };
     let a = match c.run_on {
+        0 => scene_subject(facts, used)?,
         2 => party_word(c.reference, ctx, file, facts, used)?,
         5 => alias(facts, c.param3)?,
         _ => return Err("the condition runs on a subject the interpreter does not know"),

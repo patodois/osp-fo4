@@ -510,6 +510,10 @@ pub trait Driver {
     /// The next slice: called when everything due before the last slice's
     /// second has run.
     fn next(&mut self, run: &View<'_, '_>) -> Next;
+    /// The run as it ended (its clocks stopped or the input stopped it),
+    /// before its outputs are written: a reader of the final state (the
+    /// headless read-outs of a jump) looks here. Nothing by default.
+    fn ended(&mut self, _run: &View<'_, '_>) {}
 }
 
 /// The play mode's counts by text.

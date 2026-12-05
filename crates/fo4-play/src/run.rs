@@ -63,6 +63,17 @@ impl Stepper for Play {
                 Next::Stop => run.stop(),
             }
         }
+        {
+            let timeline = || run.timeline_now();
+            let view = View {
+                vm: run.vm(),
+                store: run.store(),
+                sources: run.sources(),
+                loaded: run.loaded_track(),
+                timeline: &timeline,
+            };
+            self.driver.ended(&view);
+        }
         self.counts = run.take_input_counts();
         Ok(())
     }

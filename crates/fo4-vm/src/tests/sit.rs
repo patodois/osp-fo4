@@ -169,6 +169,8 @@ struct Near<'s> {
     on: bool,
     player_word: bool,
     seen: Vec<(Party, Party)>,
+    /// What a scene's subject is (`--scene-subject-player`), if anything.
+    subject: Option<Party>,
 }
 impl Facts for Near<'_> {
     fn store(&self) -> &Store {
@@ -199,6 +201,9 @@ impl Facts for Near<'_> {
         self.seen.push((a.clone(), b.clone()));
         Ok(300.0)
     }
+    fn subject_party(&mut self) -> Option<Party> {
+        self.subject.clone()
+    }
 }
 
 #[test]
@@ -228,6 +233,7 @@ fn function_1_reads_positions_and_the_player_word_only_with_their_switches() {
             on,
             player_word,
             seen: Vec::new(),
+            subject: None,
         };
         let mut used = BTreeSet::new();
         let t = eval_term(&c, ctx, "test.esm", &mut f, &mut used);
@@ -244,6 +250,49 @@ fn function_1_reads_positions_and_the_player_word_only_with_their_switches() {
     assert_eq!(t, Truth::True);
     assert_eq!(seen, [(Party::Player, Party::Record(key(R1)))]);
     assert!(used.contains(rules::COND_FN_1_TRACK) && used.contains(rules::COND_PLAYER_WORD));
+}
+
+#[test]
+fn a_condition_on_the_subject_reads_the_player_only_when_the_facts_say_so() {
+    let s = store();
+    // Run-on 0 (the subject), parameter 1 a placed reference, distance at
+    // most 350.
+    let c = Ctda {
+        byte0: 5 << 5,
+        unused: [0; 3],
+        value: 350.0f32.to_bits(),
+        function: 1,
+        pad: [0; 2],
+        param1: R1,
+        param2: 0,
+        run_on: 0,
+        reference: 0,
+        param3: -1,
+    };
+    let ctx = Context {
+        order: s.order(),
+        plugin: 0,
+    };
+    let eval = |subject: Option<Party>| {
+        let mut f = Near {
+            store: &s,
+            on: true,
+            player_word: false,
+            seen: Vec::new(),
+            subject,
+        };
+        let mut used = BTreeSet::new();
+        let t = eval_term(&c, ctx, "test.esm", &mut f, &mut used);
+        (t, f.seen, used)
+    };
+    // Outside a scene, or with the switch off, the subject is unknown.
+    let (t, seen, used) = eval(None);
+    assert!(matches!(t, Truth::Undetermined(_)) && seen.is_empty());
+    assert!(!used.contains(rules::COND_SCENE_SUBJECT_PLAYER));
+    let (t, seen, used) = eval(Some(Party::Player));
+    assert_eq!(t, Truth::True);
+    assert_eq!(seen, [(Party::Player, Party::Record(key(R1)))]);
+    assert!(used.contains(rules::COND_SCENE_SUBJECT_PLAYER));
 }
 
 fn furniture_lib() -> crate::MapLibrary {

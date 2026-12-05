@@ -194,6 +194,7 @@ fn run() -> Result<(), E> {
     let track = fo4_vm::track::Track::parse(&std::fs::read_to_string(track_file)?)?;
     std::fs::create_dir_all(&out)?;
     let timeline = fo4_play::situation::timeline_of(&switches);
+    let given = fo4_play::situation::Given::of(&switches);
     let mut args = vec![manifest.clone(), "new-game".to_string(), out.clone()];
     args.extend(switches);
     let args = play.run_args(args);
@@ -246,7 +247,7 @@ fn run() -> Result<(), E> {
     std::fs::write(Path::new(&out).join("play.txt"), report)?;
     // Every output of a jumped run says so.
     if let Some(sit) = &play.situation {
-        sit.stamp(Path::new(&out), timeline.as_deref())?;
+        sit.stamp(Path::new(&out), timeline.as_deref(), given)?;
     }
     Ok(())
 }

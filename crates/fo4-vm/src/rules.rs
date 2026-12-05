@@ -169,7 +169,7 @@ pub const XESP_BIT1: &str = "xesp_flag_bit1_not_presence_v1";
 pub const XESP_PROPAGATES: &str = "xesp_script_change_propagates_v1";
 
 /// Every rule above.
-pub const ALL: [&str; 233] = [
+pub const ALL: [&str; 238] = [
     ARITHMETIC,
     COMPARE,
     NOT_COPY_CAST,
@@ -403,6 +403,11 @@ pub const ALL: [&str; 233] = [
     INVENTORY_WEIGHT,
     INVENTORY_SET_BY_CALLER,
     COND_FN_47,
+    QUEST_CURRENT_HIGHEST,
+    COND_SCENE_SUBJECT_PLAYER,
+    CAST_NOT_OF_TYPE_NONE,
+    ACTIVATION_BLOCKED_STATE,
+    COLLECTION_UNFILLED_EMPTY,
 ];
 
 /// The rules of E1 (`supported`: measured in the running game and
@@ -1044,3 +1049,26 @@ pub const INVENTORY_SET_BY_CALLER: &str = "inventory_set_by_caller_v1";
 /// Condition function 47: the count of the item its first parameter names
 /// held by the subject, from the inventory model.
 pub const COND_FN_47: &str = "cond_fn_47_item_count_v1";
+/// A stage set below the quest's current stage is done and runs its
+/// fragment, but the current stage (GetCurrentStageID, condition function
+/// 58) stays the higher one (`--stage-current-highest`; off by default).
+pub const QUEST_CURRENT_HIGHEST: &str = "quest_current_stage_highest_v1";
+/// A condition of a scene's phase lists that runs on the subject (run-on
+/// word 0) runs on the player, for the functions that read a party
+/// (function 1 and the actor functions 14, 80 and 47)
+/// (`--scene-subject-player`; off by default).
+pub const COND_SCENE_SUBJECT_PLAYER: &str = "cond_scene_subject_player_v1";
+/// Opcode 14's cast of a record's object to a script type gives none when
+/// every script the record attaches is known and none of them, nor the
+/// record's own type, is that type or has it as a parent
+/// (`--cast-none-not-of-type`; off by default).
+pub const CAST_NOT_OF_TYPE_NONE: &str = "pex_cast_not_of_type_none_v1";
+/// `ObjectReference.IsActivationBlocked` answers the first argument of
+/// the run's last `BlockActivation` on the reference, false before any
+/// (`--activation-state`; off by default).
+pub const ACTIVATION_BLOCKED_STATE: &str = "vm_activation_blocked_state_v1";
+/// With `--collection-location-refs`, a collection alias that stores no
+/// fill data (no forced, unique, location, event, created, external or
+/// linked fill and no condition) holds nothing while its quest runs, until
+/// the run adds to it (`--collection-unfilled-empty`; off by default).
+pub const COLLECTION_UNFILLED_EMPTY: &str = "quest_collection_alias_unfilled_empty_v1";

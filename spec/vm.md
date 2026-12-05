@@ -4093,3 +4093,65 @@ its gate open when the player reaches it, and that a ride's end does not
 take the player back where it came from. No public page was requested; no
 editor source, other interpreter, decompiler or the game executable was
 opened or searched for. The game was not run.
+
+## The quest-start step: the real game's read-out after waking
+
+The measuring harness read the real game in the vault room just after
+waking (`osp-f4se-measure`, experiment `JUMP`, 934 read-outs from the menu
+and from a test save, with and without the escape quest's stage 1 forced;
+save and menu agreed in every read-out). Against a jumped run of the same
+situation (`--play-situation`, standing still 40 s) 13 read-outs differed
+with the stage and 12 without it. Five readings, each off by default, answer
+three of them; the rest are left as they are, each with its cause.
+
+| Switch | Reading | Rule |
+| --- | --- | --- |
+| `--stage-current-highest` (every mode) | a stage set below the current stage is done and runs its fragment, the current stage stays the higher one | `quest_current_stage_highest_v1` |
+| `--scene-subject-player` (every mode) | a scene phase condition run on the subject (run-on 0) runs on the player | `cond_scene_subject_player_v1` |
+| `--cast-none-not-of-type` (every mode) | a cast of a record's object to a script type it is known not to be gives none | `pex_cast_not_of_type_none_v1` |
+| `--activation-state` (new-game) | `IsActivationBlocked` answers the run's last `BlockActivation` on the reference, false before any | `vm_activation_blocked_state_v1` |
+| `--collection-unfilled-empty` (with `--collection-location-refs`) | a collection alias whose record stores no fill data holds nothing until the run adds to it | `quest_collection_alias_unfilled_empty_v1` |
+
+- The escape quest's current stage (with the stage): the run gives it
+  stage 1 and its own trigger then sets 0; the game reads 1 with 0 and 1
+  done. `--stage-current-highest` answers it, as it answers an add-on
+  quest whose start-up stages and stage fragment set 210 and then 100 (the
+  game reads 210). The order of the two sets in the game is not measured.
+- A patch quest runs only in the run: its start-up stage's fragment stops
+  the quest last, after a cast, a blocked-activation question and a
+  collection count the run did not answer. With the cast, activation and
+  collection readings on, the fragment runs to its end and the quest stops.
+- Not answered by a reading:
+  - the five settlement parent quests (run 10, game 20): their stage 20 is
+    set by their script after it loops over a collection alias filled by a
+    find-matching search over placed references by keyword conditions,
+    which the run does not model; the game read 20 already before the
+    harness's changes, so the waits do not explain it;
+  - the vault dialogue quest (run 55, game 50): the run sets 50, then 40,
+    then 55 at 19.8 s when the scene the escape quest's stage 0 starts
+    ends; in the game the escape quest started only around the harness's
+    changes, and its read came seconds after them: timing can explain it;
+  - a location quest (run 0, game 5; with `--scene-subject-player` 6): its
+    race scene completes on a distance condition run on the subject; with
+    the reading on, the scene ends at 25.5 s (stage 5) and the next one at
+    40.8 s (stage 6), its package actions taken as complete at once by the
+    run's caller assumption; the game read 5 seconds after its changes;
+  - the player's position: the game puts the player at a fixed point by the
+    pod after the harness's second command (the harness's own finding); the
+    run stands where the situation's start puts it.
+
+`crates/fo4-play/tests/quest_start_real.rs` (ignored, read-only, real data
+through environment variables) runs the same jump and writes the 934
+read-outs in the probe's form from the run's state at its end (`GetStage`
+as the run answers it), with the game's comparison file the harness writes.
+
+## Provenance of the quest-start step
+
+The differences come from the harness's comparison of its read-outs with the
+run's timeline; the causes from the run's own log (`quest-run-names.txt`),
+`record_dump` and `pex_dump` on the installed data, the quests and scripts
+recognised from editor ids read in the notes only. Prior general knowledge,
+used only in pending rules off by default: that a Papyrus cast to a type the
+object is not gives none. No public page was requested; no editor source,
+other interpreter, decompiler or the game executable was opened or searched
+for. The game was not run.

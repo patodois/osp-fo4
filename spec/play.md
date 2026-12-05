@@ -4187,8 +4187,8 @@ What each directive does in the engine today, in the file's order:
 | `start` | every `--track` of the switches is replaced by a one-point track (`jump-track.txt` in the output folder): the start; the window starts in that space at that point, facing the heading |
 | `stage` | `--then QUEST:N` (after the start jobs, in order) |
 | `actor` | `--assume-actor-at REF SPACE X Y Z@0` |
-| `item` | **applied**: `--set-item-count HOLDER ITEM N` sets the inventory model's count (spec/items.md); it needs the run's `--inventories` |
-| `av`, `level` | **applied**: `--set-actor-value HOLDER AV N` and `--player-level N` set the actor-value store's base and the player's level (spec/actor-values.md); they need the run's `--actor-values` |
+| `item` | **applied** when the run's switches give `--player-base`: `--set-item-count HOLDER ITEM N` sets the inventory model's count (spec/items.md), and the jump adds `--inventories` when the switches lack it; else **not applied** (the line says why) |
+| `av`, `level` | **applied** when the run's switches give `--player-base` and the six `--actor-value-role` lines: `--set-actor-value HOLDER AV N` and `--player-level N` set the actor-value store's base and the player's level (spec/actor-values.md), and the jump adds `--actor-values` when the switches lack it; else **not applied** (the line says why) |
 | `cell` | the window's start cell; headless, nothing |
 | `global`, `perk`, `faction`, `lock`, `unlock`, `weather`, `hour` | **not applied: no such state yet**; each is reported, none dropped in silence |
 | `seek` | not applied: the window's own `--play-keys-after RECORD --play-from SECONDS` give a later start |
@@ -4197,7 +4197,8 @@ What each directive does in the engine today, in the file's order:
 The JUMP lines (each one line, no tab): `JUMP test aid, not game behaviour: situation NAME sha256 HEX (LABEL)`,
 then `JUMP forced: LINE -> SWITCHES`, `JUMP caller answer: LINE -> SWITCHES (why)`, `JUMP applied: LINE -> SWITCHES (why)`,
 `JUMP window: LINE (why)`,
-`JUMP not applied: LINE (no such state yet)` and `JUMP read-outs: N ...`. They head `play.txt`, the quest reports
+`JUMP not applied: LINE (why)`, `JUMP model: SWITCH (why; added when the run's switches lack it)` for each model
+the jump turns on, and `JUMP read-outs: N ...`. They head `play.txt`, the quest reports
 (`quest-run-*.txt`), `play-track.txt` (as `#` lines) and the timeline (as `#` lines after its first line, which
 timeline readers skip). The window's title starts `JUMP NAME (test aid, not game behaviour) |`.
 
@@ -4214,6 +4215,14 @@ timeline readers skip). The window's title starts `JUMP NAME (test aid, not game
   the data. Item 4 (three records the executable picks) is not a directive: the run still refuses the lines that
   need it (take them out, as `MISSING.txt` says); with them out, `play_run` ran a jump on the Mac's generated
   manifest and switches (129 stages in 40 s standing still).
+- The models a situation's lines need: `item` needs the inventory model (`--inventories`, which needs
+  `--player-base`), `av` and `level` the actor-value store (`--actor-values`, which needs `--player-base` and the
+  six `--actor-value-role` lines). `play_setup` writes none of them: `--player-base` and the roles name records no
+  rule over the data picks (`MISSING.txt` items 4 and 12), and turning a model on for every play would change the
+  opening's runs. So the jump decides from the run's switches: with what a model needs, it adds the model's switch
+  (one `JUMP model:` line) and applies the lines; without it, it applies none of them and their `JUMP not applied:`
+  lines name what is missing. A situation with `item`, `av` or `level` lines therefore runs with `play_setup`'s
+  files as they are, and applies those lines once the person has added items 4 and 12.
 
 The real game: the measuring harness (`osp-f4se-measure`, `tools/situation.py`, experiment `JUMP`) turns the same
 file into console commands (`coc`, `player.setpos`, `player.setangle`, `setstage`, ...; the read-outs as `getstage`,

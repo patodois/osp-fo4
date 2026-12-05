@@ -27,11 +27,13 @@ use fo4_plugin::typed::Store;
 use std::collections::BTreeMap;
 
 /// The natives this module answers when a switch turns it on.
-pub const NATIVES: [&str; 19] = [
+pub const NATIVES: [&str; 21] = [
     "globalvariable.setvalue",
     "globalvariable.getvalue",
     "objectreference.lock",
     "objectreference.islocked",
+    "objectreference.blockactivation",
+    "objectreference.isactivationblocked",
     "objectreference.getitemcount",
     "objectreference.getvalue",
     "objectreference.getbasevalue",
@@ -62,6 +64,11 @@ pub struct RunState {
     pub open_values: std::collections::BTreeSet<String>,
     /// `rules::LOCK_STATE` (`quest_run --lock-state`).
     pub locks: bool,
+    /// `rules::ACTIVATION_BLOCKED_STATE` (`quest_run --activation-state`).
+    pub activation: bool,
+    /// The run's `BlockActivation` first arguments, by the reference's
+    /// record key; `None` when the last one was undetermined.
+    pub blocked: BTreeMap<String, Option<bool>>,
     /// `rules::LOCK_STATE_EVENT` (`quest_run --lock-events`): the caller's
     /// unlock raises `OnLockStateChanged` on the reference's receivers.
     pub lock_events: bool,
@@ -136,6 +143,7 @@ impl RunState {
     pub fn any(&self) -> bool {
         self.globals
             || self.locks
+            || self.activation
             || !self.item_counts.is_empty()
             || self.perks
             || self.factions
@@ -275,6 +283,41 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
                 if *lock { "locked" } else { "unlocked" }
             ));
             Some(Reply::Value(Val::None))
+        }
+        "objectreference.blockactivation" if w.runstate.activation => {
+            w.runstate.using(rules::ACTIVATION_BLOCKED_STATE);
+            let Some(k) = receiver_key(c, w) else {
+                w.runstate
+                    .count("activation\tblocked on no record: recorded");
+                return None;
+            };
+            let v = match c.args.first() {
+                Some(Val::Bool(b)) => Some(*b),
+                _ => None,
+            };
+            w.runstate.blocked.insert(k, v);
+            w.runstate.count(match v {
+                Some(true) => "activation\tblocked",
+                Some(false) => "activation\tunblocked",
+                None => "activation\tan undetermined block",
+            });
+            None
+        }
+        "objectreference.isactivationblocked" if w.runstate.activation => {
+            let k = receiver_key(c, w)?;
+            let v = match w.runstate.blocked.get(&k) {
+                Some(None) => {
+                    w.runstate.count(
+                        "activation\tIsActivationBlocked not answered: the last block was undetermined",
+                    );
+                    return None;
+                }
+                Some(Some(v)) => *v,
+                None => false,
+            };
+            w.runstate.using(rules::ACTIVATION_BLOCKED_STATE);
+            w.runstate.count(format!("activation\tanswered {v}"));
+            Some(Reply::Value(Val::Bool(v)))
         }
         "objectreference.islocked" if w.runstate.locks => {
             let k = receiver_key(c, w)?;

@@ -494,7 +494,12 @@ items 10 and 11), which a situation does not give. Its `stage` lines can
 stand for the opening's start and character creation's end (items 1 and 3),
 as test aids. Headless, `play_run` runs a jump with `play_setup`'s manifest
 and switches once the lines that need the three records the game picks
-(item 4) are taken out. The measuring harness
+(item 4) are taken out. A situation's `item`, `av` and `level` lines need
+the inventory model or the actor-value store, which need the player's base
+and the store's roles (items 4 and 12): when the run's switches give them,
+the jump turns the model on itself (a `JUMP model:` line); when they do
+not, those lines are not applied and their `JUMP` lines say why, so no
+file needs a hand edit for the jump to run. The measuring harness
 (`osp-f4se-measure`, experiment `JUMP`) turns the same file into console
 commands for the real game, so both sides can be compared from the same
 situation.

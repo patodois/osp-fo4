@@ -179,6 +179,18 @@ pub struct Options {
     /// (`pex_property_implicit_instance_v1`, `--property-implicit-instance`;
     /// off by default).
     pub property_implicit_instance: bool,
+    /// A stage set below the current stage leaves the current stage
+    /// (`quest_current_stage_highest_v1`, `--stage-current-highest`; off
+    /// by default).
+    pub stage_current_highest: bool,
+    /// A scene phase list's subject (run-on 0) is the player
+    /// (`cond_scene_subject_player_v1`, `--scene-subject-player`; off by
+    /// default).
+    pub scene_subject_player: bool,
+    /// A cast of a record's object to a script type it is known not to be
+    /// gives none (`pex_cast_not_of_type_none_v1`,
+    /// `--cast-none-not-of-type`; off by default).
+    pub cast_none: bool,
 }
 
 /// What `new-game` is told to do beyond the rules, on the command line:
@@ -289,6 +301,10 @@ pub struct Then {
     /// only).
     pub census_run_state: bool,
     pub lock_state: bool,
+    /// `IsActivationBlocked` answers the run's `BlockActivation` calls,
+    /// false before any (`vm_activation_blocked_state_v1`,
+    /// `--activation-state`; off by default).
+    pub activation_state: bool,
     pub lock_events: bool,
     pub item_counts: Vec<((String, String), i32)>,
     /// A script's `Lock` that changes the held lock raises its event
@@ -444,6 +460,10 @@ pub struct Then {
     /// (`quest_collection_alias_location_refs_v1`,
     /// `--collection-location-refs`).
     pub collection_fills: bool,
+    /// With them, a collection alias that stores no fill data holds
+    /// nothing (`quest_collection_alias_unfilled_empty_v1`,
+    /// `--collection-unfilled-empty`).
+    pub collection_unfilled_empty: bool,
     /// The value every made animation event registration answers: a caller
     /// assumption (`--assume-anim-registration true|false`).
     pub anim_registration: Option<bool>,

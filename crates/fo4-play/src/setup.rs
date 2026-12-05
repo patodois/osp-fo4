@@ -523,7 +523,7 @@ pub const MISSING: &[(&str, &str, &str)] = &[
     (
         "the run's --time-scale-global, --player-base and --hello-distance-setting",
         "the time-scale global, the player's base and the game setting of the greeting distance: the executable picks them by their editor ids or form ids; no record points at them",
-        "the run refuses this file's --hello-lines, --hello-owed, --player-base-object, --assume-player-sex and --cond-70-player-sex-for lines (take them out to run without these); then game-time timers are not ordered against real time, aliases and natives that need the player's base answer nothing, no hello line plays and the lines read by the player's sex stay open",
+        "the run refuses this file's --hello-lines, --hello-owed, --player-base-object, --assume-player-sex and --cond-70-player-sex-for lines (take them out to run without these); then game-time timers are not ordered against real time, aliases and natives that need the player's base answer nothing, no hello line plays, the lines read by the player's sex stay open and a situation's item, av and level lines are not applied (its JUMP lines say so)",
     ),
     (
         "the run's --furniture-graph-events SIT GET_UP",
@@ -563,7 +563,7 @@ pub const MISSING: &[(&str, &str, &str)] = &[
     (
         "the run's --actor-values and its six --actor-value-role lines (health, action-points, carry-weight, strength, endurance, agility)",
         "which actor-value records the measured formulas (E1) speak of: the measurement named them by the console's words, which are editor ids, and no rule over the records picks them; the store also needs the run's --player-base (item 4)",
-        "the actor-value store stays off: conditions on actor values and levels stay undetermined, the natives that read them answer nothing, and the run refuses a situation's level and av lines",
+        "the actor-value store stays off: conditions on actor values and levels stay undetermined, the natives that read them answer nothing, and a situation's level and av lines are not applied (its JUMP lines say so; with this item and item 4 the jump turns the store on itself)",
     ),
 ];
 

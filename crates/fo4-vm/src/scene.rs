@@ -856,6 +856,7 @@ fn eval(h: &mut QuestHost<'_>, w: &mut World, i: &SceneInfo, list: &[Condition])
     };
     let mut used = BTreeSet::new();
     let mut facts = RunFacts::of(h, w, None, i.quest.clone());
+    facts.scene = true;
     let t = cond::eval_list_with(list, ctx, &i.file, &mut facts, Combine::OrGroups, &mut used);
     for u in used {
         h.using(u);
@@ -1113,6 +1114,7 @@ fn distance_marks(
         let mut used = BTreeSet::new();
         let parties = {
             let mut facts = RunFacts::of(h, w, None, i.quest.clone());
+            facts.scene = true;
             cond::distance_parties(c, ctx, &i.file, &mut facts, &mut used)
         };
         let Ok((a, b)) = parties else { continue };

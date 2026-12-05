@@ -439,6 +439,11 @@ pub struct Vm<'a> {
     /// variable (`rules::PROPERTY_IMPLICIT_INSTANCE`); off by default: the
     /// run blocks, as before.
     pub property_implicit_instance: bool,
+    /// Opcode 14's cast of a record's object to a script type that none of
+    /// its known scripts nor its record type is gives none
+    /// (`rules::CAST_NOT_OF_TYPE_NONE`); off by default: undetermined, as
+    /// before.
+    pub cast_none: bool,
     steps: u64,
     depth: usize,
 }
@@ -463,6 +468,7 @@ impl<'a> Vm<'a> {
             texts_ignore_case: false,
             auto_state_inherited: false,
             property_implicit_instance: false,
+            cast_none: false,
             steps: 0,
             depth: 0,
         }
@@ -530,6 +536,20 @@ impl<'a> Vm<'a> {
             }
         }
         Ok(false)
+    }
+    /// Whether an object is known not to be of a type: it stands for a
+    /// record (a key and a record type), its record's scripts were
+    /// attached, the type is a script the library holds, and
+    /// [`Vm::object_is_a`] is false.
+    pub fn object_is_not_a(&mut self, o: ObjId, target: &str) -> Result<bool, VmError> {
+        if self.object_is_a(o, target)? {
+            return Ok(false);
+        }
+        let obj = &self.world.objects[o];
+        if obj.key.is_none() || obj.signature_type.is_none() || !obj.attached {
+            return Ok(false);
+        }
+        Ok(self.try_script(target)?.is_some())
     }
     /// Asks [`Vm::attach`] once for an object.
     pub fn attach_scripts(&mut self, o: ObjId) -> Result<(), VmError> {

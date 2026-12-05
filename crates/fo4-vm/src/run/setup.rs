@@ -31,6 +31,7 @@ pub(super) fn host<'s>(
     h.stage_event = o.stage_event;
     h.data.enable_chain = o.enable_chain;
     h.data.child_flag_ignored = o.child_flag_ignored;
+    h.cond.scene_subject_player = o.scene_subject_player;
     if o.story {
         h.story = tree.clone();
     }
@@ -56,6 +57,8 @@ pub(super) fn events_on(vm: &mut Vm<'_>, o: Options, settings: &Settings) {
     vm.texts_ignore_case = o.texts_ignore_case;
     vm.auto_state_inherited = o.auto_state_inherited;
     vm.property_implicit_instance = o.property_implicit_instance;
+    vm.cast_none = o.cast_none;
+    vm.world.quests.current_highest = o.stage_current_highest;
     if o.scenes {
         vm.world.scenes.groups = settings.groups.clone();
         vm.world.scenes.clock = settings.clock.clone();

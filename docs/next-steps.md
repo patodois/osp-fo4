@@ -346,8 +346,9 @@ Jump to a situation (a test aid, never game behaviour): a situation file (`fo4-p
 `--play-situation` in `play_run` and the window; `play.ps1 -Situation`; spec/play.md, Jumping to a situation) names a
 start, forced stages, items, actor values, a level, placed actors and more, and expands into the run's switches
 (`--track` with one point, `--then`, `--assume-actor-at`, for the level and actor values the actor-value store's
-`--player-level` and `--set-actor-value`, and for items the inventory model's `--set-item-count`); globals, perks, factions, locks, weather and the
-hour are reported as not applied (no such state yet). Every output
+`--player-level` and `--set-actor-value`, and for items the inventory model's `--set-item-count`, turning the model on
+when the run's switches give what it needs and else reporting those lines as not applied); globals, perks, factions,
+locks, weather and the hour are reported as not applied (no such state yet). Every output
 of a jumped run carries `JUMP` lines; a run without the switch keeps every output byte for byte (a 537 s record,
 `play.txt` but its timings). It runs with `play_setup`'s files once the lines `MISSING.txt` item 4 names are taken
 out: the start stands in for item 2, stage lines can stand for items 1 and 3. The measuring harness turns the same
@@ -360,6 +361,13 @@ show the position commands moved the player from where the cell load put it, but
 (with or without the stage, from a save or from the menu), about 190 units from the position given. Open: a plugin
 read of quest stages (the console route is closed on that build), and why the game puts the player elsewhere than
 the position given.
+
+Quest start after waking against the real game (spec/vm.md, The quest-start step): the harness's probe read 934
+read-outs in the vault room; 13 differed from the jumped run with the escape quest's stage forced, 12 without. Five
+readings off by default (`--stage-current-highest`, `--scene-subject-player`, `--cast-none-not-of-type`,
+`--activation-state`, `--collection-unfilled-empty`) bring both to 10 (`crates/fo4-play/tests/quest_start_real.rs`).
+Open: the settlement parents' find-matching collection (5 read-outs), the vault dialogue quest and a location quest
+read at other times on the two sides, and the game's fixed point by the pod after the harness's second command.
 
 Actor values, derived values and the level (spec/actor-values.md; mechanics step 1): the actor-value store, off by
 default (`--actor-values` with `--player-base` and the six `--actor-value-role` records the caller names), answers

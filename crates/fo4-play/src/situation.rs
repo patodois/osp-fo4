@@ -4,9 +4,12 @@
 //! items, actor values, a level, placed actors and the like; it expands into
 //! the switches the run already takes (`--track` with the start as its first
 //! point, `--then`, `--assume-actor-at`, the actor-value store's
-//! `--set-actor-value` and `--player-level`, which need the run's
-//! `--actor-values`, and the inventory model's `--set-item-count`, which
-//! needs the run's `--inventories`). What the engine has no state for yet
+//! `--set-actor-value` and `--player-level`, and the inventory model's
+//! `--set-item-count`). A file with `item` lines turns the run's
+//! `--inventories` on, one with `av` or `level` lines its `--actor-values`,
+//! when the run's switches give what those models need (`--player-base`,
+//! and for the store its six `--actor-value-role` lines); else those lines
+//! are reported as not applied ([`Given`]). What the engine has no state for yet
 //! (perks, factions, globals, locks, weather, the hour) is
 //! accepted and reported as not applied, never dropped in silence. The measuring harness turns the same file into a
 //! console batch for the real game, so both sides reach the situation by a
@@ -115,6 +118,53 @@ pub struct Situation {
     /// The directives in the file's order (each with its line, as written).
     pub directives: Vec<(String, Directive)>,
 }
+
+/// What the run's own switches give the models a situation's `item`, `av`
+/// and `level` lines need. Neither the player's base nor the store's roles
+/// follow from the data by a rule (`play_setup`'s MISSING.txt, items 4 and
+/// 12): a jump never makes them up. With them, the jump turns the model on
+/// (`--inventories`, `--actor-values`) when the switches lack it; without
+/// them, the lines are not applied and their `JUMP` lines say why.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Given {
+    /// `--player-base EDITOR_ID` is among the switches.
+    pub player_base: bool,
+    /// `--actor-value-role` is given for every role the store measures.
+    pub roles: bool,
+}
+
+impl Given {
+    /// What `switches` give (the run's new-game switches, before or after
+    /// [`Situation::expand`]: the jump adds neither).
+    pub fn of(switches: &[String]) -> Given {
+        let roles: Vec<&str> = switches
+            .windows(2)
+            .filter(|w| w[0] == "--actor-value-role")
+            .map(|w| w[1].as_str())
+            .collect();
+        Given {
+            player_base: switches.iter().any(|x| x == "--player-base"),
+            roles: fo4_vm::avstore::Role::ALL
+                .iter()
+                .all(|r| roles.contains(&r.word())),
+        }
+    }
+    /// Whether the inventory model can run (`--inventories` needs the
+    /// player's base).
+    fn inventories(self) -> bool {
+        self.player_base
+    }
+    /// Whether the actor-value store can run (`--actor-values` needs the
+    /// player's base and every role).
+    fn actor_values(self) -> bool {
+        self.player_base && self.roles
+    }
+}
+
+/// Why an `item` line is not applied without the player's base.
+const NO_BASE: &str = "the inventory model needs the run's --player-base EDITOR_ID, which play_setup's data does not give (MISSING.txt, item 4)";
+/// Why an `av` or `level` line is not applied without the store's needs.
+const NO_STORE: &str = "the actor-value store needs the run's --player-base EDITOR_ID and its six --actor-value-role lines, which play_setup's data does not give (MISSING.txt, items 4 and 12)";
 
 /// What a jump did with one directive.
 #[derive(Debug, Clone, PartialEq)]
@@ -411,8 +461,40 @@ impl Situation {
             .or_else(|| self.start().map(|(s, _, _)| s.key.clone()))
     }
 
-    /// What the jump does with each directive, in the file's order.
-    pub fn applied(&self, track: &str) -> Vec<(&str, Applied)> {
+    /// Whether the file has a line of the inventory model (`item`) and of
+    /// the actor-value store (`av`, `level`).
+    fn needs(&self) -> (bool, bool) {
+        let has = |f: fn(&Directive) -> bool| self.directives.iter().any(|(_, d)| f(d));
+        (
+            has(|d| matches!(d, Directive::Item(..))),
+            has(|d| matches!(d, Directive::Av(..) | Directive::Level(_))),
+        )
+    }
+
+    /// The model switches the jump turns on, each with why: `--inventories`
+    /// for `item` lines and `--actor-values` for `av` and `level` lines,
+    /// when `given` lets the model run.
+    pub fn models(&self, given: Given) -> Vec<(&'static str, &'static str)> {
+        let (items, store) = self.needs();
+        let mut out = Vec::new();
+        if items && given.inventories() {
+            out.push((
+                "--inventories",
+                "the situation's item lines set the inventory model's counts",
+            ));
+        }
+        if store && given.actor_values() {
+            out.push((
+                "--actor-values",
+                "the situation's av and level lines set the actor-value store",
+            ));
+        }
+        out
+    }
+
+    /// What the jump does with each directive, in the file's order, with
+    /// the run's switches giving `given`.
+    pub fn applied(&self, track: &str, given: Given) -> Vec<(&str, Applied)> {
         const NO_STATE: &str = "no such state yet";
         self.directives
             .iter()
@@ -425,17 +507,21 @@ impl Situation {
                     ]),
                     Directive::Cell(_) => Applied::Window("the window's start cell; headless, the start's space alone"),
                     Directive::Stage(q, n) => Applied::Forced(vec!["--then".into(), format!("{q}:{n}")]),
+                    Directive::Item(..) if !given.inventories() => Applied::NotApplied(NO_BASE),
+                    Directive::Av(..) | Directive::Level(_) if !given.actor_values() => {
+                        Applied::NotApplied(NO_STORE)
+                    }
                     Directive::Item(h, i, n) => Applied::Applied(
                         vec!["--set-item-count".into(), h.text(), i.key.clone(), n.to_string()],
-                        "the inventory model's count, as additem or removeitem to N sets it; needs the run's --inventories",
+                        "the inventory model's count, as additem or removeitem to N sets it; the model is the run's --inventories",
                     ),
                     Directive::Av(h, av, x) => Applied::Applied(
                         vec!["--set-actor-value".into(), h.text(), av.key.clone(), x.to_string()],
-                        "the actor-value store's base, as setav sets it; needs the run's --actor-values",
+                        "the actor-value store's base, as setav sets it; the store is the run's --actor-values",
                     ),
                     Directive::Level(n) => Applied::Applied(
                         vec!["--player-level".into(), n.to_string()],
-                        "the actor-value store's player level, as setlevel sets it; needs the run's --actor-values",
+                        "the actor-value store's player level, as setlevel sets it; the store is the run's --actor-values",
                     ),
                     Directive::Actor(r, s, p) => Applied::Forced(vec![
                         "--assume-actor-at".into(),
@@ -462,8 +548,9 @@ impl Situation {
     }
 
     /// The `JUMP` lines of a jumped run's outputs: the file, then each
-    /// directive and what the jump did with it.
-    pub fn jump_lines(&self) -> Vec<String> {
+    /// directive and what the jump did with it, then the models it turns on
+    /// (with the run's switches giving `given`).
+    pub fn jump_lines(&self, given: Given) -> Vec<String> {
         let label = self
             .directives
             .iter()
@@ -483,7 +570,7 @@ impl Situation {
             }
         )];
         let mut reads = 0usize;
-        for (line, a) in self.applied(TRACK_FILE) {
+        for (line, a) in self.applied(TRACK_FILE, given) {
             let l = match a {
                 Applied::Label => continue,
                 Applied::ReadOut => {
@@ -503,6 +590,11 @@ impl Situation {
             // One line each, no tab (the timeline's fields are tab-separated).
             out.push(l.replace(['\t', '\r', '\n'], " "));
         }
+        for (switch, why) in self.models(given) {
+            out.push(format!(
+                "JUMP model: {switch} ({why}; added when the run's switches lack it)"
+            ));
+        }
         if reads > 0 {
             // Read-outs force nothing; one line counts them (a comparison may
             // ask hundreds).
@@ -516,8 +608,16 @@ impl Situation {
     /// The run's new-game switches with the jump in them: every `--track`
     /// replaced by the start's one-point track (written to `out_dir`) when
     /// the file gives a start, then the forced and answered directives in
-    /// the file's order.
+    /// the file's order, then the model switches ([`Situation::models`])
+    /// the switches lack.
     pub fn expand(&self, switches: Vec<String>, out_dir: &Path) -> Result<Vec<String>, String> {
+        let given = Given::of(&switches);
+        let missing: Vec<&str> = self
+            .models(given)
+            .into_iter()
+            .map(|(s, _)| s)
+            .filter(|s| !switches.iter().any(|x| x == s))
+            .collect();
         let mut out = Vec::with_capacity(switches.len() + 2 * self.directives.len());
         let start = self.start();
         let mut i = 0;
@@ -533,7 +633,7 @@ impl Situation {
             std::fs::create_dir_all(out_dir).map_err(|e| format!("{}: {e}", out_dir.display()))?;
             let path: PathBuf = out_dir.join(TRACK_FILE);
             let mut text = String::new();
-            for l in self.jump_lines() {
+            for l in self.jump_lines(given) {
                 let _ = writeln!(text, "# {l}");
             }
             let _ = writeln!(
@@ -545,22 +645,29 @@ impl Situation {
             out.push("--track".into());
             out.push(path.to_string_lossy().into_owned());
         }
-        for (_, a) in self.applied(TRACK_FILE) {
+        for (_, a) in self.applied(TRACK_FILE, given) {
             match a {
                 Applied::Forced(s) if s[0] != "--track" => out.extend(s),
                 Applied::Answer(s, _) | Applied::Applied(s, _) => out.extend(s),
                 _ => {}
             }
         }
+        out.extend(missing.into_iter().map(String::from));
         Ok(out)
     }
 
     /// Puts the `JUMP` lines at the head of a run's outputs: the text files
     /// [`STAMPED`] names in `out_dir` (a track file with `# ` before each,
     /// as its comments), and the timeline right after its first line, as
-    /// its comments.
-    pub fn stamp(&self, out_dir: &Path, timeline: Option<&Path>) -> Result<(), String> {
-        let lines = self.jump_lines();
+    /// its comments. `given`: what the run's switches give
+    /// ([`Given::of`], before or after the expansion).
+    pub fn stamp(
+        &self,
+        out_dir: &Path,
+        timeline: Option<&Path>,
+        given: Given,
+    ) -> Result<(), String> {
+        let lines = self.jump_lines(given);
         let plain: String = lines.iter().map(|l| format!("{l}\n")).collect();
         let hashed: String = lines.iter().map(|l| format!("# {l}\n")).collect();
         for name in STAMPED {
@@ -595,9 +702,9 @@ impl Situation {
     }
 
     /// Prepends the `JUMP` lines to a report being written (`play.txt`).
-    pub fn head(&self, report: &str) -> String {
+    pub fn head(&self, report: &str, given: Given) -> String {
         let mut s = String::new();
-        for l in self.jump_lines() {
+        for l in self.jump_lines(given) {
             let _ = writeln!(s, "{l}");
         }
         s.push_str(report);
@@ -639,6 +746,22 @@ mod tests {
         read stage QuestOne\n\
         read running test.esm:00000A03/QuestTwo\n";
 
+    /// The player's base and every role of the store: what the item, av and
+    /// level lines need (synthetic records).
+    fn store_switches() -> Vec<String> {
+        let mut v = vec!["--player-base".to_string(), "PlayerBase".to_string()];
+        for (i, r) in fo4_vm::avstore::Role::ALL.iter().enumerate() {
+            v.push("--actor-value-role".into());
+            v.push(r.word().into());
+            v.push(format!("test.esm:00000C1{i}"));
+        }
+        v
+    }
+    const ALL: Given = Given {
+        player_base: true,
+        roles: true,
+    };
+
     fn scratch(tag: &str) -> PathBuf {
         let d =
             std::env::temp_dir().join(format!("fo4-play-situation-{tag}-{}", std::process::id()));
@@ -668,10 +791,16 @@ mod tests {
             include_str!("../../../examples/synthetic.situation"),
         )
         .unwrap();
-        let lines = s.jump_lines();
-        assert!(lines.contains(&"JUMP applied: level 5 -> --player-level 5 (the actor-value store's player level, as setlevel sets it; needs the run's --actor-values)".to_string()));
+        let lines = s.jump_lines(ALL);
+        assert!(lines.contains(&"JUMP applied: level 5 -> --player-level 5 (the actor-value store's player level, as setlevel sets it; the store is the run's --actor-values)".to_string()));
         assert!(lines.contains(&"JUMP forced: stage QuestOne 1 -> --then QuestOne:1".to_string()));
         assert!(lines.last().unwrap().starts_with("JUMP read-outs: 6 "));
+        // With play_setup's files alone (no player's base, no roles).
+        let lines = s.jump_lines(Given::default());
+        assert!(lines.contains(&format!("JUMP not applied: level 5 ({NO_STORE})")));
+        assert!(lines.contains(&format!(
+            "JUMP not applied: item player test.esm:00000B01 3 ({NO_BASE})"
+        )));
     }
 
     #[test]
@@ -699,12 +828,13 @@ mod tests {
     #[test]
     fn nothing_is_dropped_in_silence() {
         let s = Situation::parse("room.situation", FILE).unwrap();
-        let lines = s.jump_lines();
+        let lines = s.jump_lines(ALL);
         assert!(lines[0]
             .starts_with("JUMP test aid, not game behaviour: situation room.situation sha256 "));
         assert!(lines[0].ends_with("(a room after waking)"));
-        // Every directive but the label has a line (the read-outs one in all).
-        assert_eq!(lines.len(), 1 + 15);
+        // Every directive but the label has a line (the read-outs one in
+        // all), and each model turned on one.
+        assert_eq!(lines.len(), 1 + 15 + 2);
         assert!(lines
             .iter()
             .all(|l| l.starts_with("JUMP ") && !l.contains('\t')));
@@ -715,21 +845,47 @@ mod tests {
         // global, perk, faction, unlock, weather, hour.
         assert_eq!(not, 6);
         assert!(!lines.iter().any(|l| l.contains("--assume-actor-value")));
-        assert!(lines.contains(&"JUMP applied: level 5 -> --player-level 5 (the actor-value store's player level, as setlevel sets it; needs the run's --actor-values)".to_string()));
-        assert!(lines.contains(&"JUMP applied: av player test.esm:00000C01/Health 100 -> --set-actor-value player test.esm:00000C01 100 (the actor-value store's base, as setav sets it; needs the run's --actor-values)".to_string()));
+        assert!(lines.contains(&"JUMP applied: level 5 -> --player-level 5 (the actor-value store's player level, as setlevel sets it; the store is the run's --actor-values)".to_string()));
+        assert!(lines.contains(&"JUMP applied: av player test.esm:00000C01/Health 100 -> --set-actor-value player test.esm:00000C01 100 (the actor-value store's base, as setav sets it; the store is the run's --actor-values)".to_string()));
         assert!(lines.contains(&"JUMP forced: stage QuestOne 5 -> --then QuestOne:5".to_string()));
-        assert!(lines.contains(&"JUMP applied: item player test.esm:00000B01 3 -> --set-item-count player test.esm:00000B01 3 (the inventory model's count, as additem or removeitem to N sets it; needs the run's --inventories)".to_string()));
+        assert!(lines.contains(&"JUMP applied: item player test.esm:00000B01 3 -> --set-item-count player test.esm:00000B01 3 (the inventory model's count, as additem or removeitem to N sets it; the model is the run's --inventories)".to_string()));
+        assert!(lines.contains(&"JUMP model: --inventories (the situation's item lines set the inventory model's counts; added when the run's switches lack it)".to_string()));
+        assert!(lines.contains(&"JUMP model: --actor-values (the situation's av and level lines set the actor-value store; added when the run's switches lack it)".to_string()));
         assert!(lines
             .last()
             .unwrap()
             .starts_with("JUMP read-outs: 2 for the real game's console"));
+        // Without the player's base the three lines are not applied, said
+        // so, and no model is turned on; with the base and not the roles,
+        // only the item line is applied.
+        let lines = s.jump_lines(Given::default());
+        let not = |l: &Vec<String>| {
+            l.iter()
+                .filter(|l| l.starts_with("JUMP not applied: "))
+                .count()
+        };
+        assert_eq!(not(&lines), 6 + 3);
+        assert!(!lines.iter().any(|l| l.starts_with("JUMP model: ")));
+        let base = Given {
+            player_base: true,
+            roles: false,
+        };
+        let lines = s.jump_lines(base);
+        assert_eq!(not(&lines), 6 + 2);
+        assert_eq!(
+            lines
+                .iter()
+                .filter(|l| l.starts_with("JUMP model: "))
+                .count(),
+            1
+        );
     }
 
     #[test]
     fn expands_into_the_runs_switches() {
         let s = Situation::parse("room.situation", FILE).unwrap();
         let d = scratch("expand");
-        let before: Vec<String> = [
+        let mut before: Vec<String> = [
             "--track",
             "old.track",
             "--trigger-box",
@@ -739,37 +895,63 @@ mod tests {
         .iter()
         .map(|s| s.to_string())
         .collect();
+        before.extend(store_switches());
         let out = s.expand(before, &d).unwrap();
         let track = d.join(TRACK_FILE).to_string_lossy().into_owned();
-        let want: Vec<String> = [
-            "--trigger-box",
-            "--track",
-            track.as_str(),
-            "--then",
-            "QuestOne:1",
-            "--then",
-            "QuestOne:5",
-            "--set-item-count",
-            "player",
-            "test.esm:00000B01",
-            "3",
-            "--set-actor-value",
-            "player",
-            "test.esm:00000C01",
-            "100",
-            "--player-level",
-            "5",
-            "--assume-actor-at",
-            "test.esm:00000D01",
-            "test.esm:00000A01",
-            "1",
-            "2",
-            "3@0",
-        ]
-        .iter()
-        .map(|s| s.to_string())
-        .collect();
+        let mut want: Vec<String> = vec!["--trigger-box".to_string()];
+        want.extend(store_switches());
+        want.extend(
+            [
+                "--track",
+                track.as_str(),
+                "--then",
+                "QuestOne:1",
+                "--then",
+                "QuestOne:5",
+                "--set-item-count",
+                "player",
+                "test.esm:00000B01",
+                "3",
+                "--set-actor-value",
+                "player",
+                "test.esm:00000C01",
+                "100",
+                "--player-level",
+                "5",
+                "--assume-actor-at",
+                "test.esm:00000D01",
+                "test.esm:00000A01",
+                "1",
+                "2",
+                "3@0",
+                "--inventories",
+                "--actor-values",
+            ]
+            .iter()
+            .map(|s| s.to_string()),
+        );
         assert_eq!(out, want);
+        // A model the switches already turn on is not added twice; without
+        // the player's base the item, av and level lines add nothing.
+        let mut on = store_switches();
+        on.push("--inventories".into());
+        let out = s.expand(on, &d).unwrap();
+        assert_eq!(out.iter().filter(|x| *x == "--inventories").count(), 1);
+        assert_eq!(out.last().map(String::as_str), Some("--actor-values"));
+        let out = s.expand(Vec::new(), &d).unwrap();
+        assert!(!out.iter().any(|x| x == "--set-item-count"
+            || x == "--set-actor-value"
+            || x == "--player-level"
+            || x == "--inventories"
+            || x == "--actor-values"));
+        assert_eq!(Given::of(&store_switches()), ALL);
+        assert_eq!(
+            Given::of(&store_switches()[..2]),
+            Given {
+                player_base: true,
+                roles: false
+            }
+        );
         let t = fo4_vm::track::Track::parse(&std::fs::read_to_string(&track).unwrap()).unwrap();
         assert_eq!(t.points.len(), 1);
         assert_eq!(t.points[0].pos, [10.0, -20.5, 3.0]);
@@ -790,8 +972,8 @@ mod tests {
         std::fs::write(d.join("play-track.txt"), "0.000 test.esm:00000A01 1 2 3\n").unwrap();
         let tl = d.join("run.timeline");
         std::fs::write(&tl, "osp-run-timeline\t1\nnote\tx\n").unwrap();
-        s.stamp(&d, Some(&tl)).unwrap();
-        s.stamp(&d, Some(&tl)).unwrap();
+        s.stamp(&d, Some(&tl), Given::default()).unwrap();
+        s.stamp(&d, Some(&tl), Given::default()).unwrap();
         let census = std::fs::read_to_string(d.join("quest-run-census.txt")).unwrap();
         assert!(census.starts_with("JUMP test aid"));
         assert_eq!(census.matches("JUMP test aid").count(), 1);
@@ -803,7 +985,9 @@ mod tests {
         assert!(t.starts_with("osp-run-timeline\t1\n# JUMP test aid"));
         assert_eq!(t.matches("JUMP test aid").count(), 1);
         fo4_scene::timeline::Timeline::parse(&t).unwrap();
-        assert!(s.head("walker\n").starts_with("JUMP test aid"));
+        assert!(s
+            .head("walker\n", Given::default())
+            .starts_with("JUMP test aid"));
     }
 
     #[test]

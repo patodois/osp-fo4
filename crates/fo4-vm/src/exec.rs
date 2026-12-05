@@ -945,6 +945,9 @@ impl Vm<'_> {
                 Val::Object(o) => {
                     if self.object_is_a(o, t)? {
                         Val::Object(o)
+                    } else if self.cast_none && self.object_is_not_a(o, t)? {
+                        self.rules.insert(rules::CAST_NOT_OF_TYPE_NONE);
+                        Val::None
                     } else {
                         let d = format!("cast of <{}> to {t}", self.world.objects[o].label);
                         self.unknown(open(d))?

@@ -376,6 +376,28 @@ fn var(vm: &Vm<'_>, quest: usize, name: &str) -> Val {
 }
 
 #[test]
+fn a_lower_stage_leaves_the_current_stage_only_under_its_rule() {
+    for highest in [false, true] {
+        let store = store();
+        let mut lib = library();
+        let b = Budget::new(1 << 24);
+        let mut host = QuestHost::new(&store, 1 << 24);
+        let mut vm = Vm::new(&mut lib, &mut host);
+        vm.world.quests.current_highest = highest;
+        let q1 = quest::quest_object(&mut vm, &store, &key(Q1), &b).unwrap();
+        quest::set_stage(&mut vm, &store, q1, 20);
+        quest::set_stage(&mut vm, &store, q1, 10);
+        let s = &vm.world.quests.states["test.esm:00000820"];
+        assert_eq!(s.current, Some(if highest { 20 } else { 10 }));
+        assert_eq!((s.is_done(10), s.is_done(20)), (Some(true), Some(true)));
+        assert!(vm.world.quests.log.contains(&(q1, Change::StageSet(10))));
+        let used = vm.rules.contains(rules::QUEST_CURRENT_HIGHEST)
+            || vm.host.rules().contains(&rules::QUEST_CURRENT_HIGHEST);
+        assert_eq!(used, highest);
+    }
+}
+
+#[test]
 fn a_stage_runs_its_fragment_on_the_quest_and_cascades() {
     let store = store();
     let mut lib = library();

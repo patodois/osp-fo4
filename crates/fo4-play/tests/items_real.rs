@@ -176,14 +176,21 @@ fn holders_start_from_their_records_and_a_situation_sets_a_count() {
         &format!("osp-situation 1\nlabel items\nitem player {item} 7\n"),
     )
     .unwrap();
+    let given = fo4_play::situation::Given::of(&words);
     let applied = sit
-        .jump_lines()
+        .jump_lines(given)
         .iter()
         .filter(|j| j.starts_with("JUMP applied: item "))
         .count();
     println!("situation: {applied} item line applied");
     assert_eq!(applied, 1);
-    let extra = sit.expand(Vec::new(), &out).unwrap();
+    // The jump turns the model on itself (its last switch); `start` gives
+    // the store's words and --inventories already.
+    let mut extra = sit
+        .expand(words.clone(), &out)
+        .unwrap()
+        .split_off(words.len());
+    assert_eq!(extra.pop().as_deref(), Some("--inventories"));
     let (mut got, mut avs) = start(extra);
     let n = got
         .count(

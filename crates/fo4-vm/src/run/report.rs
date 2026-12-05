@@ -350,6 +350,18 @@ pub(super) fn count_switches(c: &mut Counts, o: Options) {
             o.property_implicit_instance,
             "a property on an object without an instance of its script runs on one made for it when the script's chain declares no variable (--property-implicit-instance)",
         ),
+        (
+            o.stage_current_highest,
+            "a stage set below the current stage leaves the current stage (--stage-current-highest)",
+        ),
+        (
+            o.scene_subject_player,
+            "a scene phase condition's subject is the player (--scene-subject-player)",
+        ),
+        (
+            o.cast_none,
+            "a cast of a record's object to a script type it is known not to be gives none (--cast-none-not-of-type)",
+        ),
     ] {
         if on {
             bump(c, format!("switch: {what}"));

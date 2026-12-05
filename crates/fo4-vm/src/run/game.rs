@@ -243,6 +243,7 @@ pub(super) fn new_game(
         (then.global_values, "a global the run sets answers its new value (--global-values)"),
         (then.global_value_undetermined, "a global set to an undetermined value answers undetermined until a known value is set (--global-value-undetermined)"),
         (then.lock_state, "IsLocked answers the run's Lock calls, before any whether the record stores a lock (--lock-state)"),
+        (then.activation_state, "IsActivationBlocked answers the run's BlockActivation calls, false before any (--activation-state)"),
         (!then.item_counts.is_empty(), "the caller assumes item counts (--assume-item-count)"),
         (then.lock_events, "the caller's unlock raises the lock state change event on the reference's receivers (--lock-events)"),
         (then.activate_actors, "the caller may assume the player activates a placed actor (--activate-actors)"),
@@ -319,6 +320,7 @@ pub(super) fn new_game(
     vm.world.runstate.globals = then.global_values;
     vm.world.runstate.undetermined_values = then.global_value_undetermined;
     vm.world.runstate.locks = then.lock_state;
+    vm.world.runstate.activation = then.activation_state;
     vm.world.runstate.lock_events = then.lock_events;
     vm.world.runstate.item_counts = then.item_counts.iter().cloned().collect();
     vm.world.runstate.lock_events_script = then.lock_events_script;
@@ -351,6 +353,7 @@ pub(super) fn new_game(
     vm.world.keywords.records = then.keywords_records;
     vm.world.keywords.runtime = then.keywords_runtime;
     vm.world.quests.collection_fills = then.collection_fills;
+    vm.world.quests.collection_unfilled_empty = then.collection_unfilled_empty;
     vm.world.anims.assume_registration = then.anim_registration;
     vm.world.menus.assume_menu_mode = then.menu_mode;
     vm.world.menus.assume_message_button = then.message_button;
@@ -436,6 +439,7 @@ pub(super) fn new_game(
         (then.keywords_records, "HasKeyword on a placed reference answers its base's keywords, an actor's with its race's (--keywords-records)"),
         (then.keywords_runtime, "AddKeyword and RemoveKeyword change a reference's keywords, HasKeyword answering the change (--keywords-runtime)"),
         (then.collection_fills, "a collection alias holds the distinct references of its location's rows of its ref type (--collection-location-refs)"),
+        (then.collection_unfilled_empty, "a collection alias that stores no fill data holds nothing while its quest runs (--collection-unfilled-empty)"),
     ] {
         if on {
             bump(&mut c, format!("switch: {what}"));

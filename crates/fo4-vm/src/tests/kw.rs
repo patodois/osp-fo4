@@ -53,7 +53,7 @@ fn ctda59(stage: u32) -> Vec<u8> {
 
 /// QS starts with the game and has a collection alias (0) filled from a
 /// forced location (alias 1) by a ref type whose rows name R1, R2 and R1
-/// again. SC starts with QS: phase 0 plain, phase 1 with a start condition
+/// again, and a collection alias (2) that stores no fill data. SC starts with QS: phase 0 plain, phase 1 with a start condition
 /// that is false (stage 10 done), phase 2 plain; one package action spans
 /// phases 1 and 2. A race with K2; an actor base with K1 of that race; a
 /// templated actor base with K1; one placed actor of each.
@@ -63,7 +63,7 @@ fn store() -> Store {
     let qs = [
         sub(b"EDID", b"QS\0"),
         sub(b"DNAM", &d),
-        sub(b"ANAM", &w(2)),
+        sub(b"ANAM", &w(3)),
         sub(b"ALCS", &w(0)),
         sub(b"ALMI", &[0]),
         sub(b"ALST", &w(0)),
@@ -76,6 +76,12 @@ fn store() -> Store {
         sub(b"ALID", b"L\0"),
         sub(b"FNAM", &w(0)),
         sub(b"ALFL", &w(LOC)),
+        sub(b"ALED", &[]),
+        sub(b"ALCS", &w(2)),
+        sub(b"ALMI", &[0]),
+        sub(b"ALST", &w(2)),
+        sub(b"ALID", b"E\0"),
+        sub(b"FNAM", &w(0x402)),
         sub(b"ALED", &[]),
     ]
     .concat();
@@ -363,6 +369,57 @@ fn a_collection_alias_holds_its_locations_distinct_rows_only_under_its_rule() {
         Reply::Value(Val::Int(0))
     ));
     assert!(vm.host.rules().contains(&rules::COLLECTION_LOCATION));
+}
+
+#[test]
+fn a_collection_alias_storing_no_fill_holds_nothing_only_under_its_rule() {
+    let s = store();
+    let b = Budget::new(1 << 24);
+    let mut l = super::quest::library();
+    let mut host = QuestHost::new(&s, 1 << 24);
+    let mut vm = Vm::new(&mut l, &mut host);
+    vm.world.quests.scenario = quest::Scenario::NewGame;
+    vm.world.quests.collection_fills = true;
+    let i = quest::QuestInfo::load(&s, &key(QS), &b).unwrap().unwrap();
+    assert_eq!(i.unfilled_collections, [2].into());
+    let alias = |vm: &mut Vm<'_>, id: u32| {
+        vm.world.keyed_object(
+            "alias",
+            &format!("{}#alias:{id}", crate::bind::record_key(&key(QS))),
+            "refcollectionalias",
+        )
+    };
+    let (filled, unfilled) = (alias(&mut vm, 0), alias(&mut vm, 2));
+    let r1 =
+        crate::data::record_object(&mut vm.world, &s, &key(R1), "objectreference", &b).unwrap();
+    let c = |vm: &mut Vm<'_>, on: crate::world::ObjId, name: &str, args: Vec<Val>| {
+        let mut x = call("refcollectionalias", name, on, args);
+        x.return_type = "int".into();
+        vm.host.call(&x, &mut vm.world)
+    };
+    vm.world.quests.state(&i).running = Some(true);
+    // Off: not answered, as before.
+    assert!(matches!(
+        c(&mut vm, unfilled, "getcount", vec![]),
+        Reply::Undetermined
+    ));
+    assert!(!vm.host.rules().contains(&rules::COLLECTION_UNFILLED_EMPTY));
+    vm.world.quests.collection_unfilled_empty = true;
+    assert!(matches!(
+        c(&mut vm, unfilled, "getcount", vec![]),
+        Reply::Value(Val::Int(0))
+    ));
+    c(&mut vm, unfilled, "addref", vec![Val::Object(r1)]);
+    assert!(matches!(
+        c(&mut vm, unfilled, "getcount", vec![]),
+        Reply::Value(Val::Int(1))
+    ));
+    // A collection with fill data keeps its own reading.
+    assert!(matches!(
+        c(&mut vm, filled, "getcount", vec![]),
+        Reply::Value(Val::Int(2))
+    ));
+    assert!(vm.host.rules().contains(&rules::COLLECTION_UNFILLED_EMPTY));
 }
 
 #[test]

@@ -5594,6 +5594,7 @@ mod enabled {
         };
         let prepared = started.elapsed().as_secs_f64();
         let timeline = fo4_play::situation::timeline_of(&args);
+        let given = fo4_play::situation::Given::of(&args);
         let (_, counts) =
             fo4_play::new_game_with(args, Some(Box::new(paced)), switches.run_options())?;
         drop(opened);
@@ -5616,7 +5617,7 @@ mod enabled {
         std::fs::write(dir.join("play.txt"), report)?;
         // Every output of a jumped run says so.
         if let Some(sit) = &switches.situation {
-            sit.stamp(dir, timeline.as_deref())?;
+            sit.stamp(dir, timeline.as_deref(), given)?;
         }
         Ok(counts)
     }

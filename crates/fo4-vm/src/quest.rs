@@ -84,6 +84,11 @@ pub struct QuestInfo {
     pub location_rows: BTreeMap<u32, LocationRows>,
     /// The ids of the collection aliases (ALCS).
     pub collections: BTreeSet<u32>,
+    /// The collection aliases that store no fill data: no forced or unique
+    /// reference, no location alias reference, no event, created or
+    /// external fill, no linked alias and no condition
+    /// (`quest_collection_alias_unfilled_empty_v1` reads them as empty).
+    pub unfilled_collections: BTreeSet<u32>,
     /// Reference aliases with a unique actor (ALUA): the NPC_ it names
     /// (`quest_alias_unique_actor_ref_v1`; read only when a run gives
     /// [`Quests::unique`]).
@@ -248,6 +253,30 @@ impl QuestInfo {
             .filter(|a| matches!(a.kind, fo4_plugin::quest::AliasKind::Collection { .. }))
             .map(|a| a.id)
             .collect();
+        let unfilled_collections = q
+            .aliases
+            .iter()
+            .filter(|a| matches!(a.kind, fo4_plugin::quest::AliasKind::Collection { .. }))
+            .filter(|a| {
+                use fo4_plugin::quest::AliasValue as V;
+                !a.values.iter().any(|v| {
+                    matches!(
+                        v,
+                        V::ForcedReference(_)
+                            | V::UniqueActor(_)
+                            | V::ForcedLocation(_)
+                            | V::LocationAliasReference { .. }
+                            | V::FromEvent { .. }
+                            | V::CreateObject { .. }
+                            | V::External { .. }
+                            | V::Alfi(_)
+                            | V::LinkedAlias { .. }
+                            | V::Condition(_)
+                    )
+                })
+            })
+            .map(|a| a.id)
+            .collect();
         let unique_actors = q
             .aliases
             .iter()
@@ -304,6 +333,7 @@ impl QuestInfo {
                 location_refs,
                 location_rows,
                 collections,
+                unfilled_collections,
                 unique_actors,
                 priority: q.general.map(|g| g.priority),
                 fragment_script,
@@ -708,6 +738,11 @@ pub struct Quests {
     pub log: Vec<(ObjId, Change)>,
     /// The fragment script instance of each quest handle.
     pub fragment_instances: BTreeMap<ObjId, InstId>,
+    /// A stage set below the current stage leaves the current stage
+    /// (`quest_current_stage_highest_v1`; `quest_run
+    /// --stage-current-highest`). Off by default: the stage set last is
+    /// the current one.
+    pub current_highest: bool,
     /// Depth of the job running now (jobs it queues are one deeper).
     pub depth: usize,
     /// Jobs started so far.
@@ -755,6 +790,12 @@ pub struct Quests {
     /// --collection-location-refs`). Off by default: the natives are
     /// recorded as before.
     pub collection_fills: bool,
+    /// With [`Quests::collection_fills`], a collection alias that stores no
+    /// fill data holds nothing while its quest runs, until the run changes
+    /// it (`quest_collection_alias_unfilled_empty_v1`; `quest_run
+    /// --collection-unfilled-empty`). Off by default: its natives are not
+    /// answered.
+    pub collection_unfilled_empty: bool,
     /// What the collection natives answered and why not, counted.
     pub collection_counts: BTreeMap<String, u64>,
     /// The references the run made for created aliases: (real-time
@@ -1179,6 +1220,9 @@ pub struct RunFacts<'a, 's> {
     /// The conversation a dialogue line is tried in, when it is
     /// (`crate::talk`, `dialogue_conversation_parties_v1`).
     pub parties: Option<crate::talk::Parties>,
+    /// The lists are a scene's phase lists (`crate::scene`), whose subject
+    /// is the player under `cond_scene_subject_player_v1`.
+    pub scene: bool,
 }
 
 /// What the quest host gives the condition evaluator besides the state:
@@ -1213,6 +1257,10 @@ pub struct CondInputs<'s> {
     /// records, by record key (`quest_run --cond-70-player-sex-for
     /// QUEST`, the caller's choice of where it applies).
     pub player_sex_for: std::collections::BTreeSet<String>,
+    /// A scene phase list's subject (run-on 0) is the player
+    /// (`cond_scene_subject_player_v1`; `quest_run --scene-subject-player`).
+    /// Off by default.
+    pub scene_subject_player: bool,
 }
 
 impl<'a, 's> RunFacts<'a, 's> {
@@ -1230,6 +1278,7 @@ impl<'a, 's> RunFacts<'a, 's> {
             cond: &h.cond,
             owner,
             parties: None,
+            scene: false,
         }
     }
 }
@@ -1285,6 +1334,9 @@ impl Facts for RunFacts<'_, '_> {
     }
     fn player_word_on(&self) -> bool {
         self.cond.player_word
+    }
+    fn subject_party(&mut self) -> Option<cond::Party> {
+        (self.scene && self.cond.scene_subject_player).then_some(cond::Party::Player)
     }
     fn player_sex(&self) -> Option<u32> {
         let scoped = self.owner.as_ref().is_some_and(|q| {
@@ -1844,9 +1896,18 @@ impl<'s> QuestHost<'s> {
                 });
             }
         }
+        let highest = w.quests.current_highest;
         let s = w.quests.state(i);
         s.done.insert(n, true);
-        s.current = Some(n);
+        // With `quest_current_stage_highest_v1` a lower stage does not
+        // lower the current stage.
+        let kept = highest && s.current.is_some_and(|c| c > n);
+        if !kept {
+            s.current = Some(n);
+        }
+        if kept {
+            self.using(rules::QUEST_CURRENT_HIGHEST);
+        }
         w.quests.log.push((o, Change::StageSet(n)));
         // Which log entry's fragment runs (`quest_stage_log_entry_v1`):
         // the first entry whose conditions hold; one without conditions
@@ -2289,6 +2350,14 @@ impl QuestHost<'_> {
         let items = match running {
             None => return Err("whether the quest runs is undetermined"),
             Some(false) => Vec::new(),
+            Some(true)
+                if rows.is_none()
+                    && w.quests.collection_unfilled_empty
+                    && u32::try_from(id).is_ok_and(|u| i.unfilled_collections.contains(&u)) =>
+            {
+                self.using(rules::COLLECTION_UNFILLED_EMPTY);
+                Vec::new()
+            }
             Some(true) => {
                 let rows = rows.ok_or("the collection is not filled from a location's rows")?;
                 let b = Budget::new(self.data.max_memory);

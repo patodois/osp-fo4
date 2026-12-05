@@ -98,12 +98,16 @@ fn the_players_derived_values_from_the_records_and_from_a_situation_follow_e1() 
             text.push_str(&format!("av player {} {x}\n", role(&probe, r)));
         }
         let sit = Situation::parse("levels.txt", &text).unwrap();
-        for j in sit.jump_lines() {
+        for j in sit.jump_lines(fo4_play::situation::Given::of(&words)) {
             if j.contains("level") || j.contains(" av ") {
                 println!("situation: {j}");
             }
         }
-        let extra = sit.expand(Vec::new(), &out).unwrap();
+        // The store's words give --actor-values: the jump adds no switch.
+        let extra = sit
+            .expand(words.clone(), &out)
+            .unwrap()
+            .split_off(words.len());
         let (mut got, _) = command(extra)
             .actor_values(&store, max)
             .unwrap()
