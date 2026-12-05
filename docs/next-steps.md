@@ -500,7 +500,8 @@ while the small allocations grow with the run's seconds: not bounded), the lower
 person to play the fork's return along the roads, and round 41's leftovers.
 
 Sixty-second-round fixes (M4's third step and round 61's leftovers; `spec/character-graph.md`, The walking clip;
-`spec/timeline.md`, Walking between places; `spec/play.md`, The blue gate shut, where to look): a walking actor plays a
+`spec/timeline.md`, Walking between places; `spec/play.md`, The blue gate shut, where to look, and The lift disk's
+underside, found): a walking actor plays a
 walking clip (`--actor-walk-clip`, `char_graph_walk_state_by_motion_v1`, in the play preset): of the clips its graph's
 start path reaches through a state left without a condition, the looped one whose standing feet move back along the
 model's ground at the speed nearest the walk's, at the rate that keeps a standing foot still (0.43 units a step at
@@ -509,8 +510,10 @@ meshes' height at its two ends too (`route::actor_heights`): eleven walks of the
 of 7 to 46 units at an end, eight of them the hill's walkers sinking 46 units into the raised floor in their last
 half second; none does now. The blue gate's line says where to look when the activation ray misses the gate
 (`Walker::gate_aim`): the 57th G's driveway hold passes the keyed check (2 degrees left), the 58th's two still pass.
-Left: the lift disk's underside (a window replay is needed: not run, the Mac was in use), the window's own proof of the
-walking clip and of the sloped arrival, and the event and conditions of the movement transition (a measurement).
+The lift disk's underside at the first descent was a second drawing of the platform: the play cast added the new
+space's named platforms as skinned placements at their stored place while the platforms' drawing moved them with
+their parts; the cast now leaves them to that drawing (`spec/play.md`, The lift disk's underside, found). Left: the
+event and conditions of the movement transition (a measurement), a walk's start, stop and turn clips.
 
 Sixty-first-round fixes (the fifty-eighth sessions; `spec/play.md`, The blue gate shut, keyed again; `spec/timeline.md`,
 Walking between places; `spec/character-graph.md`, The walking clip): the shut-gate keyed check read where the feet end

@@ -791,6 +791,25 @@ fn face_census_line(rows: &[FaceRow]) -> String {
     )
 }
 
+/// The `items` whose key (`key`) is not one of the `named` platforms
+/// (keys compared normalised), and how many were left out: the play
+/// cast's placements the platforms' drawing draws (`--draw-platforms`).
+#[cfg_attr(not(feature = "script-event"), allow(dead_code))]
+pub fn left_to_platforms<T>(
+    items: Vec<T>,
+    key: impl Fn(&T) -> &fo4_plugin::FormKey,
+    named: &[fo4_plugin::FormKey],
+) -> (Vec<T>, usize) {
+    let named: Vec<fo4_plugin::FormKey> = named.iter().map(tl::norm).collect();
+    let before = items.len();
+    let kept: Vec<T> = items
+        .into_iter()
+        .filter(|i| !named.contains(&tl::norm(key(i))))
+        .collect();
+    let left = before - kept.len();
+    (kept, left)
+}
+
 /// [`cast_scene`] with its loader.
 #[cfg(feature = "script-event")]
 #[allow(clippy::too_many_arguments)]
@@ -893,6 +912,21 @@ fn cast_with(
                 "play: cast: {} doors left to the held doors' drawing (play_door_skin_posed_v1)",
                 before - scene.instances.len()
             );
+        }
+        // `--draw-platforms`: the named platforms the cell's load draws,
+        // their skinned shapes following their parts
+        // (`play_platform_skin_follows_parts_v1`), are left to that
+        // drawing; added here they were drawn a second time at their
+        // stored place (the lift disk's underside over the eye on the ride
+        // down, the sixty-second round).
+        if s.drawing.platforms && !s.play_platforms.is_empty() {
+            let (kept, left) = left_to_platforms(
+                std::mem::take(&mut scene.instances),
+                |i| &i.reference.key,
+                &s.play_platforms,
+            );
+            scene.instances = kept;
+            println!("play: cast: {left} named platforms left to the platforms' drawing");
         }
         tl::ride::add_skinned_with(
             &mut cast,
@@ -1185,6 +1219,33 @@ mod tests {
         assert_eq!(later[0].pos, [300.0, 0.0, 0.0]);
         assert_eq!(later[0].walking, None);
         assert!(later[0].stride.is_none());
+    }
+
+    /// The play cast leaves the named platforms to the platforms' drawing
+    /// (round 62: the cast drew a platform's skinned shapes a second time
+    /// at its stored place while the drawing moved them with its parts):
+    /// keys compared whatever the plugin name's case; others kept in order.
+    #[test]
+    fn the_play_cast_leaves_the_named_platforms_to_their_drawing() {
+        let key = |plugin: &str, id| fo4_plugin::FormKey {
+            plugin: plugin.into(),
+            object_id: id,
+        };
+        let items = vec![
+            (key("made.esm", 1), "a"),
+            (key("Made.ESM", 2), "platform"),
+            (key("made.esm", 3), "b"),
+            (key("other.esm", 2), "same id, other plugin"),
+        ];
+        let (kept, left) =
+            super::left_to_platforms(items, |i| &i.0, &[key("made.esm", 2), key("made.esm", 9)]);
+        assert_eq!(left, 1);
+        assert_eq!(
+            kept.iter().map(|i| i.1).collect::<Vec<_>>(),
+            ["a", "b", "same id, other plugin"]
+        );
+        let (all, none) = super::left_to_platforms(vec![(key("made.esm", 1), "a")], |i| &i.0, &[]);
+        assert_eq!((all.len(), none), (1, 0));
     }
 
     /// The face census counts headed actors without a face part and names

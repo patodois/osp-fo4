@@ -4038,6 +4038,7 @@ gap's end). Not changed this round.
 
 **The lift disk's underside (not settled, left).** One frame about half a second after the change of space in window
 replays of the 39th B (`The lower end of the first lift ride`); no window replay of that record was made this round.
+Found and fixed in round 62 (`The lift disk's underside, found`).
 
 ### The blue gate shut, keyed again (the round-61 step)
 
@@ -4079,6 +4080,27 @@ of up to 22.5 degrees; `look left to it first` beyond). The keyed check turns as
 57th G's hold the line says `look a little left` (2 degrees), the key then meets the gate at 26 units, E opens it and
 the walk crosses the gap's line 35 units from its middle: it passes. The 58th's two holds say nothing more and pass
 as before (14 and 22 units; crossings 46 and 53 along).
+
+### The lift disk's underside, found (the round-62 step)
+
+**What was drawn wrong.** In a window replay of the 58th G record the change of space of the first descent comes at
+906.934 s (feet 1449.5 in the lower space). At 907.200 s (feet 1336.6, eye 1456.6) the eye looks along the top of a
+disk with the lift's floor markings at about its own height, and no rider is seen; at 907.467 s (feet 1284.4, eye
+1404.4) that disk's underside is over the eye; from 907.734 s the riders stand round the eye and a ribbed underside
+hangs above, rising away. The disk part that carries the walker is drawn where the run puts it: a measurement trace
+(`FO4_VIEW_PLATFORM_TRACE=FROM,TO`, the window's log; also each platform skinned draw skinned again) gives its motion
+-112.8 at 907.200 s and -165.1 at 907.467 s, the feet's own drop from 1449.5 (112.9 and 165.1). The other disk was a
+second drawing of the same platform: the play window's cast (`--skinned-models-own-nodes`,
+`model_skinned_own_nodes_every_placement_v1`) adds every placement refused for its skinned shapes, and the named
+platforms of the new space are such placements, so their skinned shapes were drawn once more at their stored place
+(the disk's height at the change of space), not following any part. A drawing fault of ours, not the data: with the
+cast's addition off the frame at 907.467 s shows the riders and no underside.
+
+**The fix.** With `--draw-platforms`, the play cast leaves the named platforms to the platforms' drawing
+(`timeline::left_to_platforms`; the log says `named platforms left to the platforms' drawing`). On the same replay the
+frames at 907.200 and 907.467 s show the disk's markings under the eye and its riders, and the end of the descent
+(917.7 s) the riders on the disk at the shaft's foot. No rule: what is drawn is the same platform once instead of
+twice; the run is unchanged.
 
 ## What the play mode does not do yet
 

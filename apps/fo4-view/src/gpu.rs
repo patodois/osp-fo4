@@ -1745,6 +1745,7 @@ fn spawn_window_scene(world: &mut World) {
             world.insert_resource(PlayPlatforms {
                 drawn,
                 reported: false,
+                traced: Vec::new(),
             });
         }
         world.remove_resource::<PlaySkins>();
@@ -3655,6 +3656,20 @@ fn watch_play<F: bevy::ecs::query::QueryFilter>(
 struct PlayPlatforms {
     drawn: Vec<(Entity, crate::scene::PlatformInstance)>,
     reported: bool,
+    /// The platforms traced this frame (`FO4_VIEW_PLATFORM_TRACE`).
+    traced: Vec<(fo4_plugin::FormKey, usize)>,
+}
+
+/// `FO4_VIEW_PLATFORM_TRACE=FROM,TO` (measurement only): the run seconds
+/// whose frames [`follow_platforms`] reports.
+#[cfg(feature = "script-event")]
+fn platform_trace() -> Option<(f64, f64)> {
+    static TRACE: std::sync::OnceLock<Option<(f64, f64)>> = std::sync::OnceLock::new();
+    *TRACE.get_or_init(|| {
+        let v = std::env::var("FO4_VIEW_PLATFORM_TRACE").ok()?;
+        let (a, b) = v.split_once(',')?;
+        Some((a.trim().parse().ok()?, b.trim().parse().ok()?))
+    })
 }
 
 /// The drawn instances of the held doors' models in the scripted play
@@ -3855,6 +3870,25 @@ fn follow_skins(seen: &crate::play::Seen, skins: &mut PlaySkins, meshes: &mut As
             continue;
         }
         t.skin.shape.positions(&m, positions);
+        // `FO4_VIEW_PLATFORM_TRACE` (measurement only): each skinned
+        // draw skinned again, with the world height of its lowest and
+        // highest vertex.
+        if platform_trace().is_some_and(|(a, b)| (a..=b).contains(&seen.t)) {
+            let (lo, hi) =
+                positions
+                    .iter()
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(l, h), v| {
+                        let z = d.world.apply(*v)[2];
+                        (l.min(z), h.max(z))
+                    });
+            println!(
+                "play: platform skin trace\t{:.3}\tfeet {:.1}\t{}\tinstance {}\tz {lo:.1} to {hi:.1}",
+                seen.t,
+                seen.feet.map_or(f64::NAN, |f| f[2]),
+                fo4_scene::timeline::key_text(&d.reference),
+                d.instance
+            );
+        }
         let mut mesh = Mesh::new(
             bevy::mesh::PrimitiveTopology::TriangleList,
             bevy::asset::RenderAssetUsages::RENDER_WORLD,
@@ -4082,6 +4116,7 @@ fn follow_platforms<F: bevy::ecs::query::QueryFilter>(
         return;
     }
     let (mut moved, mut still, mut unknown, mut split) = (0usize, 0usize, 0usize, 0usize);
+    platforms.traced.clear();
     for (e, d) in &platforms.drawn {
         let Some(p) = seen
             .platforms
@@ -4122,6 +4157,29 @@ fn follow_platforms<F: bevy::ecs::query::QueryFilter>(
             continue;
         };
         let world = fo4_play::elevator::transform(&p.parts[k].motion).compose(d.world);
+        // `FO4_VIEW_PLATFORM_TRACE=FROM,TO` (measurement only): each frame
+        // between those run seconds, the first followed shape of each
+        // platform's part: the run's second, the platforms' second, the part's
+        // motion of its stored place and the shape's world place.
+        if let Some((a, b)) = platform_trace() {
+            if (a..=b).contains(&seen.t) && !platforms.traced.contains(&(d.reference.clone(), k)) {
+                platforms.traced.push((d.reference.clone(), k));
+                let m = p.parts[k].motion.apply([0.0; 3]);
+                println!(
+                    "play: platform trace\t{:.3}\tfeet {:.1}\t{:.3}\t{}\tpart {k}\tmotion {:.1} {:.1} {:.1}\tshape at {:.1} {:.1} {:.1}",
+                    seen.t,
+                    seen.feet.map_or(f64::NAN, |f| f[2]),
+                    p.second,
+                    fo4_scene::timeline::key_text(&d.reference),
+                    m[0],
+                    m[1],
+                    m[2],
+                    world.translation[0],
+                    world.translation[1],
+                    world.translation[2]
+                );
+            }
+        }
         let Some((translation, rotation, scale)) = crate::coords::instance_transform(&world) else {
             continue;
         };
