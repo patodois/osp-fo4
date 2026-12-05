@@ -169,7 +169,7 @@ pub const XESP_BIT1: &str = "xesp_flag_bit1_not_presence_v1";
 pub const XESP_PROPAGATES: &str = "xesp_script_change_propagates_v1";
 
 /// Every rule above.
-pub const ALL: [&str; 268] = [
+pub const ALL: [&str; 287] = [
     ARITHMETIC,
     COMPARE,
     NOT_COPY_CAST,
@@ -438,6 +438,25 @@ pub const ALL: [&str; 268] = [
     DAMAGE_KILL_NATIVE,
     DAMAGE_ALIVE_AT_START,
     DAMAGE_MODEL_EVENTS,
+    EFFECT_MODEL,
+    EFFECT_DURATION_REAL,
+    EFFECT_RECOVER_MODIFIER,
+    EFFECT_RATE,
+    EFFECT_INSTANT,
+    EFFECT_LAYER_DAMAGE,
+    EFFECT_LAYER_MODIFIER,
+    EFFECT_SIGN_DETRIMENTAL,
+    EFFECT_STACK_ADD,
+    EFFECT_STACK_REFRESH,
+    EFFECT_ORDER_RECORD,
+    EFFECT_CONDITIONS_AT_START,
+    EFFECT_RADS_CUT,
+    EFFECT_ADDICTION_CHANCE,
+    EFFECT_NATIVES,
+    EFFECT_ADDSPELL_CONSTANT,
+    EFFECT_START_SPELL_LISTS,
+    COND_FN_214_MAGIC_EFFECT,
+    COND_FN_264_SPELL,
 ];
 
 /// The rules of E1 and AV1 (`supported`: measured in the running game and
@@ -1305,3 +1324,79 @@ pub const DAMAGE_ALIVE_AT_START: &str = "damage_alive_at_start_v1";
 /// Pending (`--damage-events`): a hit the model computes raises `OnHit` and
 /// a death it decides `OnDying` then `OnDeath`, as the caller's events do.
 pub const DAMAGE_MODEL_EVENTS: &str = "damage_model_events_v1";
+/// Pending (`--effects`): consuming an ingestible (`Actor.EquipItem` of an
+/// ALCH) or casting a spell at a target (`Spell.Cast`, `RemoteCast`)
+/// applies its effect list (`EFID`, `EFIT`) to the target in the model,
+/// each entry with the record's magnitude and duration; a magic effect of
+/// archetype 0 (fopdoc's FNV "Value Modifier") changes its `DATA` actor
+/// value, any other archetype changes nothing the model knows and leaves
+/// the actor value it names open.
+pub const EFFECT_MODEL: &str = "effect_model_apply_records_v1";
+/// Pending (`--effect-duration-real`): an entry's `EFIT` duration is
+/// seconds of the run's real clock from the moment it applies.
+pub const EFFECT_DURATION_REAL: &str = "effect_duration_real_seconds_v1";
+/// Pending (`--effect-recover-modifier`): an archetype 0 entry whose magic
+/// effect carries flag 0x2 (fopdoc's FNV "Recover") with a duration moves
+/// the modifier layer by its signed magnitude at its start and back at its
+/// end.
+pub const EFFECT_RECOVER_MODIFIER: &str = "effect_recover_modifier_layer_v1";
+/// Pending (`--effect-rate-per-second`): an archetype 0 entry without flag
+/// 0x2 and with a duration changes its actor value by its signed magnitude
+/// every second of its duration, on the layer the caller names.
+pub const EFFECT_RATE: &str = "effect_rate_per_second_v1";
+/// Pending (`--effect-instant`): an archetype 0 entry without flag 0x2 and
+/// with duration 0 changes its actor value once by its signed magnitude,
+/// on the layer the caller names.
+pub const EFFECT_INSTANT: &str = "effect_instant_once_v1";
+/// Pending (`--effect-change-layer damage`, or per actor value with
+/// `--effect-change-layer-for`): a rate or instant change is the damage
+/// layer's (a rise restores damage, never below none; a fall is damage).
+pub const EFFECT_LAYER_DAMAGE: &str = "effect_change_damage_layer_v1";
+/// Pending (`--effect-change-layer modifier`, or per actor value): a rate or
+/// instant change moves the modifier layer.
+pub const EFFECT_LAYER_MODIFIER: &str = "effect_change_modifier_layer_v1";
+/// Pending (`--effect-sign-detrimental`): an entry's change is its
+/// magnitude, negated when the magic effect carries flag 0x4 (fopdoc's FNV
+/// "Detrimental").
+pub const EFFECT_SIGN_DETRIMENTAL: &str = "effect_detrimental_negative_v1";
+/// Pending (`--effect-stack add`): the same magic effect applied again to
+/// a target while active adds a second instance; both run.
+pub const EFFECT_STACK_ADD: &str = "effect_stack_add_v1";
+/// Pending (`--effect-stack refresh`): the same magic effect applied again
+/// while active ends the first instance and starts the new one.
+pub const EFFECT_STACK_REFRESH: &str = "effect_stack_refresh_v1";
+/// Pending (`--effect-order-record`): the entries of one list apply in
+/// stored order (it decides the result only where two change one actor
+/// value).
+pub const EFFECT_ORDER_RECORD: &str = "effect_list_record_order_v1";
+/// Pending (`--effect-conditions-at-start`): an entry's conditions and its
+/// magic effect's own are evaluated once, as it applies, with run-on 0 the
+/// target; false skips the entry, undetermined leaves it undetermined.
+pub const EFFECT_CONDITIONS_AT_START: &str = "effect_conditions_at_start_v1";
+/// Pending (`--effect-rads-cut-health`): the player's health is at most its
+/// maximum (base plus modifier) less the rads actor value the caller names.
+pub const EFFECT_RADS_CUT: &str = "effect_rads_cut_max_health_v1";
+/// Pending (`--effect-addiction-seed`): consuming an ingestible whose
+/// `ENIT` names an addiction spell addicts the consumer with the f32
+/// chance at byte 12, drawn by the caller's declared source.
+pub const EFFECT_ADDICTION_CHANCE: &str = "effect_addiction_chance_v1";
+/// Pending (`--effect-natives`): `Actor.AddSpell`, `RemoveSpell` and
+/// `DispelSpell` change the model; `HasMagicEffect` and
+/// `HasSpell` are answered from it.
+pub const EFFECT_NATIVES: &str = "effect_natives_v1";
+/// Pending (with `--effect-natives`): a spell `AddSpell` adds stays on until
+/// `RemoveSpell`, its archetype 0 entries with flag 0x2 moving the modifier
+/// layer for as long, whatever their duration.
+pub const EFFECT_ADDSPELL_CONSTANT: &str = "effect_addspell_constant_v1";
+/// Pending (`--effect-start-spell-lists`): at the start of a run an actor
+/// has exactly the spells its base and its race list (`SPLO`) and their
+/// effects; no other effect is active.
+pub const EFFECT_START_SPELL_LISTS: &str = "effect_start_spell_lists_v1";
+/// Pending (`--cond-fn-214`): function 214 (its first parameter a MGEF in
+/// every condition of the census) is 1 while the subject has that magic
+/// effect active in the model.
+pub const COND_FN_214_MAGIC_EFFECT: &str = "cond_fn_214_magic_effect_v1";
+/// Pending (`--cond-fn-264`): function 264 (its first parameter a SPEL in
+/// every condition of the census) is 1 while the subject has that spell in
+/// the model.
+pub const COND_FN_264_SPELL: &str = "cond_fn_264_spell_v1";

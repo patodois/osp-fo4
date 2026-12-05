@@ -35,6 +35,7 @@ pub mod cond;
 pub mod condstate;
 pub mod damage;
 pub mod data;
+pub mod effects;
 pub mod events;
 mod exec;
 pub mod fight;

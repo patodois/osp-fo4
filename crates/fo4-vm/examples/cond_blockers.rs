@@ -13,7 +13,7 @@
 //!     --item-list-global, --item-list-max-count [--item-list-max-count-open pick-first|cap-after],
 //!     --item-list-fields-no-effect, --item-listed-weapon-ammo, --item-template-own]]
 //!     [--scene-subject-player] [--player-base PLAYER_BASE] [--cond-fn-N]...
-//!     [--damage-alive-at-start]
+//!     [--damage-alive-at-start] [--effect-start-spell-lists]
 //! ```
 //!
 //! `--cond-fn-N` turns on the conditions state step's reading of function N
@@ -26,6 +26,11 @@
 //! the damage model's living state at the start of a new game
 //! (`fo4_vm::damage::alive_at_start`, pending): 0 for the player and for a
 //! placed actor whose record lacks header flag 0x200, open with it.
+//!
+//! With `--effect-start-spell-lists` (and `--cond-fn-214`, `--cond-fn-264`),
+//! functions 214 and 264 read the spells an actor has at the start of a new
+//! game (`fo4_vm::effects::start_state`, pending): its base's and its race's
+//! `SPLO` lists, no other effect active.
 //!
 //! With `--inventories`, function 47 is read from the inventory model at
 //! the start of a new game (`fo4_vm::invstore`), the levels of leveled
@@ -173,6 +178,10 @@ fn run() -> Result<(), E> {
     // `damage_alive_at_start_v1`).
     let alive_at_start = a.iter().any(|x| x == "--damage-alive-at-start");
     a.retain(|x| x != "--damage-alive-at-start");
+    // The effect model's spells at the start (functions 214 and 264,
+    // `effect_start_spell_lists_v1`).
+    let effect_start = a.iter().any(|x| x == "--effect-start-spell-lists");
+    a.retain(|x| x != "--effect-start-spell-lists");
     let player_word = a.iter().any(|x| x == "--cond-player-word");
     a.retain(|x| x != "--cond-player-word");
     let scene_subject = a.iter().any(|x| x == "--scene-subject-player");
@@ -257,6 +266,9 @@ fn run() -> Result<(), E> {
     }
     if alive_at_start {
         facts = facts.with_alive_at_start();
+    }
+    if effect_start {
+        facts = facts.with_effect_start();
     }
     if scene_subject {
         facts = facts.with_scene_subject_player();
@@ -542,6 +554,9 @@ fn run() -> Result<(), E> {
         for l in &readings {
             let _ = writeln!(out, "# {l}");
         }
+    }
+    if effect_start {
+        out.push_str("# functions 214 and 264: the spells of the base's and the race's SPLO lists at the start, no other effect active (--effect-start-spell-lists, pending)\n");
     }
     if alive_at_start {
         out.push_str("# function 46: the player and the placed actors without record flag 0x200 alive at the start, the flag's actors open (--damage-alive-at-start, pending)\n");

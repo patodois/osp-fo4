@@ -32,7 +32,12 @@
 //!    bases naming a template (`TPLT`);
 //! 8. dialogue lines (INFO) whose VMAD attaches scripts of their own (not
 //!    the fragment block), by the engine type those scripts extend and the
-//!    line events they handle with code (`OnBegin`, `OnEnd`).
+//!    line events they handle with code (`OnBegin`, `OnEnd`);
+//! 9. effects (`spec/effects.md`): call sites of the spell and magic
+//!    effect natives by name (`AddSpell`, `HasMagicEffect` and the like,
+//!    `Cast`, `EquipItem`), and the effect handlers with code
+//!    (`OnEffectStart`, `OnEffectFinish`, `OnMagicEffectApply`) by type
+//!    extended.
 use fo4_core::{Budget, Manifest};
 use fo4_plugin::{
     actor::Context,
@@ -149,6 +154,25 @@ fn lit_kind(l: Option<&Lit>) -> &'static str {
         None => "no argument",
     }
 }
+
+/// The spell and magic effect natives section 9 counts (method names, lower
+/// case), and the effect events.
+const EFFECT_NATIVES: [&str; 13] = [
+    "addspell",
+    "removespell",
+    "hasspell",
+    "hasmagiceffect",
+    "hasmagiceffectwithkeyword",
+    "dispelspell",
+    "dispelallspells",
+    "cast",
+    "remotecast",
+    "equipitem",
+    "getactivemagiceffects",
+    "registerformagiceffectapplyevent",
+    "dispel",
+];
+const EFFECT_EVENTS: [&str; 3] = ["oneffectstart", "oneffectfinish", "onmagiceffectapply"];
 
 /// One menu item of a terminal as stored.
 #[derive(Default)]
@@ -456,6 +480,12 @@ fn run() -> Result<(), E> {
                     format!("2 OnLockStateChanged handlers with code by type extended\t{ext}"),
                 );
             }
+            if EFFECT_EVENTS.contains(&n.as_str()) {
+                bump(
+                    &mut c,
+                    format!("9 effect handlers with code by type extended\t{n}\t{ext}"),
+                );
+            }
             if inventory_events.contains(n) {
                 bump(
                     &mut c,
@@ -541,6 +571,9 @@ fn run() -> Result<(), E> {
                             "4 perk native call sites by the receiver's engine type\t{name}\t{ty}"
                         ),
                     );
+                }
+                if EFFECT_NATIVES.contains(&name) {
+                    bump(&mut c, format!("9 effect native call sites\t{name}"));
                 }
                 if faction_natives.contains(&name) {
                     bump(&mut c, format!("7 faction call sites\t{name}"));
@@ -806,7 +839,7 @@ fn run() -> Result<(), E> {
     }
 
     let mut out = String::from(
-        "# stops_census: kinds and counts only (spec/vm.md, Past the museum). Sections: 1 terminals: menu items, fragments, placed terminals; 2 Lock calls and lock\n# state handlers; 3 inventory events and their filters; 4 perks; 5 actor values; 6 aliases filled from another quest's alias; 7 factions; 8 dialogue lines'\n# own scripts.\n",
+        "# stops_census: kinds and counts only (spec/vm.md, Past the museum). Sections: 1 terminals: menu items, fragments, placed terminals; 2 Lock calls and lock\n# state handlers; 3 inventory events and their filters; 4 perks; 5 actor values; 6 aliases filled from another quest's alias; 7 factions; 8 dialogue lines'\n# own scripts; 9 effect natives and handlers.\n",
     );
     for (k, v) in &c {
         let _ = writeln!(out, "{v}\t{k}");

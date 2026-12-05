@@ -66,6 +66,8 @@ pub enum Role {
     Luck,
     /// The player's XP (AV1).
     Experience,
+    /// The rads actor value (`effect_rads_cut_max_health_v1`).
+    Rads,
 }
 impl Role {
     /// The six roles E1 speaks of: `--actor-values` needs each named.
@@ -79,13 +81,14 @@ impl Role {
     ];
     /// Roles the caller may name besides [`Role::ALL`]: the other four
     /// attributes (the plus-four reading and the reward's Intelligence) and
-    /// the XP actor value (AV1).
-    pub const MORE: [Role; 5] = [
+    /// the XP actor value (AV1) and the rads actor value (the effect model).
+    pub const MORE: [Role; 6] = [
         Role::Perception,
         Role::Charisma,
         Role::Intelligence,
         Role::Luck,
         Role::Experience,
+        Role::Rads,
     ];
     /// The seven attributes.
     pub const ATTRIBUTES: [Role; 7] = [
@@ -111,6 +114,7 @@ impl Role {
             Role::Intelligence => "intelligence",
             Role::Luck => "luck",
             Role::Experience => "experience",
+            Role::Rads => "rads",
         }
     }
     pub fn parse(s: &str) -> Option<Role> {
@@ -262,6 +266,10 @@ pub struct ActorValues {
     /// (`av_level_relative_floor_v1`; `--av-level-relative-floor`). Off by
     /// default: it is not answered.
     pub relative_floor: bool,
+    /// The player's health is at most its base plus modifier less the rads
+    /// actor value (`effect_rads_cut_max_health_v1`;
+    /// `--effect-rads-cut-health`). Off by default.
+    pub rads_cut: bool,
     held: BTreeMap<(String, String), Held>,
     bases: BTreeMap<FormKey, Result<BaseRead, &'static str>>,
     refs: BTreeMap<FormKey, Result<FormKey, &'static str>>,
@@ -462,7 +470,20 @@ impl ActorValues {
             None => self.record_value(store, max, who, av, used)?,
         };
         used.insert(rules::AV_VALUE_LAYERS);
-        Ok(base + h.modifier - h.damage)
+        let v = base + h.modifier - h.damage;
+        if self.rads_cut && *who == Holder::Player && self.role_of(av) == Some(Role::Health) {
+            let rk = self
+                .roles
+                .get(&Role::Rads)
+                .cloned()
+                .ok_or("the rads actor value is not named (--actor-value-role rads)")?;
+            let rads = self
+                .value(store, max, who, &rk, used)
+                .map_err(|_| "the rads actor value is open: the health's cut is not known")?;
+            used.insert(rules::EFFECT_RADS_CUT);
+            return Ok(v.min(base + h.modifier - rads.max(0.0)));
+        }
+        Ok(v)
     }
 
     /// The base value: what a `SetValue` gave, else what the records give.

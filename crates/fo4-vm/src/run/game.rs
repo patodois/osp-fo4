@@ -619,6 +619,12 @@ pub(super) fn new_game(
     for l in then.damage.census_lines() {
         bump(&mut c, l);
     }
+    // The effect model (`crate::effects`), when the caller turns it on.
+    vm.world.effects.sw = then.effects.clone();
+    vm.world.runstate.avs.rads_cut = then.effects.rads_cut;
+    for l in then.effects.census_lines() {
+        bump(&mut c, l);
+    }
     if then.unique_fills {
         bump(
             &mut c,
@@ -981,6 +987,15 @@ pub(super) fn new_game(
     if !vm.world.damage.lines.is_empty() {
         let _ = writeln!(names, "## the damage model's hits");
         for (t, l) in &vm.world.damage.lines {
+            let _ = writeln!(names, "    {t} s: {l}");
+        }
+    }
+    for (k, v) in &vm.world.effects.counts {
+        *c.entry(format!("effects\t{k}")).or_default() += v;
+    }
+    if !vm.world.effects.lines.is_empty() {
+        let _ = writeln!(names, "## the effect model's applications");
+        for (t, l) in &vm.world.effects.lines {
             let _ = writeln!(names, "    {t} s: {l}");
         }
     }

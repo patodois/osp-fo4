@@ -270,6 +270,12 @@ template gives which trait is not established.
 | 359 | 1 at the location named, 0 neither at it nor below it | below it (whether a parent counts is not established); a cell naming no location |
 | 448 | the run's `AddPerk` and `RemovePerk` on the player (`--perks-base`), then `PRKR` | an actor whose perks the run changed; templates |
 | 560 | the run's keyword changes (with a keyword reading on), then `KWDA` of base and race | a keyword absent from records that do not cover every source |
+| 214 | 1 while the subject has the magic effect of parameter 1 active in the effect model (`--effects`; [effects.md](effects.md)), then at the start its base's and race's `SPLO` spells (`--effect-start-spell-lists`) | an application whose conditions or end are open; the start state without its switch; templates |
+| 264 | 1 while the subject has the spell of parameter 1 in the effect model (`AddSpell`, `RemoveSpell`, an addiction), then at the start the `SPLO` lists | an addiction drawn without a seed; the start state without its switch; templates |
+
+Functions 214 and 264 were added by the effect step (`cond_fn_214_magic_effect_v1`, `cond_fn_264_spell_v1`):
+their first parameter names a MGEF, respectively a SPEL, in every condition of the effect census
+([effect-census.txt](effect-census.txt), section 5); `cond_blockers` answers them from the start state only.
 
 Three natives follow the same readings, each behind its own switch:
 `GetFactionRank` (`--faction-ranks`, with `--factions-base`;

@@ -183,6 +183,8 @@ pub struct World {
     pub fights: crate::fight::Fights,
     /// The damage model (`crate::damage`): off by default.
     pub damage: crate::damage::Damage,
+    /// The effect model (`crate::effects`): off by default.
+    pub effects: crate::effects::Effects,
     /// Globals, locks and item counts the run holds (`crate::runstate`).
     pub runstate: crate::runstate::RunState,
 }

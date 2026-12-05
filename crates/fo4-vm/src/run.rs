@@ -410,6 +410,9 @@ pub struct Then {
     /// The damage model's switches (`crate::damage::Switches`,
     /// `--damage-model` and the others), each off by default.
     pub damage: crate::damage::Switches,
+    /// The effect model's switches (`crate::effects::Switches`,
+    /// `--effects` and the others), each off by default.
+    pub effects: crate::effects::Switches,
     /// The timeline also writes the run's deaths and who sits where
     /// (`--timeline-deaths`, `--timeline-sits`; `spec/timeline.md`).
     pub timeline_deaths: bool,

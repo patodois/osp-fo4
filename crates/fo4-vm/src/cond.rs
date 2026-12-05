@@ -147,7 +147,7 @@ pub const LOCATION_KEYWORD: u16 = 562;
 /// its own pending rule. Function 74 is evaluated already; its switch
 /// reads a global the run set under `--global-values` instead of the
 /// stored value. Function 45 is a named placeholder: it is never answered.
-pub const STATE: [(u16, &str); 10] = [
+pub const STATE: [(u16, &str); 12] = [
     (45, rules::COND_FN_45_DETECTION),
     (46, rules::COND_FN_46_RUN_DEAD),
     (67, rules::COND_FN_67_CELL),
@@ -158,6 +158,8 @@ pub const STATE: [(u16, &str); 10] = [
     (359, rules::COND_FN_359_LOCATION),
     (448, rules::COND_FN_448_PERK_BASE),
     (560, rules::COND_FN_560_KEYWORD_RECORDS),
+    (214, rules::COND_FN_214_MAGIC_EFFECT),
+    (264, rules::COND_FN_264_SPELL),
 ];
 
 /// The reason function 45 gives under its placeholder reading: detection is
@@ -515,6 +517,23 @@ pub trait Facts {
         let _ = who;
         Err("deaths are not kept here")
     }
+    /// Whether a party has a magic effect active (record key; function
+    /// 214, `crate::effects`).
+    fn has_magic_effect(&mut self, who: &Party, effect: &str) -> Result<bool, &'static str> {
+        let _ = (who, effect);
+        Err("effects are not kept here")
+    }
+    /// Whether a party has a spell (record key; function 264,
+    /// `crate::effects`).
+    fn has_spell(&mut self, who: &Party, spell: &str) -> Result<bool, &'static str> {
+        let _ = (who, spell);
+        Err("spells are not kept here")
+    }
+    /// The target of the effect whose conditions are evaluated: the
+    /// subject of run-on 0 (`effect_conditions_at_start_v1`).
+    fn effect_target(&self) -> Option<Party> {
+        None
+    }
     /// The cell a party stands in (functions 67 and 359).
     fn state_cell(
         &mut self,
@@ -606,6 +625,8 @@ fn record(
             b"CELL" => "a parameter names no winning CELL",
             b"LCTN" => "a parameter names no winning LCTN",
             b"LCRT" => "a parameter names no winning LCRT",
+            b"MGEF" => "a parameter names no winning MGEF",
+            b"SPEL" => "a parameter names no winning SPEL",
             _ => "a parameter names no winning GLOB",
         });
     }
@@ -704,6 +725,9 @@ fn actor_subject(
         return Err("subject and target are swapped");
     }
     if c.run_on == 0 {
+        if let Some(p) = facts.effect_target() {
+            return Ok(p);
+        }
         if let Some(k) = facts.fill_candidate() {
             return Ok(Party::Record(k.clone()));
         }
@@ -850,6 +874,14 @@ fn state_value(
         448 => {
             let k = record(facts, ctx, c.param1, file, b"PERK")?;
             facts.has_perk(&who, &bind::record_key(&k)).map(b)
+        }
+        214 => {
+            let k = record(facts, ctx, c.param1, file, b"MGEF")?;
+            facts.has_magic_effect(&who, &bind::record_key(&k)).map(b)
+        }
+        264 => {
+            let k = record(facts, ctx, c.param1, file, b"SPEL")?;
+            facts.has_spell(&who, &bind::record_key(&k)).map(b)
         }
         560 => {
             let k = record(facts, ctx, c.param1, file, b"KYWD")?;
@@ -1341,6 +1373,9 @@ pub struct StaticFacts<'s> {
     candidate: Option<FormKey>,
     /// `damage_alive_at_start_v1` (function 46), when a caller turns it on.
     alive_at_start: bool,
+    /// `effect_start_spell_lists_v1` (functions 214 and 264), when a caller
+    /// turns it on, with the start states read so far by holder key.
+    effect_start: Option<BTreeMap<String, Result<crate::effects::StartState, &'static str>>>,
 }
 impl<'s> StaticFacts<'s> {
     pub fn new_game(store: &'s Store, max_memory: u64) -> Self {
@@ -1360,6 +1395,7 @@ impl<'s> StaticFacts<'s> {
             matcher: None,
             candidate: None,
             alive_at_start: false,
+            effect_start: None,
         }
     }
     /// The same facts answering function 46 from the living state at the
@@ -1368,6 +1404,25 @@ impl<'s> StaticFacts<'s> {
     pub fn with_alive_at_start(mut self) -> Self {
         self.alive_at_start = true;
         self
+    }
+    /// The same facts answering functions 214 and 264 from the spells at
+    /// the start of a new game (`effect_start_spell_lists_v1`): the base's
+    /// and the race's `SPLO` lists, no other effect active.
+    pub fn with_effect_start(mut self) -> Self {
+        self.effect_start = Some(BTreeMap::new());
+        self
+    }
+    fn start_effects(&mut self, who: &Party) -> Result<&crate::effects::StartState, &'static str> {
+        let h = holder(who);
+        let (store, max, pb) = (self.store, self.max_memory, self.player_base.clone());
+        let m = self
+            .effect_start
+            .as_mut()
+            .ok_or("effects are not kept here (--effect-start-spell-lists)")?;
+        m.entry(h.key())
+            .or_insert_with(|| crate::effects::start_state(store, max, pb.as_ref(), &h))
+            .as_ref()
+            .map_err(|e| *e)
     }
     /// The same facts able to try an alias search's candidates over these
     /// references (`quest_alias_match_conditions_v1`).
@@ -1565,6 +1620,12 @@ impl Facts for StaticFacts<'_> {
                 crate::damage::alive_at_start(self.store, self.max_memory, k).map(|alive| !alive)
             }
         }
+    }
+    fn has_magic_effect(&mut self, who: &Party, effect: &str) -> Result<bool, &'static str> {
+        self.start_effects(who)?.has_effect(effect, |_| false)
+    }
+    fn has_spell(&mut self, who: &Party, spell: &str) -> Result<bool, &'static str> {
+        Ok(self.start_effects(who)?.spells.contains_key(spell))
     }
     fn set_fill_candidate(&mut self, candidate: Option<FormKey>) -> bool {
         self.candidate = candidate;

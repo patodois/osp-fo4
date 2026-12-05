@@ -410,6 +410,19 @@ test (10 and 10 differences) are unchanged. The forced fight's six caller deaths
 the insects' templated bases, an actor's health, the player's hits outside E2, the alias that holds each insect at 0
 health, and the number of hits. Next: the measurement request at the end of spec/damage.md.
 
+Effects: chems, food, radiation and addiction (spec/effects.md; mechanics step 5): the effect model
+(`fo4_vm::effects`, `--effects` with the actor-value store) applies the effect lists of consumed ingestibles and
+cast spells to the store, each entry with the record's magnitude and duration (`fo4_plugin::effects`, censused in
+`spec/effect-census.txt`). Nothing is measured: durations on the real clock, the layer of each kind of change
+(modifier for flag 0x2, a rate or one change on the layer the caller names), the sign of flag 0x4, stacking, the
+order within a list, conditions evaluated as an entry applies, the rads cut of the player's health, the addiction
+chance with a declared source, `AddSpell` and the spell natives, the spells at the start, and functions 214 and 264
+are pending rules behind their own switches; every other archetype than 0 leaves its actor value open. With every
+model on, the stage sweep's outcomes, `cond_blockers`, the replay's timeline and the quest-start test (10 and 10)
+are unchanged; the replay's hello lines lose function 214 from their undetermined functions. Next: the
+measurement request at the end of spec/effects.md, and function 391, which leaves 42 entries' conditions
+undetermined in the sweep.
+
 Condition functions and state natives (spec/conditions.md, The state step; mechanics step 3): ten function indexes
 read from the run's state or the records, each behind `--cond-fn-N` and off by default (45 a named placeholder that
 never answers; 46 on the run's dead; 67 and 359 where the subject stands; 70 ACBS bit 0; 71 and 73 faction membership

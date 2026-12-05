@@ -445,6 +445,25 @@ the registry.
 | `damage_kill_native_v1` | pending | Kill an unaliased actor and one an alias holds; read IsDead and log OnDying and OnDeath with their killer argument. |
 | `damage_alive_at_start_v1` | pending | IsDead on a sample of placed actors with and without the flag after a new game, their cells loaded. |
 | `damage_model_events_v1` | pending | A script with OnHit, OnDying and OnDeath on an actor killed by hits and by DamageValue logs what it receives. |
+| `effect_model_apply_records_v1` | pending | Snapshot the target's actor values (base, modifier, current) before and after consuming one ingestible of one archetype 0 entry, and one of an archetype 34 entry. |
+| `effect_duration_real_seconds_v1` | pending | Snapshots every 0.5 s across a duration-10 entry's end, at timescale 20 and at another timescale: the end at 10 real seconds in both supports it. |
+| `effect_recover_modifier_layer_v1` | pending | Snapshot base, modifier and current value of an attribute during and after an entry with the flag: modifier moved by the magnitude and back at the end supports it. |
+| `effect_rate_per_second_v1` | pending | Snapshots of health every 0.25 s during a healing entry of magnitude M and duration T from a damaged health: a straight line of slope M over T seconds supports it; one step of M or of M*T rejects it. |
+| `effect_instant_once_v1` | pending | Snapshot health just before and 0.1 s after a duration-0 healing entry from a damaged health. |
+| `effect_change_damage_layer_v1` | pending | After a healing entry, health's damage falls and its base and modifier stay; a healing entry at full health leaves the value at its maximum. |
+| `effect_change_modifier_layer_v1` | pending | After a rads entry, the rads actor value's modifier rose and its base did not; the same for a non-health actor value without flag 0x2. |
+| `effect_detrimental_negative_v1` | pending | Snapshot an actor value before and after an entry with flag 0x4 and a positive magnitude: a fall supports it. |
+| `effect_stack_add_v1` | pending | Consume the same chem twice 2 s apart; snapshot the attribute every second: two magnitudes until the first ends supports add; one magnitude with the end pushed out supports refresh. |
+| `effect_stack_refresh_v1` | pending | As for effect_stack_add_v1. |
+| `effect_list_record_order_v1` | pending | A test ingestible with a damaging and a restoring entry on health in both orders from full health: a different result tells the order. |
+| `effect_conditions_at_start_v1` | pending | A test spell with an entry conditioned on an actor value (e.g. health below a half) applied above it and then damaged below it during the duration: the effect starting late supports re-evaluation and rejects once-only. |
+| `effect_rads_cut_max_health_v1` | pending | Snapshot health's base, modifier, current and the rads actor value at rads 0, 100 and 500 (set by script), at full health and after damage. |
+| `effect_addiction_chance_v1` | pending | Consume one test ingestible of a known chance 200 times from a fresh state (addiction cured between) and count the addicted: the frequency against the chance; repeated consumption tells whether chance grows with count. |
+| `effect_natives_v1` | pending | A script casting a test spell on the player and reading HasMagicEffect before, during and after its duration, and HasSpell after AddSpell and RemoveSpell. |
+| `effect_addspell_constant_v1` | pending | AddSpell of a test spell with a duration-5 attribute entry; snapshot at 1, 6 and 30 s, then after RemoveSpell. |
+| `effect_start_spell_lists_v1` | pending | HasSpell on a sample of placed actors for each spell their base and race list and for one they do not, after a new game. |
+| `cond_fn_214_magic_effect_v1` | pending | A purpose-built stage log entry conditioned on function 214 of a test magic effect on the player (notification): set the stage before and during a spell carrying it. |
+| `cond_fn_264_spell_v1` | pending | A purpose-built stage log entry conditioned on function 264 of a test spell on the player: set the stage before and after AddSpell. |
 | `cond_fn_47_item_count_v1` | pending | A purpose-built stage log entry conditioned on function 47 of an item on the player >= 1 (notification): set the stage before and after additem of the item. |
 | `cond_fn_561_ref_type_v1` | pending | A purpose-built quest with an alias filled by a find-matching-reference search conditioned on function 561 of one location reference type: start it in a location holding one reference of that type and one without; the alias holds the first. |
 | `cond_fn_426_voice_type_v1` | pending | A purpose-built alias fill conditioned on function 426 of one voice type, in a cell with one actor of that voice type and one of another: the alias holds the first. |

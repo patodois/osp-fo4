@@ -1291,6 +1291,9 @@ pub struct RunFacts<'a, 's> {
     pub scene: bool,
     /// The reference an alias search tries as the subject (run-on 0).
     pub candidate: Option<FormKey>,
+    /// The target of the effect whose conditions are evaluated, the
+    /// subject of run-on 0 (`crate::effects`).
+    pub effect_target: Option<cond::Party>,
 }
 
 /// What the quest host gives the condition evaluator besides the state:
@@ -1348,6 +1351,7 @@ impl<'a, 's> RunFacts<'a, 's> {
             parties: None,
             scene: false,
             candidate: None,
+            effect_target: None,
         }
     }
 }
@@ -1387,6 +1391,7 @@ pub fn search_fill<'s>(
             parties: None,
             scene: false,
             candidate: None,
+            effect_target: None,
         };
         crate::matchfill::search(&ix, list, ctx, &info.file, &mut facts, &mut used)
     };
@@ -1494,6 +1499,23 @@ impl Facts for RunFacts<'_, '_> {
     }
     fn fill_candidate(&self) -> Option<&FormKey> {
         self.candidate.as_ref()
+    }
+    fn effect_target(&self) -> Option<cond::Party> {
+        self.effect_target.clone()
+    }
+    fn has_magic_effect(&mut self, who: &cond::Party, effect: &str) -> Result<bool, &'static str> {
+        if !self.w.effects.sw.on {
+            return Err("the effect model is off (--effects)");
+        }
+        let (store, max) = (self.data.store, self.data.max_memory);
+        crate::effects::has_magic_effect(store, max, self.w, &cond::holder(who), effect)
+    }
+    fn has_spell(&mut self, who: &cond::Party, spell: &str) -> Result<bool, &'static str> {
+        if !self.w.effects.sw.on {
+            return Err("the effect model is off (--effects)");
+        }
+        let (store, max) = (self.data.store, self.data.max_memory);
+        crate::effects::has_spell(store, max, self.w, &cond::holder(who), spell)
     }
     fn ref_has_type(&mut self, r: &FormKey, t: &FormKey) -> Result<bool, &'static str> {
         let ix = self
@@ -1679,6 +1701,7 @@ impl Facts for RunFacts<'_, '_> {
             return Ok(v);
         }
         let (store, max) = (self.data.store, self.data.max_memory);
+        crate::effects::advance(self.w);
         self.w.runstate.avs.value(store, max, &h, av, used)
     }
     fn level(
@@ -2939,6 +2962,33 @@ impl QuestHost<'_> {
     }
 }
 
+impl QuestHost<'_> {
+    /// `crate::effects::native`, an entry's conditions evaluated with the
+    /// run's facts, run-on 0 the effect's target.
+    fn effects_native(&self, c: &NativeCall, w: &mut World) -> Option<Reply> {
+        let h = self;
+        let mut eval = |w: &mut World,
+                        who: &crate::avstore::Holder,
+                        list: &[fo4_plugin::condition::Condition],
+                        plugin: usize,
+                        file: &str,
+                        used: &mut crate::avstore::Used|
+         -> cond::Truth {
+            let mut f = RunFacts::of(h, w, None, None);
+            f.effect_target = Some(match who {
+                crate::avstore::Holder::Player => cond::Party::Player,
+                crate::avstore::Holder::Ref(k) => cond::Party::Record(k.clone()),
+            });
+            let ctx = Context {
+                order: h.data.store.order(),
+                plugin,
+            };
+            cond::eval_list_with(list, ctx, file, &mut f, cond::Combine::OrGroups, used)
+        };
+        crate::effects::native(h.data.store, h.data.max_memory, c, w, &mut eval)
+    }
+}
+
 impl Host for QuestHost<'_> {
     fn call(&mut self, c: &NativeCall, w: &mut World) -> Reply {
         let full = c.full_name();
@@ -2976,6 +3026,17 @@ impl Host for QuestHost<'_> {
         // The fight's registrations and the natives that read its events,
         // when a caller turned them on (`crate::fight`); off, recorded as
         // before.
+        // The effect model's consumption, casts and spell natives, when a
+        // caller turned it on (`crate::effects`); off, recorded as before.
+        if w.effects.sw.on {
+            let reply = self.effects_native(c, w);
+            for u in std::mem::take(&mut w.effects.used) {
+                self.using(u);
+            }
+            if let Some(r) = reply {
+                return r;
+            }
+        }
         // The damage model's IsDead, Kill and Resurrect, when a caller
         // turned it on (`crate::damage`); off, recorded as before.
         let damage_reply = crate::damage::native(self.data.store, self.data.max_memory, c, w);

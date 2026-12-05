@@ -6,6 +6,7 @@ pub mod coll;
 pub mod condition;
 pub mod damage;
 pub mod dial;
+pub mod effects;
 pub mod enable;
 pub mod info;
 pub mod items;

@@ -1,6 +1,6 @@
 # stops_census: kinds and counts only (spec/vm.md, Past the museum). Sections: 1 terminals: menu items, fragments, placed terminals; 2 Lock calls and lock
 # state handlers; 3 inventory events and their filters; 4 perks; 5 actor values; 6 aliases filled from another quest's alias; 7 factions; 8 dialogue lines'
-# own scripts.
+# own scripts; 9 effect natives and handlers.
 1256	1 conditions of menu items
 882	1 fragment functions by parameter types	(objectreference)
 3	1 fragment functions calling	additem
@@ -109,3 +109,20 @@
 4015	8 those scripts by engine type	topicinfo
 703	8 those scripts handling a line event with code	onbegin
 1733	8 those scripts handling a line event with code	onend
+70	9 effect handlers with code by type extended	oneffectfinish	activemagiceffect
+161	9 effect handlers with code by type extended	oneffectstart	activemagiceffect
+2	9 effect handlers with code by type extended	onmagiceffectapply	objectreference
+1	9 effect handlers with code by type extended	onmagiceffectapply	quest
+1	9 effect handlers with code by type extended	onmagiceffectapply	refcollectionalias
+3	9 effect handlers with code by type extended	onmagiceffectapply	referencealias
+79	9 effect native call sites	addspell
+100	9 effect native call sites	cast
+30	9 effect native call sites	dispel
+6	9 effect native call sites	dispelspell
+105	9 effect native call sites	equipitem
+36	9 effect native call sites	hasmagiceffect
+2	9 effect native call sites	hasmagiceffectwithkeyword
+5	9 effect native call sites	hasspell
+6	9 effect native call sites	registerformagiceffectapplyevent
+2	9 effect native call sites	remotecast
+56	9 effect native call sites	removespell
