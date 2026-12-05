@@ -50,7 +50,7 @@ struct SurfaceParams {
 // the opaque depth (reverse Z, 0 where nothing opaque was drawn), row by row.
 @group(constants::MATERIAL_BIND_GROUP) @binding(5) var<storage, read> soft_depths: array<u32>;
 
-const SOFT_DEPTH_HEADER_WORDS: u32 = 64u;
+const SOFT_DEPTH_HEADER_WORDS: u32 = 128u;
 
 // The camera-relative position of the sample at frame pixel `xy` with
 // depth `depth`, in view axes: the pixel and its depth unprojected.

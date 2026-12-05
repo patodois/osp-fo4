@@ -159,8 +159,12 @@ fn primary_window() -> Window {
 
 /// Bytes before the copied depth in [`SoftDepthBuffer`]: its header (width,
 /// height, words a row, 1 when the depth below is this frame's) padded to
-/// the copy offset alignment.
-pub const SOFT_DEPTH_HEADER_BYTES: u64 = 256;
+/// the copy offset alignment. 512, not 256: Direct3D 12 places a texture
+/// copy in a buffer at a multiple of 512 bytes, and wgpu copies any other
+/// offset through a buffer of its own each time, which it held until the
+/// window ran out of memory (the Windows step). `surface.wesl`'s
+/// `SOFT_DEPTH_HEADER_WORDS` is this in words.
+pub const SOFT_DEPTH_HEADER_BYTES: u64 = 512;
 /// The window's soft depth buffer holds a view of up to this size; a larger
 /// view draws its soft surfaces without the fade (`--draw-soft-effects`).
 pub const SOFT_DEPTH_MAX_VIEW: [u32; 2] = [4096, 2880];
@@ -5946,6 +5950,17 @@ mod churn_tests;
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_soft_depth_header_keeps_every_backends_copy_alignment() {
+        // Direct3D 12's placement alignment; the shader reads the same.
+        assert_eq!(SOFT_DEPTH_HEADER_BYTES % 512, 0);
+        let words = format!(
+            "const SOFT_DEPTH_HEADER_WORDS: u32 = {}u;",
+            SOFT_DEPTH_HEADER_BYTES / 4
+        );
+        assert!(include_str!("surface.wesl").contains(&words), "{words}");
+    }
+
     #[test]
     fn the_window_setting_reads_a_size_and_novsync() {
         assert_eq!(window_setting("960x540"), Some((Some([960, 540]), false)));
