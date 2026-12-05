@@ -89,7 +89,7 @@ if ($code -ne 0) {
     $err = Join-Path $session 'window.err'
     Get-Content -LiteralPath $err -Tail 15
     # The window's own line when its graphics device was lost (or another render error stopped the drawing).
-    $lost = @(Select-String -LiteralPath $err -Pattern '^window: (the graphics device [^:]*): the drawing stops' | Select-Object -Last 1)
+    $lost = @(Select-String -LiteralPath $err -Pattern '^window: (the graphics device .*): the drawing stops, the run stops' | Select-Object -Last 1)
     if ($lost.Count -gt 0) {
         Write-Host "FAILED: $($lost[0].Matches[0].Groups[1].Value); the window closed, the run and your record were written up to there (exit $code)"
     }

@@ -133,7 +133,15 @@ impl Plugin for ViewerPlugin {
 /// by [`render_error_policy`].
 static RENDERER_LOST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
-/// Why the drawing stopped for good, if it did.
+/// `text` on one line, its runs of white space (line breaks included) one
+/// space each: a render error's description spans lines (wgpu's "Caused
+/// by:"), and it goes into the log's one line and the record's comment
+/// line, where a second line would not read as a command.
+pub fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Why the drawing stopped for good, if it did (one line, [`one_line`]).
 pub fn renderer_lost() -> Option<&'static str> {
     RENDERER_LOST.get().map(String::as_str)
 }
@@ -157,7 +165,7 @@ fn render_error_policy(
         ErrorType::Validation => "the graphics device refused a command",
         ErrorType::Internal => "the graphics device failed",
     };
-    let why = error.description.trim();
+    let why = one_line(&error.description);
     let line = if why.is_empty() {
         what.to_string()
     } else {
@@ -6299,6 +6307,17 @@ mod tests {
         for bad in ["", "novsync", "640x360,novsync", "640", "0x360"] {
             assert_eq!(render_size_setting(bad), None, "{bad}");
         }
+    }
+
+    /// A render error's description on several lines (as wgpu gives a
+    /// validation error) reads as one line in the log and the record.
+    #[test]
+    fn a_render_error_reads_on_one_line() {
+        assert_eq!(
+            one_line("Validation Error\n\nCaused by:\n  In Device::create_buffer\n    too small\n"),
+            "Validation Error Caused by: In Device::create_buffer too small"
+        );
+        assert_eq!(one_line("  \n "), "");
     }
     use super::*;
 
