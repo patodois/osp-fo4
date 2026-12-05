@@ -69,6 +69,10 @@ impl Plugin for ViewerPlugin {
                     .before(main_transparent_pass_3d),
             );
         }
+        if let Some(s) = crate::memory::every() {
+            app.insert_resource(crate::memory::MemoryLog::new(s))
+                .add_systems(Last, crate::memory::report);
+        }
         if let Some(ms) = frame_sleep_ms() {
             app.add_systems(Last, move || {
                 std::thread::sleep(std::time::Duration::from_millis(ms))

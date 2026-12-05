@@ -16,6 +16,7 @@ mod hud_font;
 mod jpeg;
 mod live;
 mod load;
+mod memory;
 #[cfg(feature = "script-event")]
 mod pad;
 mod path;
