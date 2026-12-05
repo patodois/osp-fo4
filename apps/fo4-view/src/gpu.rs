@@ -393,11 +393,16 @@ fn fit_present(
     }
 }
 
-/// The window's title until the scene draws: the first frames load and
-/// upload the cell, which takes tens of seconds on a small machine while
-/// the window is black (the Windows step's first person session waited
-/// 20 s at a black window with no word of it).
-pub const LOADING_TITLE: &str = "fo4-view: loading the scene (the first picture can take a minute)";
+/// The window's title until the scene draws and, in the scripted play,
+/// until its clock first runs (the keys taken from then on,
+/// [`show_readout`]): the first frames load and upload the cell, which
+/// takes tens of seconds on a small machine while the window is black, and
+/// the run's start takes as long again with the picture shown (the Windows
+/// step's first person session waited 20 s at a black window with no word
+/// of it; the third step's saw the play title over a black window and a
+/// picture that took no keys for another 20 s).
+pub const LOADING_TITLE: &str =
+    "fo4-view: loading - the picture comes first, then the keys work (up to two minutes)";
 
 /// The window the viewer opens: titled, sized and paced as
 /// [`window_env`] asks, else Bevy's defaults.
@@ -2497,11 +2502,18 @@ fn log_wait(state: &mut (Option<[i32; 2]>, bool), waiting: Option<[i32; 2]>, wal
 }
 
 /// Writes the readout to the window title when it changed, at most every
-/// [`READOUT_PERIOD`] seconds.
+/// [`READOUT_PERIOD`] seconds. The scripted play's window keeps
+/// [`LOADING_TITLE`] until the play clock first runs, as the person's keys
+/// move nothing before (viewer policy; the run is unchanged).
 fn show_readout(
     mut readout: ResMut<Readout>,
     mut windows: Query<&mut Window, With<PrimaryWindow>>,
+    #[cfg(feature = "script-event")] playing: Option<Res<Playing>>,
 ) {
+    #[cfg(feature = "script-event")]
+    if playing.is_some_and(|p| p.2.clock.0 <= 0.0) {
+        return;
+    }
     if readout.text == readout.shown || readout.since < READOUT_PERIOD {
         return;
     }
