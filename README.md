@@ -365,10 +365,17 @@ three minutes (graphics memory grew every frame on Direct3D 12); the cause is
 fixed: a live session of 30 minutes at 960x540 now ends cleanly with Escape
 (about 52 frames a second in the opening's house, about 29 outdoors) and its
 record replays to `REPLAY ...: SAME` in Windows PowerShell 5.1 and PowerShell 7.
-That person reached the vault's pod room after waking; the way on from there
-is a marked area the objective line named only for a few seconds (it names
-the next acts of the story, and the stage that moves on is entered, not
-used), on every system. A record a person made on a Mac that goes on from
+That person reached the vault's pod room after waking and stayed there, on
+every system the same: the run showed no objective after waking, so the
+aid's line (ours, not the game's) named a panel the window does not draw.
+The data shows an objective there: the escape quest's first stage has two
+log entries, chosen by the player's sex, and both display its first
+objective, whose targets lie on the way out. The run reads that condition
+only in the quests its switches file names with `--cond-70-player-sex-for`
+(with `--assume-player-sex`); name the escape quest there too and the
+objective shows on waking, nothing else in the run changing (measured on
+two records: the same track and stages, one `objective` line more in the
+timeline). A record a person made on a Mac that goes on from
 there, out of the vault and up to the surface (47 minutes of play), replays
 in the window on that machine (960x540) to its end: no device lost, about
 52 frames a second over the whole run (43 outdoors before the lift, 58 on

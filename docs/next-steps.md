@@ -287,12 +287,18 @@ Also: a lost device or a closed window writes the record's `closed` line and fai
 the CPU-built instance path (`FO4_VIEW_CPU_INSTANCES=1`) drew no opaque surfaces in a synthetic test on the Mac too.
 
 Windows step 3: a live person on the Windows machine stopped in the vault's pod room after waking. Not Windows: the
-same record replayed headless on the Mac gives the same run (250 stages, byte for byte), and the way on is the
-dialogue quest's stage 70, entering a marked area, which the objective line named for about 3 s; after the next
-stage it names the next three stages that wait on an act (using a panel, a use, a defeat) and leaves the entered
-one out. The panel itself has no drawn shape in the window and was offered once, with a door's verb and `(not
-drawn)`, for 0.27 s in 300 s near it; an undrawn pod's pick volume around the walker took E first. Both go to a Mac
-round (objective line and pick), not fixed here. A Mac person's record that goes on to the surface (2830 s of play,
+same record replayed headless on the Mac gives the same run (250 stages, byte for byte). The run displayed no
+objective after waking, so the aid (`--play-objective-waits-latest`, ours) named the next acts of the vault dialogue
+quest: a panel the window does not draw (offered once, with a door's verb and `(not drawn)`, for 0.27 s in 300 s near
+it; an undrawn pod's pick volume around the walker took E first). The data displays an objective there: the escape
+quest's stage 1 has two log entries chosen by condition function 70 (the player's sex), and both fragments
+display its objective 1, whose 14 targets (conditions on its stages and a script variable) lie west, the way the Mac
+person walked out. The run left that choice open because its switches file reads function 70 only in the robot's quest
+(`--cond-70-player-sex-for`, above); naming the escape quest too settles it: replayed headless with that one switch
+added, the s5-A record and the Mac record that reaches the surface keep the same track and stages and gain one
+timeline line each, the objective displayed on waking (1422.6 s and 1215.8 s; before, only at the escape quest's
+stage 9, 1477.8 s in the second), and the census counts one open selection fewer. The switches file is the user's own
+(it names records), so the line goes there; the panel's drawing is a fidelity defect left open. A Mac person's record that goes on to the surface (2830 s of play,
 279 stages) replays in the window on that machine (960x540) to its end, no device lost, 52 frames a second over the
 run (43 outdoors before the lift, 56 in the vault, 58 on the surface), GPU shared memory at most 2.5 GB, and its
 outputs and `replay.ps1`'s are the Mac's byte for byte (names once the data root is set aside, `play.txt` untimed).

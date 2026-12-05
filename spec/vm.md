@@ -2672,7 +2672,13 @@ settles 31 line choices of the opening's scenes that were undetermined;
 those lines are then timed by their audio instead of the caller's 3 s, the opening's scenes
 run later than the caller's track and gates were set for, and the opening
 stops at 31 of its 104 stages. The robot's quest is therefore named with
-`--cond-70-player-sex-for`. `--info-groups` changes the candidate counts of
+`--cond-70-player-sex-for`. The escape quest after the vault's waking needs
+the same reading: its stage 1 has two log entries chosen by function 70 and
+both fragments display its objective 1; without the reading the selection
+stays open and the objective shows only from its stage 9. Named too, two
+play records (one to the surface) replay to the same track and stages with
+one timeline line more, the objective displayed on waking (Windows step 3,
+`docs/next-steps.md`). `--info-groups` changes the candidate counts of
 every greeting and hello in the opening but not the lines played; without it
 the robot's postwar greeting holds for any speaker, and the caller's
 `--assume-line` plays it to the prewar robot at 366 s. `--line-fragments`
