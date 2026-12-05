@@ -1,0 +1,156 @@
+# av_census: counts and values only (spec/actor-values.md). Winning records, deleted left out.
+433	AVIF	AVFL	present
+4	AVIF	NAM0 value	-1
+14	AVIF	NAM0 value	-70
+389	AVIF	NAM0 value	0
+2	AVIF	NAM0 value	0.5
+1	AVIF	NAM0 value	0.75
+9	AVIF	NAM0 value	1
+1	AVIF	NAM0 value	1.5
+9	AVIF	NAM0 value	100
+1	AVIF	NAM0 value	2
+1	AVIF	NAM0 value	3
+1	AVIF	NAM0 value	30
+1	AVIF	NAM0 value	5
+351	AVIF	NAM1 value	8
+38	AVIF	NAM1 value	9
+44	AVIF	NAM1 value	none
+433	AVIF	records
+3227	NPC_	ACBS	bit 7 clear	with TPLT
+892	NPC_	ACBS	bit 7 clear	without TPLT
+173	NPC_	ACBS	bit 7 set	with TPLT
+69	NPC_	ACBS	bit 7 set	without TPLT
+2	NPC_	ACBS not read	InvalidFormId
+153	NPC_	ACBS u16 at 10, bit 7 set	0
+1	NPC_	ACBS u16 at 10, bit 7 set	100
+2	NPC_	ACBS u16 at 10, bit 7 set	20
+14	NPC_	ACBS u16 at 10, bit 7 set	25
+8	NPC_	ACBS u16 at 10, bit 7 set	30
+2	NPC_	ACBS u16 at 10, bit 7 set	35
+9	NPC_	ACBS u16 at 10, bit 7 set	40
+34	NPC_	ACBS u16 at 10, bit 7 set	50
+12	NPC_	ACBS u16 at 10, bit 7 set	60
+5	NPC_	ACBS u16 at 10, bit 7 set	75
+2	NPC_	ACBS u16 at 10, bit 7 set	99
+1418	NPC_	ACBS u16 at 6, bit 7 clear	1
+176	NPC_	ACBS u16 at 6, bit 7 clear	10
+11	NPC_	ACBS u16 at 6, bit 7 clear	11
+65	NPC_	ACBS u16 at 6, bit 7 clear	12
+38	NPC_	ACBS u16 at 6, bit 7 clear	13
+137	NPC_	ACBS u16 at 6, bit 7 clear	14
+77	NPC_	ACBS u16 at 6, bit 7 clear	15
+57	NPC_	ACBS u16 at 6, bit 7 clear	16
+10	NPC_	ACBS u16 at 6, bit 7 clear	17
+37	NPC_	ACBS u16 at 6, bit 7 clear	18
+2	NPC_	ACBS u16 at 6, bit 7 clear	19
+171	NPC_	ACBS u16 at 6, bit 7 clear	2
+53	NPC_	ACBS u16 at 6, bit 7 clear	20
+27	NPC_	ACBS u16 at 6, bit 7 clear	21
+134	NPC_	ACBS u16 at 6, bit 7 clear	22
+64	NPC_	ACBS u16 at 6, bit 7 clear	24
+18	NPC_	ACBS u16 at 6, bit 7 clear	25
+25	NPC_	ACBS u16 at 6, bit 7 clear	26
+10	NPC_	ACBS u16 at 6, bit 7 clear	27
+44	NPC_	ACBS u16 at 6, bit 7 clear	28
+3	NPC_	ACBS u16 at 6, bit 7 clear	29
+68	NPC_	ACBS u16 at 6, bit 7 clear	3
+103	NPC_	ACBS u16 at 6, bit 7 clear	30
+7	NPC_	ACBS u16 at 6, bit 7 clear	31
+38	NPC_	ACBS u16 at 6, bit 7 clear	32
+4	NPC_	ACBS u16 at 6, bit 7 clear	33
+19	NPC_	ACBS u16 at 6, bit 7 clear	34
+5	NPC_	ACBS u16 at 6, bit 7 clear	35
+21	NPC_	ACBS u16 at 6, bit 7 clear	36
+4	NPC_	ACBS u16 at 6, bit 7 clear	37
+21	NPC_	ACBS u16 at 6, bit 7 clear	38
+21	NPC_	ACBS u16 at 6, bit 7 clear	39
+20	NPC_	ACBS u16 at 6, bit 7 clear	4
+52	NPC_	ACBS u16 at 6, bit 7 clear	40
+11	NPC_	ACBS u16 at 6, bit 7 clear	41
+32	NPC_	ACBS u16 at 6, bit 7 clear	42
+11	NPC_	ACBS u16 at 6, bit 7 clear	44
+3	NPC_	ACBS u16 at 6, bit 7 clear	45
+25	NPC_	ACBS u16 at 6, bit 7 clear	46
+4	NPC_	ACBS u16 at 6, bit 7 clear	48
+22	NPC_	ACBS u16 at 6, bit 7 clear	49
+124	NPC_	ACBS u16 at 6, bit 7 clear	5
+81	NPC_	ACBS u16 at 6, bit 7 clear	50
+6	NPC_	ACBS u16 at 6, bit 7 clear	51
+6	NPC_	ACBS u16 at 6, bit 7 clear	52
+11	NPC_	ACBS u16 at 6, bit 7 clear	54
+6	NPC_	ACBS u16 at 6, bit 7 clear	56
+3	NPC_	ACBS u16 at 6, bit 7 clear	57
+3	NPC_	ACBS u16 at 6, bit 7 clear	58
+2	NPC_	ACBS u16 at 6, bit 7 clear	59
+601	NPC_	ACBS u16 at 6, bit 7 clear	6
+7	NPC_	ACBS u16 at 6, bit 7 clear	60
+7	NPC_	ACBS u16 at 6, bit 7 clear	61
+2	NPC_	ACBS u16 at 6, bit 7 clear	63
+10	NPC_	ACBS u16 at 6, bit 7 clear	64
+1	NPC_	ACBS u16 at 6, bit 7 clear	65
+3	NPC_	ACBS u16 at 6, bit 7 clear	66
+8	NPC_	ACBS u16 at 6, bit 7 clear	69
+83	NPC_	ACBS u16 at 6, bit 7 clear	7
+2	NPC_	ACBS u16 at 6, bit 7 clear	70
+3	NPC_	ACBS u16 at 6, bit 7 clear	71
+51	NPC_	ACBS u16 at 6, bit 7 clear	8
+1	NPC_	ACBS u16 at 6, bit 7 clear	80
+3	NPC_	ACBS u16 at 6, bit 7 clear	81
+2	NPC_	ACBS u16 at 6, bit 7 clear	82
+22	NPC_	ACBS u16 at 6, bit 7 clear	9
+2	NPC_	ACBS u16 at 6, bit 7 clear	94
+1	NPC_	ACBS u16 at 6, bit 7 clear	95
+206	NPC_	ACBS u16 at 6, bit 7 set	a multiple of 1000 above 100
+32	NPC_	ACBS u16 at 6, bit 7 set	a multiple of 250 above 100
+4	NPC_	ACBS u16 at 6, bit 7 set	another multiple of 10 above 100
+205	NPC_	ACBS u16 at 6, bit 7 set, exact	1000
+3	NPC_	ACBS u16 at 6, bit 7 set, exact	1100
+1	NPC_	ACBS u16 at 6, bit 7 set, exact	1200
+5	NPC_	ACBS u16 at 6, bit 7 set, exact	1250
+7	NPC_	ACBS u16 at 6, bit 7 set, exact	1500
+20	NPC_	ACBS u16 at 6, bit 7 set, exact	750
+1	NPC_	ACBS u16 at 6, bit 7 set, exact	8000
+211	NPC_	ACBS u16 at 8 or 10 not zero, bit 7 clear
+34	NPC_	ACBS u16 at 8, bit 7 set	0
+10	NPC_	ACBS u16 at 8, bit 7 set	1
+30	NPC_	ACBS u16 at 8, bit 7 set	10
+1	NPC_	ACBS u16 at 8, bit 7 set	12
+17	NPC_	ACBS u16 at 8, bit 7 set	15
+1	NPC_	ACBS u16 at 8, bit 7 set	2
+41	NPC_	ACBS u16 at 8, bit 7 set	20
+2	NPC_	ACBS u16 at 8, bit 7 set	25
+2	NPC_	ACBS u16 at 8, bit 7 set	30
+1	NPC_	ACBS u16 at 8, bit 7 set	35
+12	NPC_	ACBS u16 at 8, bit 7 set	40
+3	NPC_	ACBS u16 at 8, bit 7 set	42
+4	NPC_	ACBS u16 at 8, bit 7 set	46
+9	NPC_	ACBS u16 at 8, bit 7 set	50
+2	NPC_	ACBS u16 at 8, bit 7 set	51
+14	NPC_	ACBS u16 at 8, bit 7 set	52
+3	NPC_	ACBS u16 at 8, bit 7 set	54
+3	NPC_	ACBS u16 at 8, bit 7 set	56
+4	NPC_	ACBS u16 at 8, bit 7 set	58
+2	NPC_	ACBS u16 at 8, bit 7 set	6
+9	NPC_	ACBS u16 at 8, bit 7 set	60
+3	NPC_	ACBS u16 at 8, bit 7 set	62
+4	NPC_	ACBS u16 at 8, bit 7 set	64
+3	NPC_	ACBS u16 at 8, bit 7 set	67
+3	NPC_	ACBS u16 at 8, bit 7 set	68
+7	NPC_	ACBS u16 at 8, bit 7 set	7
+3	NPC_	ACBS u16 at 8, bit 7 set	71
+6	NPC_	ACBS u16 at 8, bit 7 set	74
+3	NPC_	ACBS u16 at 8, bit 7 set	75
+2	NPC_	ACBS u16 at 8, bit 7 set	76
+4	NPC_	ACBS u16 at 8, bit 7 set	91
+4363	NPC_	PRPS	read
+76	NPC_	PRPS actor value word	a number below 0x800 that names no record
+45490	NPC_	PRPS actor value word	a winning AVIF
+45566	NPC_	PRPS pairs
+419	NPC_	PRPS value negative
+3	NPC_	PRPS value not an integer
+4363	NPC_	records
+110	RACE	PRPS	read
+337	RACE	PRPS actor value word	a number below 0x800 that names no record
+1109	RACE	PRPS actor value word	a winning AVIF
+1446	RACE	PRPS pairs
+110	RACE	records

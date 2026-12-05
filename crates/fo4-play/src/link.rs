@@ -47,6 +47,10 @@ pub struct Status {
     /// The run's visibility changes and moves as the live world reads them
     /// (`crate::live::RunState`), when they changed since the last status.
     pub run: Option<crate::live::RunState>,
+    /// With the run's actor-value store on (`--actor-values`), the
+    /// player's level and derived values as the store answers them
+    /// (`fo4_vm::avstore::player_line`): a debug line, not the game's HUD.
+    pub actor_values: Option<String>,
 }
 
 /// The driver on the run's thread.
@@ -145,6 +149,11 @@ impl Link {
         }
         if moved {
             status.run = Some(self.run.clone());
+        }
+        if w.runstate.avs.on {
+            let mut avs = w.runstate.avs.clone();
+            let max = run.sources.0.limits.max_memory;
+            status.actor_values = Some(fo4_vm::avstore::player_line(&mut avs, run.store, max));
         }
         status
     }

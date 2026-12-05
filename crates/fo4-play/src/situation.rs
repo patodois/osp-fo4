@@ -3,11 +3,11 @@
 //! format names a start (space, position, heading), forced quest stages,
 //! items, actor values, a level, placed actors and the like; it expands into
 //! the switches the run already takes (`--track` with the start as its first
-//! point, `--then`, `--assume-item-count`, `--assume-actor-value`,
-//! `--assume-actor-at`). What the engine has no state for yet (the player's
-//! level, an inventory, an actor-value store, perks, factions, globals,
-//! locks, weather, the hour) is accepted and reported as not applied, never
-//! dropped in silence. The measuring harness turns the same file into a
+//! point, `--then`, `--assume-item-count`, `--assume-actor-at`, and the
+//! actor-value store's `--set-actor-value` and `--player-level`, which need
+//! the run's `--actor-values`). What the engine has no state for yet (an
+//! inventory, perks, factions, globals, locks, weather, the hour) is
+//! accepted and reported as not applied, never dropped in silence. The measuring harness turns the same file into a
 //! console batch for the real game, so both sides reach the situation by a
 //! fresh state and the same forced changes.
 //!
@@ -123,6 +123,9 @@ pub enum Applied {
     /// Expanded into a caller's answer: the run answers the scripts that ask
     /// with it, nothing in the run holds it as state.
     Answer(Vec<String>, &'static str),
+    /// Expanded into switches that set engine state (the actor-value store's
+    /// level and values): what they set, and what reads it.
+    Applied(Vec<String>, &'static str),
     /// Read by the window only (`cell`).
     Window(&'static str),
     /// Accepted and not applied: why.
@@ -425,9 +428,13 @@ impl Situation {
                         vec!["--assume-item-count".into(), h.text(), i.key.clone(), n.to_string()],
                         "no inventory yet: the count answers the scripts that ask, nothing holds the item",
                     ),
-                    Directive::Av(h, av, x) => Applied::Answer(
-                        vec!["--assume-actor-value".into(), h.text(), av.key.clone(), x.to_string()],
-                        "no actor-value store yet: the value answers the scripts that ask, nothing derives from it",
+                    Directive::Av(h, av, x) => Applied::Applied(
+                        vec!["--set-actor-value".into(), h.text(), av.key.clone(), x.to_string()],
+                        "the actor-value store's base, as setav sets it; needs the run's --actor-values",
+                    ),
+                    Directive::Level(n) => Applied::Applied(
+                        vec!["--player-level".into(), n.to_string()],
+                        "the actor-value store's player level, as setlevel sets it; needs the run's --actor-values",
                     ),
                     Directive::Actor(r, s, p) => Applied::Forced(vec![
                         "--assume-actor-at".into(),
@@ -437,8 +444,7 @@ impl Situation {
                         p[1].to_string(),
                         format!("{}@0", p[2]),
                     ]),
-                    Directive::Level(_)
-                    | Directive::Global(..)
+                    Directive::Global(..)
                     | Directive::Perk(_)
                     | Directive::Faction(..)
                     | Directive::Lock(..)
@@ -486,6 +492,9 @@ impl Situation {
                 Applied::Forced(s) => format!("JUMP forced: {line} -> {}", s.join(" ")),
                 Applied::Answer(s, why) => {
                     format!("JUMP caller answer: {line} -> {} ({why})", s.join(" "))
+                }
+                Applied::Applied(s, why) => {
+                    format!("JUMP applied: {line} -> {} ({why})", s.join(" "))
                 }
                 Applied::Window(why) => format!("JUMP window: {line} ({why})"),
                 Applied::NotApplied(why) => format!("JUMP not applied: {line} ({why})"),
@@ -538,7 +547,7 @@ impl Situation {
         for (_, a) in self.applied(TRACK_FILE) {
             match a {
                 Applied::Forced(s) if s[0] != "--track" => out.extend(s),
-                Applied::Answer(s, _) => out.extend(s),
+                Applied::Answer(s, _) | Applied::Applied(s, _) => out.extend(s),
                 _ => {}
             }
         }
@@ -659,7 +668,7 @@ mod tests {
         )
         .unwrap();
         let lines = s.jump_lines();
-        assert!(lines.contains(&"JUMP not applied: level 5 (no such state yet)".to_string()));
+        assert!(lines.contains(&"JUMP applied: level 5 -> --player-level 5 (the actor-value store's player level, as setlevel sets it; needs the run's --actor-values)".to_string()));
         assert!(lines.contains(&"JUMP forced: stage QuestOne 1 -> --then QuestOne:1".to_string()));
         assert!(lines.last().unwrap().starts_with("JUMP read-outs: 6 "));
     }
@@ -702,9 +711,11 @@ mod tests {
             .iter()
             .filter(|l| l.starts_with("JUMP not applied: "))
             .count();
-        // level, global, perk, faction, unlock, weather, hour.
-        assert_eq!(not, 7);
-        assert!(lines.contains(&"JUMP not applied: level 5 (no such state yet)".to_string()));
+        // global, perk, faction, unlock, weather, hour.
+        assert_eq!(not, 6);
+        assert!(!lines.iter().any(|l| l.contains("--assume-actor-value")));
+        assert!(lines.contains(&"JUMP applied: level 5 -> --player-level 5 (the actor-value store's player level, as setlevel sets it; needs the run's --actor-values)".to_string()));
+        assert!(lines.contains(&"JUMP applied: av player test.esm:00000C01/Health 100 -> --set-actor-value player test.esm:00000C01 100 (the actor-value store's base, as setav sets it; needs the run's --actor-values)".to_string()));
         assert!(lines.contains(&"JUMP forced: stage QuestOne 5 -> --then QuestOne:5".to_string()));
         assert!(lines
             .iter()
@@ -743,10 +754,12 @@ mod tests {
             "player",
             "test.esm:00000B01",
             "3",
-            "--assume-actor-value",
+            "--set-actor-value",
             "player",
             "test.esm:00000C01",
             "100",
+            "--player-level",
+            "5",
             "--assume-actor-at",
             "test.esm:00000D01",
             "test.esm:00000A01",

@@ -277,6 +277,11 @@ pub struct Shown {
     /// drawn as the curtain alone (every other slot hidden).
     pub from: Option<String>,
     pub curtain: bool,
+    /// `--debug-walk-lines` with the run's `--actor-values`: the store's
+    /// line (level, health, action points, carry weight, each labelled as
+    /// the store's answer), under the objective in its corner. A debug
+    /// line, not the game's HUD.
+    pub debug: Option<String>,
 }
 
 /// How near (units on the ground) and how far off the heading (degrees
@@ -636,7 +641,15 @@ impl Shown {
                 let l = wrap(&ascii(self.subtitle.as_ref()?), columns, SUBTITLE_LINES);
                 return (!l.is_empty()).then_some(l);
             }
-            Slot::Objective => self.objective.clone()?,
+            Slot::Objective => {
+                let l: Vec<String> = [&self.objective, &self.debug]
+                    .into_iter()
+                    .flatten()
+                    .map(|t| fit(&ascii(t), columns))
+                    .filter(|t| !t.trim().is_empty())
+                    .collect();
+                return (!l.is_empty()).then_some(l);
+            }
             Slot::Status if self.ending => "ending".into(),
             Slot::Status => match (self.paused, self.loading) {
                 (true, true) => "paused - loading".into(),
@@ -855,6 +868,46 @@ mod tests {
         );
         assert!((one[1] - (360.0 - STATUS_ROW * line)).abs() < 1e-3);
         assert!((two[1] - (one[1] - line / 2.0)).abs() < 1e-3);
+    }
+
+    /// `--debug-walk-lines` with the run's `--actor-values`: the store's
+    /// line goes under the objective in its corner, alone when the run
+    /// shows no objective; without it the corner is as before.
+    #[test]
+    fn the_actor_values_debug_line_goes_under_the_objective() {
+        let line = "actor values (debug, the store's answer, not the game's HUD): level 1, health 85, action-points 70, carry-weight 210";
+        let both = Shown {
+            objective: Some("Find the way out".into()),
+            debug: Some(line.into()),
+            ..Shown::default()
+        };
+        assert_eq!(
+            both.lines(Slot::Objective, 200).unwrap(),
+            vec!["Find the way out".to_string(), line.to_string()]
+        );
+        let alone = Shown {
+            debug: Some(line.into()),
+            ..Shown::default()
+        };
+        assert_eq!(
+            alone.lines(Slot::Objective, 200).unwrap(),
+            vec![line.to_string()]
+        );
+        let without = Shown {
+            objective: Some("Find the way out".into()),
+            ..Shown::default()
+        };
+        assert_eq!(
+            without.lines(Slot::Objective, 200).unwrap(),
+            vec!["Find the way out".to_string()]
+        );
+        assert!(Shown::default().lines(Slot::Objective, 200).is_none());
+        // The curtain hides it with the rest.
+        let curtain = Shown {
+            curtain: true,
+            ..both
+        };
+        assert!(curtain.lines(Slot::Objective, 200).is_none());
     }
 
     #[test]

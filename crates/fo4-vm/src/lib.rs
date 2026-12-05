@@ -27,6 +27,7 @@ use std::{
 };
 
 pub mod anim;
+pub mod avstore;
 pub mod bind;
 pub mod blockers;
 pub mod chain;

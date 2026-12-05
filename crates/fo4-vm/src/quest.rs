@@ -1376,6 +1376,55 @@ impl Facts for RunFacts<'_, '_> {
     fn owner(&self) -> Option<&FormKey> {
         self.owner.as_ref()
     }
+    fn actor_values_on(&self) -> bool {
+        self.w.runstate.avs.on
+    }
+    /// The caller's assumed value first (`--assume-actor-value`, an
+    /// explicit override), else the store.
+    fn actor_value(
+        &mut self,
+        who: &cond::Party,
+        av: &str,
+        used: &mut std::collections::BTreeSet<&'static str>,
+    ) -> Result<f32, &'static str> {
+        let h = cond::holder(who);
+        if let Some(v) = self.w.runstate.actor_values.get(&(h.key(), av.to_string())) {
+            let v = *v;
+            self.w
+                .runstate
+                .count("actor values\tfunction 14 answered from the caller's assumption");
+            return Ok(v);
+        }
+        let (store, max) = (self.data.store, self.data.max_memory);
+        self.w.runstate.avs.value(store, max, &h, av, used)
+    }
+    fn level(
+        &mut self,
+        who: &cond::Party,
+        used: &mut std::collections::BTreeSet<&'static str>,
+    ) -> Result<f32, &'static str> {
+        let (store, max) = (self.data.store, self.data.max_memory);
+        self.w
+            .runstate
+            .avs
+            .level(store, max, &cond::holder(who), used)
+            .map(|n| n as f32)
+    }
+    /// The speaker (run-on 0) or the one spoken to (run-on 1) of a
+    /// conversation, as a party (`dialogue_conversation_parties_v1`).
+    fn conversation_party(&mut self, run_on: u32) -> Option<Result<cond::Party, &'static str>> {
+        use crate::talk::Party;
+        let p = self.parties.clone()?;
+        let party = match run_on {
+            0 => p.speaker,
+            1 => p.listener,
+            _ => return None,
+        };
+        Some(Ok(match party {
+            Party::Player => cond::Party::Player,
+            Party::Actor(k) => cond::Party::Record(k),
+        }))
+    }
     /// The speaker's (run-on 0) or the listener's (run-on 1) base in a
     /// conversation: the placed actor's NAME, or the NPC_ the caller names
     /// as the player's base (`dialogue_conversation_parties_v1`).

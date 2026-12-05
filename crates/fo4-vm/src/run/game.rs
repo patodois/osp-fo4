@@ -579,6 +579,14 @@ pub(super) fn new_game(
             );
         }
     }
+    // The actor-value store (`crate::avstore`), when the caller turns it on.
+    if let Some((avs, used)) = av_setup(store, max, player_base.clone(), then)? {
+        vm.world.runstate.avs = avs;
+        vm.rules.extend(used);
+        for l in av_census_lines(then) {
+            bump(&mut c, l);
+        }
+    }
     if then.unique_fills {
         bump(
             &mut c,
@@ -933,6 +941,13 @@ pub(super) fn new_game(
     }
     for (k, v) in &vm.world.quests.collection_counts {
         *c.entry(format!("collection alias\t{k}")).or_default() += v;
+    }
+    if then.av_store && !then.census_run_state {
+        for (k, v) in &vm.world.runstate.counts {
+            if k.starts_with("actor values\t") {
+                *c.entry(format!("run state\t{k}")).or_default() += v;
+            }
+        }
     }
     if then.census_run_state {
         for (k, v) in &vm.world.runstate.counts {
@@ -2201,4 +2216,65 @@ pub(crate) fn drop_spent_timers(
         dropped += 1;
     }
     (dropped, None, false)
+}
+
+/// The actor-value store a run starts with when the caller turns it on
+/// (`--actor-values`): the roles, the player's base and level, the
+/// caller's set values; and the rules that start relied on.
+pub(super) fn av_setup(
+    store: &Store,
+    max: u64,
+    player_base: Option<FormKey>,
+    then: &Then,
+) -> Result<
+    Option<(
+        crate::avstore::ActorValues,
+        std::collections::BTreeSet<&'static str>,
+    )>,
+    E,
+> {
+    if !then.av_store {
+        return Ok(None);
+    }
+    let mut used = std::collections::BTreeSet::new();
+    let mut s = crate::avstore::ActorValues::default();
+    s.on = true;
+    s.roles = then.av_roles.iter().cloned().collect();
+    s.player_base = player_base;
+    s.player_level = match then.player_level {
+        Some(n) => {
+            used.insert(crate::rules::AV_SET_BY_CALLER);
+            Some(n)
+        }
+        None => s.start_level(store, max, &mut used).ok(),
+    };
+    for ((h, av), x) in &then.set_actor_values {
+        let who = crate::avstore::Holder::of_key(h)
+            .ok_or("--set-actor-value: a holder is player or PLUGIN:OBJECTID")?;
+        s.set_base(&who, av, *x);
+        used.insert(crate::rules::AV_SET_BY_CALLER);
+    }
+    Ok(Some((s, used)))
+}
+
+/// The census lines of the store's switch and the caller's settings.
+pub(super) fn av_census_lines(then: &Then) -> Vec<String> {
+    let mut out = Vec::new();
+    if !then.av_store {
+        return out;
+    }
+    out.push("switch: functions 14 and 80 and the actor-value and level natives answered from the actor-value store (--actor-values)".into());
+    out.push("assumption from the command line: the actor-value records of the measured roles (--actor-value-role)".into());
+    if let Some(n) = then.player_level {
+        out.push(format!(
+            "assumption from the command line: the player's level is {n} (--player-level)"
+        ));
+    }
+    if !then.set_actor_values.is_empty() {
+        out.push(
+            "assumption from the command line: actor values set in the store (--set-actor-value)"
+                .into(),
+        );
+    }
+    out
 }

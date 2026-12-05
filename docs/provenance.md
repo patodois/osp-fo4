@@ -1082,3 +1082,20 @@ rests on the field names already cited in the layout table and on a
 load-order census made with a temporary probe kept outside the repository.
 No editor, editor source or definition file, other implementation, physics
 library, game executable or game run was opened or searched for.
+
+The actor-value step's readers (`fo4_plugin::stats`,
+[spec/actor-values.md](../spec/actor-values.md)) rest on our own census of
+the winning records (`av_census`, counts in
+[spec/actor-values-census.txt](../spec/actor-values-census.txt)): the
+sizes of AVIF NAM0, AVFL and NAM1, PRPS read as 8-byte pairs whose first
+word resolves to a winning AVIF in all but ids below 0x800, the value bands
+of the ACBS words against flag bit 7, with the field names the four-character
+signatures stored in the data and the ACBS words of
+[spec/actor.md](../spec/actor.md). The three derived formulas are the
+published E1 measurement of the measuring repository
+(`patodois/osp-f4se-measure`, `results/e1-windows-2026-12-05.json`, commit
+99a1348), cited with its residuals. That relative levels are thousandths of
+the player's level, that bases sum race and actor PRPS, and how the natives
+change the store are readings of the bands and prior general knowledge,
+kept as pending rules. No editor, definition file, other implementation,
+game executable or game run was opened or searched for.

@@ -169,7 +169,7 @@ pub const XESP_BIT1: &str = "xesp_flag_bit1_not_presence_v1";
 pub const XESP_PROPAGATES: &str = "xesp_script_change_propagates_v1";
 
 /// Every rule above.
-pub const ALL: [&str; 212] = [
+pub const ALL: [&str; 223] = [
     ARITHMETIC,
     COMPARE,
     NOT_COPY_CAST,
@@ -382,6 +382,26 @@ pub const ALL: [&str; 212] = [
     SIT_ACTIVATE_EVENTS_DELIVERED,
     SIT_EVENTS_ENDED_BY_TRACK,
     SIT_EVENTS_ENDED_BY_OTHER_ACTIVATION,
+    AV_BASE_RECORDS,
+    AV_BASE_AVIF_DEFAULT,
+    AV_VALUE,
+    AV_LEVEL_RECORD,
+    AV_LEVEL_RELATIVE,
+    AV_DERIVED_OUTSIDE_E1,
+    AV_NATIVES,
+    AV_XP_LEVEL_CURVE,
+    COND_FN_14,
+    COND_FN_80,
+    AV_SET_BY_CALLER,
+];
+
+/// The rules of E1 (`supported`: measured in the running game and
+/// published by the measuring repository, results/e1-windows-2026-12-05.json
+/// at commit 99a1348), kept apart from [`ALL`], whose rules are pending.
+pub const MEASURED: [&str; 3] = [
+    AV_PLAYER_HEALTH_E1,
+    AV_PLAYER_ACTION_POINTS_E1,
+    AV_PLAYER_CARRY_WEIGHT_E1,
 ];
 
 /// The rule an opcode's meaning rests on; `None` for an opcode without a
@@ -924,3 +944,46 @@ pub const SIT_EVENTS_ENDED_BY_TRACK: &str = "vm_sit_events_activation_ended_by_t
 /// nothing else. Other sits are left as before.
 pub const SIT_EVENTS_ENDED_BY_OTHER_ACTIVATION: &str =
     "vm_sit_events_activation_ended_by_other_activation_v1";
+
+/// The actor-value store (`crate::avstore`, `--actor-values`): an actor's
+/// value of an actor value starts at the sum of what its race's PRPS and its
+/// untemplated actor base's PRPS list for it.
+pub const AV_BASE_RECORDS: &str = "av_base_records_v1";
+/// An actor value neither PRPS lists starts at its AVIF's NAM0.
+pub const AV_BASE_AVIF_DEFAULT: &str = "av_base_avif_default_v1";
+/// The value is the base less the damage; `SetValue` sets the base,
+/// `DamageValue` adds damage and `RestoreValue` takes it off, never below
+/// none; no other contribution is added.
+pub const AV_VALUE: &str = "av_value_base_minus_damage_v1";
+/// An untemplated NPC_ with ACBS flag bit 7 clear is at the level of its
+/// ACBS u16 at 6; the player starts at its base's.
+pub const AV_LEVEL_RECORD: &str = "av_level_record_v1";
+/// An untemplated NPC_ with ACBS flag bit 7 set is at the player's level
+/// times its u16 at 6 in thousandths, at least its u16 at 8 and, when its
+/// u16 at 10 is not zero, at most that; a level that is not whole is left
+/// undetermined.
+pub const AV_LEVEL_RELATIVE: &str = "av_level_relative_v1";
+/// E1 (measured): the player's maximum health is 80 + 5E + (L-1)(2.5 +
+/// 0.5E), levels 1 to 50, Endurance 1 to 10.
+pub const AV_PLAYER_HEALTH_E1: &str = "av_player_max_health_e1_v1";
+/// E1 (measured): the player's maximum action points are 60 + 10A.
+pub const AV_PLAYER_ACTION_POINTS_E1: &str = "av_player_max_action_points_e1_v1";
+/// E1 (measured): the player's maximum carry weight is 200 + 10S.
+pub const AV_PLAYER_CARRY_WEIGHT_E1: &str = "av_player_max_carry_weight_e1_v1";
+/// E1's formulas outside the levels and attributes E1 covered.
+pub const AV_DERIVED_OUTSIDE_E1: &str = "av_player_derived_outside_e1_v1";
+/// `GetValue`, `GetBaseValue`, `SetValue`, `DamageValue`, `RestoreValue`
+/// on a reference and `Actor.GetLevel` answered from the store; `ModValue`
+/// and a change with an undetermined argument leave the value open.
+pub const AV_NATIVES: &str = "av_natives_store_v1";
+/// The XP needed per level (not used by any code: the curve is not
+/// measured).
+pub const AV_XP_LEVEL_CURVE: &str = "av_xp_level_curve_v1";
+/// Condition function 14 (`cond.fn.14`): the value of the actor value its
+/// first parameter names on the subject, from the store.
+pub const COND_FN_14: &str = "cond_fn_14_actor_value_v1";
+/// Condition function 80: the subject's level, from the store.
+pub const COND_FN_80: &str = "cond_fn_80_level_v1";
+/// The caller's `--player-level` and `--set-actor-value` (a situation's
+/// `level` and `av`) set the store as `setlevel` and `setav` would.
+pub const AV_SET_BY_CALLER: &str = "av_set_by_caller_v1";

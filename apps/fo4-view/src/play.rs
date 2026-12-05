@@ -1205,6 +1205,15 @@ mod enabled {
             self.last.objective.as_deref()
         }
 
+        /// `--debug-walk-lines` with the run's `--actor-values`: the
+        /// store's debug line (`fo4_vm::avstore::player_line`), at the
+        /// last status; `None` without the debug switch.
+        pub fn actor_values_line(&self) -> Option<&str> {
+            self.walk_lines
+                .then_some(self.last.actor_values.as_deref())
+                .flatten()
+        }
+
         /// The title with the play clock's second (the walker's clock, what
         /// the window draws), not the run's last event's.
         pub fn title_at(&self, clock: f64) -> String {

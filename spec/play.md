@@ -4187,14 +4187,16 @@ What each directive does in the engine today, in the file's order:
 | `start` | every `--track` of the switches is replaced by a one-point track (`jump-track.txt` in the output folder): the start; the window starts in that space at that point, facing the heading |
 | `stage` | `--then QUEST:N` (after the start jobs, in order) |
 | `actor` | `--assume-actor-at REF SPACE X Y Z@0` |
-| `item`, `av` | `--assume-item-count`, `--assume-actor-value`: caller answers to the scripts that ask, no state holds them (no inventory, no actor-value store yet) |
+| `item` | `--assume-item-count`: a caller answer to the scripts that ask, no state holds it (no inventory yet) |
+| `av`, `level` | **applied**: `--set-actor-value HOLDER AV N` and `--player-level N` set the actor-value store's base and the player's level (spec/actor-values.md); they need the run's `--actor-values` |
 | `cell` | the window's start cell; headless, nothing |
-| `level`, `global`, `perk`, `faction`, `lock`, `unlock`, `weather`, `hour` | **not applied: no such state yet**; each is reported, none dropped in silence |
+| `global`, `perk`, `faction`, `lock`, `unlock`, `weather`, `hour` | **not applied: no such state yet**; each is reported, none dropped in silence |
 | `seek` | not applied: the window's own `--play-keys-after RECORD --play-from SECONDS` give a later start |
 | `read` | nothing (counted in one line): the real game's console reads it; the engine's outputs hold its own answer |
 
 The JUMP lines (each one line, no tab): `JUMP test aid, not game behaviour: situation NAME sha256 HEX (LABEL)`,
-then `JUMP forced: LINE -> SWITCHES`, `JUMP caller answer: LINE -> SWITCHES (why)`, `JUMP window: LINE (why)`,
+then `JUMP forced: LINE -> SWITCHES`, `JUMP caller answer: LINE -> SWITCHES (why)`, `JUMP applied: LINE -> SWITCHES (why)`,
+`JUMP window: LINE (why)`,
 `JUMP not applied: LINE (no such state yet)` and `JUMP read-outs: N ...`. They head `play.txt`, the quest reports
 (`quest-run-*.txt`), `play-track.txt` (as `#` lines) and the timeline (as `#` lines after its first line, which
 timeline readers skip). The window's title starts `JUMP NAME (test aid, not game behaviour) |`.

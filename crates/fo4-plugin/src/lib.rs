@@ -15,6 +15,7 @@ pub mod scen;
 mod semantics;
 pub mod shared;
 pub mod static_frame;
+pub mod stats;
 pub mod story;
 mod strings;
 pub mod typed;

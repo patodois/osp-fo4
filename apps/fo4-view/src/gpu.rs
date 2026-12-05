@@ -3077,6 +3077,7 @@ fn hud_update(
             p.play_from_stage(seen.t),
             Some(crate::play::FromStage::Preparing { .. })
         ),
+        debug: p.actor_values_line().map(str::to_string),
     };
     // The log names what holds the status line each time it changes
     // (measurement only: what a person saw as "loading").

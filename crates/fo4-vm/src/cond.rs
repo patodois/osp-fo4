@@ -15,7 +15,7 @@
 //! evaluated indexes were recognised from prior knowledge and kept because
 //! the census of their parameters (`cond_census`) could have refuted them
 //! and did not.
-use crate::{data, program::Library, rules};
+use crate::{bind, data, program::Library, rules};
 use fo4_plugin::{
     actor::Context,
     condition::{self, flag, Comparison, Condition, Ctda},
@@ -119,6 +119,16 @@ pub const DISTANCE: u16 = 1;
 /// under `cond_fn_70_player_sex_v1`, behind its own switch and off by
 /// default (not one of [`ADDED`]).
 pub const PLAYER_SEX: u16 = 70;
+
+/// The function index of an actor value on the subject, read from the
+/// actor-value store under `cond_fn_14_actor_value_v1`, behind the store's
+/// switch and off by default (not one of [`ADDED`]).
+pub const ACTOR_VALUE: u16 = 14;
+
+/// The function index of the subject's level, read from the actor-value
+/// store under `cond_fn_80_level_v1`, behind the store's switch and off by
+/// default (not one of [`ADDED`]).
+pub const LEVEL: u16 = 80;
 
 /// The function index of a quest script variable (CIS2 names it;
 /// `cond_fn_629_quest_variable_v1`), which waiting scenes are offered
@@ -343,6 +353,39 @@ pub trait Facts {
         let _ = (a, b);
         Err("positions are not read here")
     }
+    /// Whether functions 14 and 80 are read from the actor-value store
+    /// (`quest_run --actor-values`); off, they are not evaluated, as before.
+    fn actor_values_on(&self) -> bool {
+        false
+    }
+    /// The value of an actor value (its record key) of a party: the
+    /// caller's assumption (`--assume-actor-value`, an explicit override),
+    /// else the store (function 14).
+    fn actor_value(
+        &mut self,
+        who: &Party,
+        av: &str,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<f32, &'static str> {
+        let _ = (who, av, used);
+        Err("actor values are not kept here")
+    }
+    /// A party's level, from the store (function 80).
+    fn level(
+        &mut self,
+        who: &Party,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<f32, &'static str> {
+        let _ = (who, used);
+        Err("levels are not kept here")
+    }
+    /// The party a conversation's run-on word names (0 the speaker, 1 the
+    /// one spoken to; `dialogue_conversation_parties_v1`); `None` outside a
+    /// conversation and for other words.
+    fn conversation_party(&mut self, run_on: u32) -> Option<Result<Party, &'static str>> {
+        let _ = run_on;
+        None
+    }
     /// A value the caller assumes for every condition of a function index
     /// (a caller assumption, not a rule: `quest_run --assume-cond`).
     fn assumed(&self, function: u16) -> Option<f32> {
@@ -442,6 +485,41 @@ fn party_word(
                 Err("the reference word names no record the data defines")
             }
         }
+    }
+}
+
+/// The actor a condition of function 14 or 80 runs on: the conversation's
+/// party for run-on 0 and 1 in a conversation, the reference word for
+/// run-on 2 (the player's word under `cond_player_reference_word_v1`), the
+/// owning quest's alias for run-on 5 (`cond_run_on_subject_v1`).
+fn actor_subject(
+    c: &Ctda,
+    ctx: Context<'_>,
+    file: &str,
+    facts: &mut dyn Facts,
+    used: &mut BTreeSet<&'static str>,
+) -> Result<Party, &'static str> {
+    if facts.switches().run_on_off {
+        return Err("the run-on reading is off");
+    }
+    if c.flags() & flag::SWAP != 0 {
+        return Err("subject and target are swapped");
+    }
+    if let Some(p) = facts.conversation_party(c.run_on) {
+        return p;
+    }
+    match c.run_on {
+        2 => party_word(c.reference, ctx, file, facts, used),
+        5 => {
+            let q = facts
+                .owner()
+                .cloned()
+                .ok_or("the list has no owning quest")?;
+            facts
+                .alias_party(&q, c.param3)?
+                .ok_or("the alias holds no reference")
+        }
+        _ => Err("the condition runs on a subject the interpreter does not know"),
     }
 }
 
@@ -668,6 +746,31 @@ fn eval_with_text(
             Err(why) => Truth::open(f, why),
         };
     }
+    if (f == ACTOR_VALUE || f == LEVEL) && facts.actor_values_on() {
+        // Functions 14 and 80 read from the actor-value store, off by
+        // default (`cond_fn_14_actor_value_v1`, `cond_fn_80_level_v1`).
+        used.insert(rules::COND_FLAGS);
+        used.insert(rules::COND_RUN_ON);
+        if c.flags() & (flag::ALIASES | flag::PACK_DATA) != 0 {
+            return Truth::open(f, "the parameters name aliases or package data");
+        }
+        let v = actor_subject(c, ctx, file, facts, used).and_then(|who| {
+            if f == ACTOR_VALUE {
+                let k = condition::form(ctx, c.param1, file, 0)
+                    .map_err(|_| "a parameter is not a FormID")?
+                    .ok_or("a parameter is zero")?;
+                used.insert(rules::COND_FN_14);
+                facts.actor_value(&who, &bind::record_key(&k), used)
+            } else {
+                used.insert(rules::COND_FN_80);
+                facts.level(&who, used)
+            }
+        });
+        return match v {
+            Ok(v) => compare(c, v, ctx, file, facts, used),
+            Err(why) => Truth::open(f, why),
+        };
+    }
     let Some(rule) = rule_of(f).filter(|_| !is_added(f) || facts.switches().on(f)) else {
         return Truth::open(f, NOT_EVALUATED);
     };
@@ -845,6 +948,11 @@ pub struct StaticFacts<'s> {
     /// (function 629); `None` leaves them undetermined.
     scripts: Option<Box<dyn Library + 's>>,
     owner: Option<FormKey>,
+    /// The actor-value store at the start of a new game, when a caller
+    /// turns it on (functions 14 and 80).
+    avs: Option<crate::avstore::ActorValues>,
+    /// `cond_player_reference_word_v1`, when a caller turns it on.
+    player_word: bool,
 }
 impl<'s> StaticFacts<'s> {
     pub fn new_game(store: &'s Store, max_memory: u64) -> Self {
@@ -855,7 +963,20 @@ impl<'s> StaticFacts<'s> {
             switches: Switches::all(),
             scripts: None,
             owner: None,
+            avs: None,
+            player_word: false,
         }
+    }
+    /// The same facts reading the first plugin's id 0x14 as the player
+    /// (`cond_player_reference_word_v1`).
+    pub fn with_player_word(mut self) -> Self {
+        self.player_word = true;
+        self
+    }
+    /// The same facts reading functions 14 and 80 from this store.
+    pub fn with_actor_values(mut self, avs: crate::avstore::ActorValues) -> Self {
+        self.avs = Some(avs);
+        self
     }
     /// The same facts with these evaluator switches.
     pub fn with_switches(mut self, s: Switches) -> Self {
@@ -949,8 +1070,41 @@ impl Facts for StaticFacts<'_> {
     fn scene_action_complete(&mut self, _: &FormKey, _: u32) -> Result<bool, &'static str> {
         Ok(false)
     }
+    fn actor_values_on(&self) -> bool {
+        self.avs.as_ref().is_some_and(|a| a.on)
+    }
+    fn player_word_on(&self) -> bool {
+        self.player_word
+    }
+    fn actor_value(
+        &mut self,
+        who: &Party,
+        av: &str,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<f32, &'static str> {
+        let (store, max) = (self.store, self.max_memory);
+        let a = self.avs.as_mut().ok_or("actor values are not kept here")?;
+        a.value(store, max, &holder(who), av, used)
+    }
+    fn level(
+        &mut self,
+        who: &Party,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<f32, &'static str> {
+        let (store, max) = (self.store, self.max_memory);
+        let a = self.avs.as_mut().ok_or("levels are not kept here")?;
+        a.level(store, max, &holder(who), used).map(|n| n as f32)
+    }
     /// No actor has died (`cond_fn_84_dead_count_v1`).
     fn dead_count(&mut self, _: &FormKey) -> Result<f32, &'static str> {
         Ok(0.0)
+    }
+}
+
+/// The store's holder of a condition's party.
+pub fn holder(p: &Party) -> crate::avstore::Holder {
+    match p {
+        Party::Player => crate::avstore::Holder::Player,
+        Party::Record(k) => crate::avstore::Holder::Ref(k.clone()),
     }
 }

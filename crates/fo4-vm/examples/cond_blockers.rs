@@ -8,7 +8,13 @@
 //!
 //! ```text
 //! cond_blockers MANIFEST OUT.txt [NAMES.txt] [--no-cond-fn-N]... [--no-cond-run-on]
+//!     [--actor-values PLAYER_BASE (--actor-value-role ROLE PLUGIN:OBJECTID)...] [--cond-player-word]
 //! ```
+//!
+//! With `--actor-values`, functions 14 and 80 are read from the actor-value
+//! store at the start of a new game (`fo4_vm::avstore`): the player's base
+//! given as `PLUGIN:OBJECTID`, its level from that base, the six measured
+//! roles named by the caller.
 //!
 //! A list left undetermined is **blocked only by** a function index when
 //! every condition that leaves it open is of that index and the index is
@@ -94,6 +100,36 @@ struct Census {
 
 fn run() -> Result<(), E> {
     let mut a: Vec<String> = std::env::args().skip(1).collect();
+    let mut avs: Option<fo4_vm::avstore::ActorValues> = None;
+    if let Some(i) = a.iter().position(|x| x == "--actor-values") {
+        let base = a
+            .get(i + 1)
+            .and_then(|k| fo4_vm::player::parse_key(k))
+            .ok_or("--actor-values PLAYER_BASE (as PLUGIN:OBJECTID)")?;
+        a.drain(i..i + 2);
+        let mut s = fo4_vm::avstore::ActorValues::default();
+        s.on = true;
+        s.player_base = Some(base);
+        while let Some(i) = a.iter().position(|x| x == "--actor-value-role") {
+            let usage = "--actor-value-role ROLE PLUGIN:OBJECTID";
+            let role = a
+                .get(i + 1)
+                .and_then(|r| fo4_vm::avstore::Role::parse(r))
+                .ok_or(usage)?;
+            let k = a
+                .get(i + 2)
+                .and_then(|k| fo4_vm::player::parse_key(k))
+                .ok_or(usage)?;
+            s.roles.insert(role, bind::record_key(&k));
+            a.drain(i..i + 3);
+        }
+        if s.roles.len() != fo4_vm::avstore::Role::ALL.len() {
+            return Err("--actor-values needs --actor-value-role for every measured role".into());
+        }
+        avs = Some(s);
+    }
+    let player_word = a.iter().any(|x| x == "--cond-player-word");
+    a.retain(|x| x != "--cond-player-word");
     let mut sw = Switches::all();
     a.retain(|x| {
         if let Some(n) = x
@@ -144,6 +180,15 @@ fn run() -> Result<(), E> {
     let mut facts = StaticFacts::new_game(&store, m.limits.max_memory).with_switches(sw.clone());
     if sw.on(629) {
         facts = facts.with_scripts(Box::new(VfsLibrary::new(&vfs, m.limits.max_memory)));
+    }
+    if player_word {
+        facts = facts.with_player_word();
+    }
+    let av_on = avs.is_some();
+    if let Some(mut s) = avs {
+        let mut used = BTreeSet::new();
+        s.player_level = s.start_level(&store, m.limits.max_memory, &mut used).ok();
+        facts = facts.with_actor_values(s);
     }
     // First pass: outcomes and blockers.
     let mut open_by_item: Vec<Option<BTreeSet<u16>>> = Vec::with_capacity(items.len());
@@ -390,6 +435,12 @@ fn run() -> Result<(), E> {
             sw.describe()
         }
     );
+    if av_on {
+        out.push_str("# functions 14 and 80 read from the actor-value store at the start of a new game (--actor-values)\n");
+    }
+    if player_word {
+        out.push_str("# the first plugin's id 0x14 as a reference word stands for the player (--cond-player-word)\n");
+    }
     out.push_str("\n## lists and outcomes\n");
     for (k, v) in &cs.c {
         let _ = writeln!(out, "{v}\t{k}");

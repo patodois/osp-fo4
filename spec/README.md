@@ -7,6 +7,8 @@ Measurement datasets and photographs of the game are not distributed.
 | File | Scope |
 | --- | --- |
 | [actor.md](actor.md) | Placed actors: ACHR, NPC_, RACE, OTFT, ARMO, ARMA and leveled-list layouts measured on the winning records, the chain from a placed actor to a skeleton and addon models, the skeleton's rest pose and skinning, their checks and the counts of drawn and left-out actors; the pose given by a named animation clip, its rules, checks and cost. |
+| [actor-values.md](actor-values.md) | Actor values, derived values and the level: the actor-value store of the run (off by default, `--actor-values`), the AVIF, PRPS and ACBS fields it reads measured on the winning records, E1's three measured formulas for the player's maximum health, action points and carry weight with their residuals, the pending rules for the rest, what functions 14 and 80 and the natives answer from it, the counts of conditions and script stops it removes, the XP curve left pending and the measurement that would settle it. |
+| [actor-values-census.txt](actor-values-census.txt) | Counts from `av_census`: AVIF NAM0, NAM1 and AVFL values, RACE and NPC_ PRPS pairs by what their FormID names, NPC_ ACBS level words by flag bit 7 (spec/actor-values.md). No name. |
 | [ba2.md](ba2.md) | BA2 headers, entry/chunk tables, version gates, codecs and DDS reconstruction. |
 | [bsa.md](bsa.md) | Bounded BSA headers, folders, filenames, compression and version limits. |
 | [citation-roots.md](citation-roots.md) | Which path roots are established for each citation type and which remain hypotheses. |
@@ -392,6 +394,19 @@ the registry.
 | `cond_fn_555_3d_loaded_v1` | pending | Place a purpose-built scene whose phase 0 completes on function 555 of an alias == 1 and whose phase 1 begin fragment shows a notification; start it with the alias's reference in an unloaded cell and travel there: the notification appears only once the reference is loaded. |
 | `cond_fn_1_distance_v1` | pending | A purpose-built stage log entry conditioned on function 1 against a placed marker < 500 (notification): set the stage standing at about 300 and at about 800 units from the marker. |
 | `cond_fn_14_actor_value_v1` | pending | A purpose-built stage log entry conditioned on function 14 of an actor value of the player >= 5 (notification): set the stage with the value at 4 and at 6 (set from the console). |
+| `cond_fn_80_level_v1` | pending | A purpose-built stage log entry conditioned on function 80 of the player >= 5: set the stage after setlevel 4 and after setlevel 6. |
+| `av_base_records_v1` | pending | After a new game, read GetBaseValue and GetValue of several actor values the player's base and race list (both, one, neither) with the measuring plugin's snapshot; compare with the sums. |
+| `av_base_avif_default_v1` | pending | Read with the snapshot an actor value whose NAM0 is not 0 on the player after a new game (one listed by no PRPS). |
+| `av_value_base_minus_damage_v1` | pending | Snapshot GetValue and GetBaseValue after setav, damageav, restoreav and modav of one attribute in one session. |
+| `av_level_record_v1` | pending | GetLevel of the player after a new game, and of three placed actors with bit 7 clear, through the probe's read-out. |
+| `av_level_relative_v1` | pending | setlevel 7 and 20, then GetLevel of placed actors whose u16 at 6 is 1,000 and 1,500 and whose u16 at 8 and 10 bound them. |
+| `av_player_max_health_e1_v1` | supported | E1 (https://github.com/patodois/osp-f4se-measure/blob/99a1348/results/e1-windows-2026-12-05.json): 44 points on Windows 10, game 1.10.163.0, F4SE 0.6.23; least squares on constant, L-1, E-1, (L-1)(E-1); largest residual 5.7e-14; the other four attributes at 10 had no effect. |
+| `av_player_max_action_points_e1_v1` | supported | E1 (https://github.com/patodois/osp-f4se-measure/blob/99a1348/results/e1-windows-2026-12-05.json): largest residual 9.9e-14; level and cross terms below 3e-15. |
+| `av_player_max_carry_weight_e1_v1` | supported | E1 (https://github.com/patodois/osp-f4se-measure/blob/99a1348/results/e1-windows-2026-12-05.json): largest residual 5.7e-14; level and cross terms below 5e-16. |
+| `av_player_derived_outside_e1_v1` | pending | E1's method at levels 51, 75, 100 and attributes 11 and 15. |
+| `av_natives_store_v1` | pending | A probe script reading GetValue and GetBaseValue of one attribute before and after the same calls, logged. |
+| `av_xp_level_curve_v1` | pending | For levels 1 to 12, setlevel L, then add XP in known amounts (modav of the XP actor value) until the level read-out changes; record the XP at each change. |
+| `av_set_by_caller_v1` | pending | The jump's console batch with setlevel and setav, then the snapshot's level and actor values compared with the run's. |
 | `cond_fn_561_ref_type_v1` | pending | A purpose-built quest with an alias filled by a find-matching-reference search conditioned on function 561 of one location reference type: start it in a location holding one reference of that type and one without; the alias holds the first. |
 | `cond_fn_426_voice_type_v1` | pending | A purpose-built alias fill conditioned on function 426 of one voice type, in a cell with one actor of that voice type and one of another: the alias holds the first. |
 | `cond_fn_71_in_faction_v1` | pending | A purpose-built stage log entry conditioned on function 71 of a faction == 1 with run-on 2 naming a placed actor (notification): set the stage before and after adding the actor to the faction from the console. |

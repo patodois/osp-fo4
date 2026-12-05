@@ -344,6 +344,17 @@ pub struct Then {
     /// The caller's actor values (`--assume-actor-value HOLDER|player AVIF
     /// N`): what `GetValue` answers.
     pub actor_values: Vec<((String, String), f32)>,
+    /// The actor-value store (`crate::avstore`, `--actor-values`): functions
+    /// 14 and 80 and the actor-value and level natives answered from it.
+    pub av_store: bool,
+    /// The actor-value records of the measured roles, as the caller names
+    /// them (`--actor-value-role ROLE PLUGIN:OBJECTID`).
+    pub av_roles: Vec<(crate::avstore::Role, String)>,
+    /// The player's level (`--player-level N`, a situation's `level`).
+    pub player_level: Option<i32>,
+    /// Values set in the store as `setav` would (`--set-actor-value
+    /// HOLDER|player AVIF N`, a situation's `av`).
+    pub set_actor_values: Vec<((String, String), f32)>,
     /// The timeline also writes the run's deaths and who sits where
     /// (`--timeline-deaths`, `--timeline-sits`; `spec/timeline.md`).
     pub timeline_deaths: bool,

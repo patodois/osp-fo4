@@ -96,6 +96,7 @@ pub(super) fn stages(
     out: &Path,
     opts: Options,
     settings: &Settings,
+    then: &Then,
 ) -> Result<(), E> {
     let nested = opts.nested;
     let max = m.limits.max_memory;
@@ -108,6 +109,22 @@ pub(super) fn stages(
         Counts::new()
     };
     count_switches(&mut c, opts);
+    // The actor-value store every stage starts with, when the caller turns
+    // it on (`--actor-values`; the same start for each fresh interpreter).
+    let player_base = match &then.player_base {
+        Some(e) if then.av_store => Some(npc_by_editor_id(store, &b, e)?),
+        _ => None,
+    };
+    let av = super::game::av_setup(store, max, player_base, then)?;
+    for l in super::game::av_census_lines(then) {
+        bump(&mut c, l);
+    }
+    if then.player_word {
+        bump(
+            &mut c,
+            "switch: a condition's reference word naming the first plugin's id 0x14 is the player (--cond-player-word)",
+        );
+    }
     let mut names = String::new();
     let all = quests(store, &b)?;
     for (k, info) in &all {
@@ -125,6 +142,7 @@ pub(super) fn stages(
             bump(&mut c, "stages set");
             let b = b.child();
             let mut host = host(store, vfs, max, opts, &tree, settings);
+            host.cond.player_word = then.player_word;
             let mut attach = RecordScripts::new(store, max);
             let mut runner = quest::Runner::new(store, max, MAX_JOBS);
             let mut vm = Vm::new(&mut lib, &mut host);
@@ -133,12 +151,23 @@ pub(super) fn stages(
                 vm.nested = Some(&mut runner);
             }
             events_on(&mut vm, opts, settings);
+            if let Some((avs, used)) = &av {
+                vm.world.runstate.avs = avs.clone();
+                vm.rules.extend(used.iter().copied());
+            }
             let o = quest::quest_object(&mut vm, store, k, &b)?;
             let reply = quest::set_stage(&mut vm, store, o, i32::from(*n));
             bump(&mut c, format!("SetCurrentStageID answer: {reply:?}"));
             let top = quest::run_jobs(&mut vm, store, MAX_JOBS, &b);
             let runs = all_runs(&mut vm, top);
             count_effects(&mut c, &vm, "");
+            if av.is_some() {
+                for (k, v) in &vm.world.runstate.counts {
+                    if k.starts_with("actor values\t") {
+                        *c.entry(format!("run state\t{k}")).or_default() += v;
+                    }
+                }
+            }
             let left = vm.world.quests.queue.len();
             if left > 0 {
                 bump(

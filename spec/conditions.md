@@ -210,7 +210,7 @@ experiment that could refute each is in [hypotheses.tsv](hypotheses.tsv).
 | 426 | VTYP (402), FLST (105) in the six contexts | zero | 0, 7, 5 | 1, 0 | `cond_fn_426_voice_type_v1` | no: fill candidates and event data |
 | 550 | SCEN in 417 | the INAM of an action of that scene in 412 of 416 (405 the list's own scene; 396 of those an action whose phases include the condition's phase); no action in 4 | 0 (411) | 1 | `cond_fn_550_scene_action_complete_v1` | yes: 0 wherever the run settles the scene's state (no action completes in a run) |
 | 71 | FACT in 406 of 406 | zero | 0, 7, 5, 2 | 1, 0 | `cond_fn_71_in_faction_v1` | no: membership changes at run time; candidates and event data |
-| 14 | AVIF (3,705), an id below 0x800 naming no record (371) | zero | 0, 4, 5, 2, 7 | globals, 0 to 7 | `cond_fn_14_actor_value_v1` | no: actor values are not in the state |
+| 14 | AVIF (3,705), an id below 0x800 naming no record (371) | zero | 0, 4, 5, 2, 7 | globals, 0 to 7 | `cond_fn_14_actor_value_v1` | with `--actor-values` only: the actor-value store's value of the subject the run-on word names (spec/actor-values.md); else not evaluated |
 | 560 | KYWD in 632 of 632 | zero | 7, 0 | 0, 1 | `cond_fn_560_keyword_v1` | no: candidates and event data |
 | 359 | LCTN in 168 of 168 | zero | 0, 2 (reference word 0x14 in all 40), 5, 7 | 1, 0 | `cond_fn_359_in_location_v1` | no: where references are is not in the state |
 | 799 | zero | zero | 5 in all 144 | paired bands from 0 to 65,000 (>= one bound, < the next) on four scenes of one family | none: not recognised | no: nothing in the data says what it reads |

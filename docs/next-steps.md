@@ -345,8 +345,9 @@ says so.
 Jump to a situation (a test aid, never game behaviour): a situation file (`fo4-play`, `situation`;
 `--play-situation` in `play_run` and the window; `play.ps1 -Situation`; spec/play.md, Jumping to a situation) names a
 start, forced stages, items, actor values, a level, placed actors and more, and expands into the run's switches
-(`--track` with one point, `--then`, `--assume-item-count`, `--assume-actor-value`, `--assume-actor-at`); the level,
-globals, perks, factions, locks, weather and the hour are reported as not applied (no such state yet). Every output
+(`--track` with one point, `--then`, `--assume-item-count`, `--assume-actor-at`, and for the level and actor values
+the actor-value store's `--player-level` and `--set-actor-value`); globals, perks, factions, locks, weather and the
+hour are reported as not applied (no such state yet). Every output
 of a jumped run carries `JUMP` lines; a run without the switch keeps every output byte for byte (a 537 s record,
 `play.txt` but its timings). It runs with `play_setup`'s files once the lines `MISSING.txt` item 4 names are taken
 out: the start stands in for item 2, stage lines can stand for items 1 and 3. The measuring harness turns the same
@@ -359,6 +360,15 @@ show the position commands moved the player from where the cell load put it, but
 (with or without the stage, from a save or from the menu), about 190 units from the position given. Open: a plugin
 read of quest stages (the console route is closed on that build), and why the game puts the player elsewhere than
 the position given.
+
+Actor values, derived values and the level (spec/actor-values.md; mechanics step 1): the actor-value store, off by
+default (`--actor-values` with `--player-base` and the six `--actor-value-role` records the caller names), answers
+functions 14 and 80, `GetValue`, `GetBaseValue`, `SetValue`, `DamageValue`, `RestoreValue` and `GetLevel`; the
+player's maximum health, action points and carry weight follow E1's measured formulas (the only `supported` rules,
+`rules::MEASURED`); bases from PRPS else NAM0, damage, levels from ACBS (relative ones too) and the natives are
+pending rules. Open: the XP curve (`av_xp_level_curve_v1`; nothing gains XP yet), derived values of other actors,
+`ModValue`, templated bases, and the measurement batch the spec's last section names. `GetValue` still stops 53
+stage fragments of the sweep, almost all on a receiver the run does not know.
 
 Eighteenth-session fixes: the play preset draws the cast with `--actor-template-bits` and `--actor-leveled-seed 1`
 (owner's order; pending, on `docs/unmeasured.md`), and keeps an actor drawn at the walker clear of it

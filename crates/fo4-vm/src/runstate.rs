@@ -27,13 +27,19 @@ use fo4_plugin::typed::Store;
 use std::collections::BTreeMap;
 
 /// The natives this module answers when a switch turns it on.
-pub const NATIVES: [&str; 13] = [
+pub const NATIVES: [&str; 19] = [
     "globalvariable.setvalue",
     "globalvariable.getvalue",
     "objectreference.lock",
     "objectreference.islocked",
     "objectreference.getitemcount",
     "objectreference.getvalue",
+    "objectreference.getbasevalue",
+    "objectreference.setvalue",
+    "objectreference.damagevalue",
+    "objectreference.restorevalue",
+    "objectreference.modvalue",
+    "actor.getlevel",
     "actor.hasperk",
     "actor.addperk",
     "actor.removeperk",
@@ -97,6 +103,9 @@ pub struct RunState {
     /// The caller's actor values: (holder key or `player`, actor value
     /// key) to the value (`quest_run --assume-actor-value`).
     pub actor_values: BTreeMap<(String, String), f32>,
+    /// The actor-value store (`crate::avstore`, `quest_run
+    /// --actor-values`): off by default.
+    pub avs: crate::avstore::ActorValues,
     /// The inventory readings and the filters they keep
     /// (`crate::inventory`).
     pub inventory: crate::inventory::Inventory,
@@ -125,6 +134,7 @@ impl RunState {
             || self.perks
             || self.factions
             || !self.actor_values.is_empty()
+            || self.avs.on
             || self.inventory.any()
             || self.chain.any()
     }
@@ -271,13 +281,54 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
             w.runstate.count(format!("locks\tanswered {v}"));
             Some(Reply::Value(Val::Bool(v)))
         }
-        "objectreference.getvalue" if !w.runstate.actor_values.is_empty() => {
-            let holder = receiver_key(c, w)?;
-            let av = arg_key(c.args.first(), w)?;
-            let v = *w.runstate.actor_values.get(&(holder, av))?;
-            w.runstate
-                .count("actor values\tanswered from the caller's assumption");
-            Some(Reply::Value(Val::Float(v)))
+        "objectreference.getvalue" if !w.runstate.actor_values.is_empty() || w.runstate.avs.on => {
+            let (holder, av) = av_parties(c, w)?;
+            if let Some(v) = w.runstate.actor_values.get(&(holder.clone(), av.clone())) {
+                let v = *v;
+                w.runstate
+                    .count("actor values\tanswered from the caller's assumption");
+                return Some(Reply::Value(Val::Float(v)));
+            }
+            av_native(store, max, &full, holder, av, c, w)
+        }
+        "objectreference.getbasevalue"
+        | "objectreference.setvalue"
+        | "objectreference.damagevalue"
+        | "objectreference.restorevalue"
+        | "objectreference.modvalue"
+            if w.runstate.avs.on =>
+        {
+            let (holder, av) = av_parties(c, w)?;
+            av_native(store, max, &full, holder, av, c, w)
+        }
+        "actor.getlevel" if w.runstate.avs.on => {
+            let Some(who) = receiver_key(c, w)
+                .as_deref()
+                .and_then(crate::avstore::Holder::of_key)
+            else {
+                w.runstate.count(
+                    "actor values\tGetLevel not answered: the receiver is not a known reference",
+                );
+                return None;
+            };
+            let mut used = crate::avstore::Used::new();
+            let got = w.runstate.avs.level(store, max, &who, &mut used);
+            for u in used {
+                w.runstate.using(u);
+            }
+            match got {
+                Ok(n) => {
+                    w.runstate.using(rules::AV_NATIVES);
+                    w.runstate
+                        .count("actor values\tGetLevel answered from the store");
+                    Some(Reply::Value(Val::Int(n)))
+                }
+                Err(why) => {
+                    w.runstate
+                        .count(format!("actor values\tGetLevel not answered: {why}"));
+                    None
+                }
+            }
         }
         "actor.hasperk" if w.runstate.perks => {
             if receiver_key(c, w).as_deref() != Some("player") {
@@ -419,6 +470,102 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
         }
         _ => None,
     }
+}
+
+/// The actor-value natives answered from the store
+/// (`rules::AV_NATIVES`); `None` leaves the call to the other hosts, as
+/// before.
+/// The holder and actor value of an actor-value native, counting why a
+/// call names none (an undetermined or unbound receiver or argument).
+fn av_parties(c: &NativeCall, w: &mut World) -> Option<(String, String)> {
+    let holder = receiver_key(c, w);
+    let av = arg_key(c.args.first(), w);
+    match (holder, av) {
+        (Some(h), Some(a)) => Some((h, a)),
+        (None, _) => {
+            w.runstate
+                .count("actor values\tnot answered: the receiver is not a known reference");
+            None
+        }
+        (_, None) => {
+            w.runstate.count(
+                "actor values\tnot answered: the actor value argument is not a known record",
+            );
+            None
+        }
+    }
+}
+
+fn av_native(
+    store: &Store,
+    max: u64,
+    full: &str,
+    holder: String,
+    av: String,
+    c: &NativeCall,
+    w: &mut World,
+) -> Option<Reply> {
+    use crate::avstore::Holder;
+    if !w.runstate.avs.on {
+        return None;
+    }
+    let who = Holder::of_key(&holder)?;
+    let s = &mut w.runstate;
+    let mut used = crate::avstore::Used::new();
+    let amount = match c.args.get(1) {
+        Some(Val::Float(f)) => Some(*f),
+        Some(Val::Int(i)) => Some(*i as f32),
+        _ => None,
+    };
+    let reply = match full {
+        "objectreference.getvalue" | "objectreference.getbasevalue" => {
+            let got = if full == "objectreference.getvalue" {
+                s.avs.value(store, max, &who, &av, &mut used)
+            } else {
+                s.avs.base_value(store, max, &who, &av, &mut used)
+            };
+            match got {
+                Ok(v) => {
+                    s.count("actor values\tanswered from the store");
+                    Some(Reply::Value(Val::Float(v)))
+                }
+                Err(why) => {
+                    s.count(format!("actor values\tnot answered: {why}"));
+                    None
+                }
+            }
+        }
+        "objectreference.modvalue" => {
+            s.avs.open(&who, &av);
+            s.count("actor values\tModValue: which modifier it changes is not measured, the value is open");
+            return None;
+        }
+        _ => {
+            let Some(x) = amount.filter(|x| x.is_finite()) else {
+                s.avs.open(&who, &av);
+                s.count("actor values\ta change with an undetermined amount: the value is open");
+                return None;
+            };
+            match full {
+                "objectreference.setvalue" => s.avs.set_base(&who, &av, x),
+                "objectreference.damagevalue" => s.avs.damage(&who, &av, x),
+                _ => s.avs.restore(&who, &av, x),
+            }
+            used.insert(rules::AV_VALUE);
+            s.count(format!(
+                "actor values\t{} held by the store",
+                full.trim_start_matches("objectreference.")
+            ));
+            Some(Reply::Value(Val::None))
+        }
+    };
+    if reply.is_some() {
+        used.insert(rules::AV_NATIVES);
+    }
+    for u in used {
+        s.using(u);
+    }
+    reply
 }
 
 /// The perks an actor base record lists (`PRKR`: a perk FormID, then a

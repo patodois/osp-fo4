@@ -560,6 +560,11 @@ pub const MISSING: &[(&str, &str, &str)] = &[
         "the references whose timed open or activation (item 6) the person's E stands for, so needed only with those timed acts",
         "with item 6 left out, nothing; the front door is then not held closed at load (--play-held-doors-at-load reads that list)",
     ),
+    (
+        "the run's --actor-values and its six --actor-value-role lines (health, action-points, carry-weight, strength, endurance, agility)",
+        "which actor-value records the measured formulas (E1) speak of: the measurement named them by the console's words, which are editor ids, and no rule over the records picks them; the store also needs the run's --player-base (item 4)",
+        "the actor-value store stays off: conditions on actor values and levels stay undetermined, the natives that read them answer nothing, and the run refuses a situation's level and av lines",
+    ),
 ];
 
 /// The run's switches file: the id-free lines labelled, then the rule's
