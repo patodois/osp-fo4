@@ -5618,10 +5618,13 @@ fn play_scripted(
         if x.person.paused {
             readout.text.push_str(" | paused (P resumes)");
         }
+        // The run then writes its outputs, which took 48 s on a two-core
+        // machine with the title still saying the run went on (Windows
+        // step 3): the title says it is saving.
         if x.person.ended {
-            readout
-                .text
-                .push_str(" | input ended: the run goes on to its end");
+            readout.text.push_str(
+                " | input ended: saving the run's outputs (the window closes when they are written)",
+            );
         }
     }
 }
