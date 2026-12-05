@@ -286,6 +286,27 @@ Also: a lost device or a closed window writes the record's `closed` line and fai
 `FO4_VIEW_RENDER=WxH` draws the scene smaller and scales it to the window; the title says the scene is loading. Open:
 the CPU-built instance path (`FO4_VIEW_CPU_INSTANCES=1`) drew no opaque surfaces in a synthetic test on the Mac too.
 
+Windows step 3: a live person on the Windows machine stopped in the vault's pod room after waking. Not Windows: the
+same record replayed headless on the Mac gives the same run (250 stages, byte for byte), and the way on is the
+dialogue quest's stage 70, entering a marked area, which the objective line named for about 3 s; after the next
+stage it names the next three stages that wait on an act (using a panel, a use, a defeat) and leaves the entered
+one out. The panel itself has no drawn shape in the window and was offered once, with a door's verb and `(not
+drawn)`, for 0.27 s in 300 s near it; an undrawn pod's pick volume around the walker took E first. Both go to a Mac
+round (objective line and pick), not fixed here. A Mac person's record that goes on to the surface (2830 s of play,
+279 stages) replays in the window on that machine (960x540) to its end, no device lost, 52 frames a second over the
+run (43 outdoors before the lift, 56 in the vault, 58 on the surface), GPU shared memory at most 2.5 GB, and its
+outputs and `replay.ps1`'s are the Mac's byte for byte (names once the data root is set aside, `play.txt` untimed).
+`FO4_VIEW_FRAME_PARTS=MS` (measurement only) prints where a frame of MS or more went, between Bevy's render sets and
+around the scripted play's systems. On that machine: every long frame after the start is the render world's asset
+preparation (new textures and meshes, or freed ones; the main world waits for it): 2.9, 1.5 and 2.7 s when the
+street's cast arrives (80 to 92 textures and up to 932 meshes a frame), 0.9 to 2.1 s at later loads; the start has
+a 3.7 s and a 1.8 s asset frame and one of 7.7 s of which 5.8 s is Bevy's prepare-resources set (which system is not
+measured; on the Mac that whole frame took 45 ms). Capping the bytes prepared a frame (Bevy's `RenderAssetBytesPerFrame`, 16 MB,
+and 16 MB texture batches) was measured and dropped: a frame with 10 textures and 206 meshes still took 3.5 s and
+the worst street gap grew from 2.8 to 4.4 s, so the cost is per asset or in the materials, not in bytes. Open: name
+the cost inside the asset preparation (Bevy's tracing spans), then spread or pre-create it. The title now keeps
+the loading text until the play clock first runs and says the outputs are being saved after Escape.
+
 Eighteenth-session fixes: the play preset draws the cast with `--actor-template-bits` and `--actor-leveled-seed 1`
 (owner's order; pending, on `docs/unmeasured.md`), and keeps an actor drawn at the walker clear of it
 (`play_cast_kept_clear_of_walker_v1`); a held door's E confirms `held`; the `Go back` cue follows the walker's

@@ -365,6 +365,24 @@ three minutes (graphics memory grew every frame on Direct3D 12); the cause is
 fixed: a live session of 30 minutes at 960x540 now ends cleanly with Escape
 (about 52 frames a second in the opening's house, about 29 outdoors) and its
 record replays to `REPLAY ...: SAME` in Windows PowerShell 5.1 and PowerShell 7.
+That person reached the vault's pod room after waking; the way on from there
+is a marked area the objective line named only for a few seconds (it names
+the next acts of the story, and the stage that moves on is entered, not
+used), on every system. A record a person made on a Mac that goes on from
+there, out of the vault and up to the surface (47 minutes of play), replays
+in the window on that machine (960x540) to its end: no device lost, about
+52 frames a second over the whole run (43 outdoors before the lift, 58 on
+the surface), GPU shared memory at most 2.5 GB; its outputs and those of
+`replay.ps1` are the Mac's byte for byte (the timeline, the track and the
+quest reports, the names once the data folder's path is set aside,
+`play.txt` without its timing lines). A person has not yet played that far
+on Windows.
+
+What the repository cannot give you: the record ids your local argument
+file names (the start cell, the named platforms, the doors and the
+activations), the start pose, and the run's new-game switches file and its
+track, which name records too. A record also replays to the same run only
+with the plugins and archives it was made with (the manifest's mounts).
 
 What to expect: the window uses Direct3D 12 (set `WGPU_BACKEND=vulkan`
 to try Vulkan; one integrated GPU's Vulkan driver crashed while the window
@@ -383,7 +401,13 @@ waiting for the display (measurement only). `FO4_VIEW_RENDER=640x360`
 scales it to the window, the text over it staying at the window's size;
 off by default (at 960x540 on that machine it gave no more frames, the
 window already keeping up with a 60 Hz display, and it softens the picture). The window's title says the scene is loading until the
-first picture.
+play clock first runs (the keys work from then on; on that machine the
+first frame came about 40 seconds before it, and single frames of up to 11
+seconds while the render world prepared the scene left the window not
+answering the system), and after Escape it says the run's outputs are being
+saved until the window closes (up to 48 seconds there).
+`FO4_VIEW_FRAME_PARTS=MS` (measurement only) prints, for each frame of MS
+milliseconds or more, where its time went between Bevy's render sets.
 
 ### Command-line tool
 
