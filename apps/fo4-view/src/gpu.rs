@@ -77,8 +77,8 @@ impl Plugin for ViewerPlugin {
             render_error_policy,
         ))
         .add_systems(Last, close_when_lost);
-        if let Some(s) = lose_device_at() {
-            println!("window: the graphics device is lost on purpose after {s} s (FO4_VIEW_LOSE_DEVICE_AT, a test)");
+        if let Some(s) = render_error_at() {
+            println!("window: a render error is raised on purpose after {s} s (FO4_VIEW_RENDER_ERROR_AT, a test)");
             app.add_systems(
                 Last,
                 move |device: Option<Res<RenderDevice>>,
@@ -87,7 +87,14 @@ impl Plugin for ViewerPlugin {
                     if !*done && time.elapsed_secs_f64() >= s {
                         if let Some(d) = device {
                             *done = true;
-                            d.wgpu_device().destroy();
+                            let _refused = d.wgpu_device().create_buffer(
+                                &bevy::render::render_resource::BufferDescriptor {
+                                    label: Some("fo4-view refused on purpose"),
+                                    size: 3,
+                                    usage: bevy::render::render_resource::BufferUsages::COPY_SRC,
+                                    mapped_at_creation: true,
+                                },
+                            );
                         }
                     }
                 },
@@ -174,11 +181,15 @@ fn close_when_lost(world: &mut World) {
     }
 }
 
-/// `FO4_VIEW_LOSE_DEVICE_AT=SECONDS` (a test only): the window destroys
-/// its graphics device that many seconds after it started, as a lost
-/// device would end it.
-fn lose_device_at() -> Option<f64> {
-    std::env::var("FO4_VIEW_LOSE_DEVICE_AT")
+/// `FO4_VIEW_RENDER_ERROR_AT=SECONDS` (a test only): that many seconds
+/// after the window started, it makes a buffer the graphics device must
+/// refuse (mapped at creation with a size not a multiple of 4), so wgpu
+/// reports an error and Bevy hands it to [`render_error_policy`], the path
+/// a lost device takes. Destroying the device instead was tried: Bevy's
+/// own systems then panic on its dead buffers before any error reaches the
+/// handler, which is not what a lost device does.
+fn render_error_at() -> Option<f64> {
+    std::env::var("FO4_VIEW_RENDER_ERROR_AT")
         .ok()?
         .parse::<f64>()
         .ok()
