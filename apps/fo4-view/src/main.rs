@@ -19,6 +19,7 @@ mod load;
 mod memory;
 #[cfg(feature = "script-event")]
 mod pad;
+mod parts;
 mod path;
 #[cfg(feature = "script-event")]
 mod person;

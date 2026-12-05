@@ -1,0 +1,195 @@
+//! `FO4_VIEW_FRAME_PARTS=MS` (measurement only, off by default): where a
+//! long frame's time goes. For each frame of the render world that takes
+//! at least MS milliseconds, one line: its parts between Bevy's render
+//! sets (the render assets' preparation, where new textures and meshes are
+//! created and written; specializing and queueing, where new pipelines are
+//! asked for; the preparation of buffers and bind groups; the render set,
+//! where the pipeline cache takes finished pipelines and the frame is
+//! encoded, submitted and presented), how many textures the render world
+//! holds and how many pipelines are queued, being created, ready or
+//! refused. For each main-world update that takes at least MS
+//! milliseconds, one line of its parts around the scripted play's systems.
+//! The marks order the sets they stand between as Bevy already orders
+//! them; nothing is drawn differently.
+use bevy::prelude::*;
+use bevy::render::{
+    render_asset::RenderAssets,
+    render_resource::{CachedPipelineState, PipelineCache},
+    texture::GpuImage,
+    Render, RenderApp, RenderSystems,
+};
+use std::time::Instant;
+
+/// The threshold in milliseconds (`FO4_VIEW_FRAME_PARTS`), `None` when
+/// unset, unread or not above 0.
+pub fn threshold_ms() -> Option<f64> {
+    std::env::var("FO4_VIEW_FRAME_PARTS")
+        .ok()?
+        .parse::<f64>()
+        .ok()
+        .filter(|s| s.is_finite() && *s > 0.0)
+}
+
+/// The render world's marks of the frame being drawn.
+#[derive(Resource)]
+pub struct RenderParts {
+    threshold: f64,
+    marks: [Option<Instant>; 5],
+    frame: u64,
+    images: usize,
+}
+
+#[cfg(feature = "script-event")]
+/// The main world's marks of the update being run.
+#[derive(Resource)]
+pub struct MainParts {
+    threshold: f64,
+    marks: [Option<Instant>; 5],
+    frame: u64,
+}
+
+/// The parts' names, between two marks in turn.
+const RENDER_PARTS: [&str; 4] = ["assets", "specialize and queue", "prepare", "render set"];
+#[cfg(feature = "script-event")]
+const MAIN_PARTS: [&str; 4] = [
+    "before the play",
+    "the play",
+    "the cast spawned",
+    "the rest",
+];
+
+fn ms(a: Option<Instant>, b: Option<Instant>) -> Option<f64> {
+    Some(b?.duration_since(a?).as_secs_f64() * 1e3)
+}
+
+/// One line of parts: the total, then each part that has both marks.
+fn line(
+    kind: &str,
+    frame: u64,
+    names: &[&str],
+    marks: &[Option<Instant>],
+) -> Option<(f64, String)> {
+    let total = ms(marks[0], *marks.last()?)?;
+    let parts: Vec<String> = names
+        .iter()
+        .enumerate()
+        .filter_map(|(i, n)| ms(marks[i], marks[i + 1]).map(|t| format!("{n} {t:.1}")))
+        .collect();
+    Some((
+        total,
+        format!(
+            "frame parts: {kind} frame {frame}: {total:.1} ms ({})",
+            parts.join(", ")
+        ),
+    ))
+}
+
+fn render_mark<const I: usize>(mut p: ResMut<RenderParts>) {
+    p.marks[I] = Some(Instant::now());
+}
+
+fn render_end(
+    mut p: ResMut<RenderParts>,
+    cache: Option<Res<PipelineCache>>,
+    images: Option<Res<RenderAssets<GpuImage>>>,
+) {
+    p.marks[4] = Some(Instant::now());
+    let now = images.map_or(0, |i| i.iter().count());
+    let added = now as i64 - p.images as i64;
+    p.images = now;
+    if let Some((total, text)) = line("render", p.frame, &RENDER_PARTS, &p.marks) {
+        if total >= p.threshold {
+            let mut n = [0usize; 4];
+            for c in cache.iter().flat_map(|c| c.pipelines()) {
+                n[match c.state {
+                    CachedPipelineState::Queued => 0,
+                    CachedPipelineState::Creating(_) => 1,
+                    CachedPipelineState::Ok(_) => 2,
+                    CachedPipelineState::Err(_) => 3,
+                }] += 1;
+            }
+            println!(
+                "{text}; textures {now} ({added:+}); pipelines queued {}, being created {}, ready {}, refused {}",
+                n[0], n[1], n[2], n[3]
+            );
+        }
+    }
+    p.frame += 1;
+    p.marks = [None; 5];
+}
+
+#[cfg(feature = "script-event")]
+fn main_mark<const I: usize>(mut p: ResMut<MainParts>) {
+    p.marks[I] = Some(Instant::now());
+}
+
+#[cfg(feature = "script-event")]
+fn main_end(mut p: ResMut<MainParts>) {
+    p.marks[4] = Some(Instant::now());
+    if let Some((total, text)) = line("main", p.frame, &MAIN_PARTS, &p.marks) {
+        if total >= p.threshold {
+            println!("{text}");
+        }
+    }
+    p.frame += 1;
+    p.marks = [None; 5];
+}
+
+/// The render world's marks, with [`threshold_ms`].
+pub fn add_render(app: &mut App, threshold: f64) {
+    println!("window: frames of {threshold} ms or more say where their time went (FO4_VIEW_FRAME_PARTS, measurement only)");
+    let Some(render) = app.get_sub_app_mut(RenderApp) else {
+        return;
+    };
+    render
+        .insert_resource(RenderParts {
+            threshold,
+            marks: [None; 5],
+            frame: 0,
+            images: 0,
+        })
+        .add_systems(
+            Render,
+            (
+                render_mark::<0>.before(RenderSystems::ExtractCommands),
+                render_mark::<1>
+                    .after(RenderSystems::PrepareAssets)
+                    .before(RenderSystems::PrepareMeshes),
+                render_mark::<2>
+                    .after(RenderSystems::PhaseSort)
+                    .before(RenderSystems::Prepare),
+                render_mark::<3>
+                    .after(RenderSystems::Prepare)
+                    .before(RenderSystems::Render),
+                render_end
+                    .after(RenderSystems::Render)
+                    .before(RenderSystems::Cleanup),
+            ),
+        );
+}
+
+#[cfg(feature = "script-event")]
+/// The main world's marks around three systems run in turn (the scripted
+/// play's own, the cast's spawn and its animation).
+pub fn add_main<A, B, C, MA, MB, MC>(app: &mut App, threshold: f64, play: A, spawn: B, animate: C)
+where
+    A: bevy::ecs::schedule::IntoSystemSet<MA> + Copy,
+    B: bevy::ecs::schedule::IntoSystemSet<MB> + Copy,
+    C: bevy::ecs::schedule::IntoSystemSet<MC> + Copy,
+{
+    app.insert_resource(MainParts {
+        threshold,
+        marks: [None; 5],
+        frame: 0,
+    })
+    .add_systems(First, main_mark::<0>)
+    .add_systems(
+        Update,
+        (
+            main_mark::<1>.before(play),
+            main_mark::<2>.after(play).before(spawn),
+            main_mark::<3>.after(spawn).before(animate),
+        ),
+    )
+    .add_systems(Last, main_end);
+}

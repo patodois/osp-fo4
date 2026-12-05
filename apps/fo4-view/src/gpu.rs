@@ -109,6 +109,9 @@ impl Plugin for ViewerPlugin {
                     .add_systems(bevy::render::Render, crate::memory::objects);
             }
         }
+        if let Some(ms) = crate::parts::threshold_ms() {
+            crate::parts::add_render(app, ms);
+        }
         if let Some((n, bytes)) = crate::memory::churn() {
             println!("window: {n} queue writes of {bytes} bytes every frame (FO4_VIEW_WRITE_CHURN, measurement only)");
             app.insert_resource(crate::memory::Churn { n, bytes })
@@ -2644,6 +2647,9 @@ pub fn window(
             app.add_systems(Update, play_scripted.after(fly_camera).before(show_readout))
                 .add_systems(Update, spawn_cast.after(play_scripted))
                 .add_systems(Update, animate_cast.after(spawn_cast));
+            if let Some(ms) = crate::parts::threshold_ms() {
+                crate::parts::add_main(&mut app, ms, play_scripted, spawn_cast, animate_cast);
+            }
         } else {
             app.add_systems(Update, play_frame.after(fly_camera).before(show_readout));
         }
