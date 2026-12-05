@@ -243,14 +243,14 @@ pub fn window_setting(text: &str) -> Option<(Option<[u32; 2]>, bool)> {
     Some((size, novsync))
 }
 
-/// The window the viewer opens: titled, sized and paced as
-/// [`window_env`] asks, else Bevy's defaults.
 /// The window's title until the scene draws: the first frames load and
 /// upload the cell, which takes tens of seconds on a small machine while
 /// the window is black (the Windows step's first person session waited
 /// 20 s at a black window with no word of it).
 pub const LOADING_TITLE: &str = "fo4-view: loading the scene (the first picture can take a minute)";
 
+/// The window the viewer opens: titled, sized and paced as
+/// [`window_env`] asks, else Bevy's defaults.
 fn primary_window() -> Window {
     let mut w = Window {
         title: LOADING_TITLE.into(),
@@ -2108,6 +2108,10 @@ fn spawn_window_scene(world: &mut World) {
     let mut c = world.spawn((camera_bundle(pose, frustum, true, clear, 0, 0), FlyCamera));
     if soft {
         c.insert(soft_depth_camera());
+    }
+    if no_indirect() {
+        println!("window: no indirect draws (FO4_VIEW_NO_INDIRECT)");
+        c.insert(bevy::render::view::NoIndirectDrawing);
     }
 }
 
@@ -5718,9 +5722,19 @@ pub fn window_stream(
 
 /// `FO4_VIEW_CPU_INSTANCES=1` (measurement only): the window that loads
 /// once builds its per-instance data on the CPU, as the moving grid's
-/// does ([`stream_pbr`]).
+/// does ([`stream_pbr`]). Measured on the Windows step's machine: that
+/// window then drew none of its opaque surfaces (an offscreen frame of
+/// synthetic cells on the Mac draws only the blended ones too), so it is
+/// no way out of the GPU-built path's costs.
 fn cpu_instances() -> bool {
     std::env::var("FO4_VIEW_CPU_INSTANCES").is_ok_and(|v| v == "1")
+}
+
+/// `FO4_VIEW_NO_INDIRECT=1` (measurement only): the window's camera draws
+/// without indirect draws (`NoIndirectDrawing`), as the headless frames
+/// do; the per-instance data is still built on the GPU.
+fn no_indirect() -> bool {
+    std::env::var("FO4_VIEW_NO_INDIRECT").is_ok_and(|v| v == "1")
 }
 
 /// The PBR plugin of the window that loads once: Bevy's default (the
