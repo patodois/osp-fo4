@@ -1238,6 +1238,19 @@ pub struct Marker {
     /// along the way (`timeline_actor_faces_way_v1`), for the cast; `None`
     /// otherwise.
     pub walking: Option<f32>,
+    /// The walk it is drawn walking (the sixty-second round): its start
+    /// and arrival seconds and speed, for the walking clip
+    /// (`char_graph_walk_state_by_motion_v1`); `None` otherwise.
+    pub stride: Option<Stride>,
+}
+
+/// A walk a marker's actor is drawn walking ([`Marker::stride`]): from
+/// `start` to `end` (run seconds) at `speed` units a second.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Stride {
+    pub start: f64,
+    pub end: f64,
+    pub speed: f64,
 }
 
 /// How a marked actor is drawn ([`Marker::pose`]).
@@ -1401,6 +1414,7 @@ pub fn markers(
                     source: source.clone(),
                     pose: Pose::Standing,
                     walking: None,
+                    stride: None,
                 };
                 if let Some(t) = frame.dead.get(k) {
                     match frame.readings.dead {

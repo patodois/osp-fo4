@@ -346,7 +346,7 @@ usage:
            [--timeline-dead-lying | --timeline-dead-left-out] [--timeline-sit-marker]
            [--timeline-cast [--timeline-target-rotation] [--actor-missing-bone-bind]
            [--actor-start-clip] [--actor-subgraph-keywords] [--actor-clip-folder]
-           [--actor-start-clip-loop] [--actor-sit-clip] [--actor-subgraph-flag-one]
+           [--actor-start-clip-loop] [--actor-sit-clip] [--actor-subgraph-flag-one] [--actor-walk-clip]
            [--actor-model-graph-idle] [--actor-effect-stored] [--timeline-quiet-markers] [--actor-template-bits] [--actor-head-slots]
            [--actor-head-race-fill]
            [--actor-unread-texture-slots] [--actor-missing-bone-nearest]
@@ -420,6 +420,12 @@ usage:
       (timeline_actor_faces_way_v1); in the play window
       --draw-cast-walk-ground stands its feet on the walking world's ground
       (play_cast_walk_on_ground_v1). Drawing only: the run is unchanged.
+      --actor-walk-clip (with --timeline-walk and --actor-start-clip) poses
+      such a walking actor by the looped clip reached from a transition out
+      of a state its start clip's path takes whose standing feet carry it
+      forward at the ground speed nearest the walk's, played at the rate
+      that keeps a standing foot still (char_graph_walk_state_by_motion_v1);
+      else in its start clip as before.
       --timeline-eye X,Y,Z (headless frame, presentation) puts the eye there,
       looking at --look-at's point.
       --actor-head-conditions (play window's cast only) draws a listed head
@@ -1353,6 +1359,9 @@ pub fn parse(args: &[String]) -> Result<Command, String> {
     };
     if walking.is_some() && !timeline_cast {
         return Err("--timeline-walk walks the cast's actors: it needs --timeline-cast".into());
+    }
+    if pose.walk && (walking.is_none() || !pose.start) {
+        return Err("--actor-walk-clip poses an actor drawn walking its way by a walking clip found from its start clip's path: it needs --timeline-walk and --actor-start-clip".into());
     }
     // The window's scripted play mode: the cast readings with the run's own
     // timeline (`--play-run ... --play-input`, `--timeline-cast`, no

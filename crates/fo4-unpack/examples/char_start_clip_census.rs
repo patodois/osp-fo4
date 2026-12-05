@@ -771,6 +771,7 @@ fn run() -> Result<(), E> {
         cycle: true,
         sit: false,
         flag_one: false,
+        walk: false,
     };
     let _ = writeln!(names, "# walks: actor, outcome");
     let mut clips: BTreeMap<String, (f64, u8, bool)> = BTreeMap::new();

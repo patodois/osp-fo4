@@ -444,6 +444,7 @@ fn run() -> Result<(), E> {
         cycle: false,
         sit: true,
         flag_one: false,
+        walk: false,
     };
     let frames: Vec<f64> = sits.iter().map(|s| s.0).collect();
     for (i, (s, who, f)) in sits.iter().enumerate() {

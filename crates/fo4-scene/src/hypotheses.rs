@@ -459,6 +459,12 @@ pub const CHAR_GRAPH_CLIP_LOOP: &str = "char_graph_clip_mode_loop_v1";
 /// every actor, between the cast's builds (the viewer's
 /// `--actor-clip-play-clock`, `crate::timeline::cast::PoseClip`).
 pub const CHAR_GRAPH_CLIP_PLAY_CLOCK: &str = "char_graph_clip_play_clock_v1";
+/// An actor drawn walking its way posed by the looped clip, reached from a
+/// transition out of a state its start clip's path takes, whose standing
+/// feet move back along the model's -Y at the ground speed nearest the
+/// walk's, played at the rate that keeps a standing foot still
+/// (`crate::char_graph::walk_clip`, `crate::actor::gait`, `--actor-walk-clip`).
+pub const CHAR_GRAPH_WALK_MOTION: &str = "char_graph_walk_state_by_motion_v1";
 /// A timeline's move of an actor between two places of one space walked
 /// along the stored navigation meshes' way from the move's second instead
 /// of a jump (`crate::timeline::walk`, `--timeline-walk`).
@@ -914,6 +920,7 @@ mod tests {
             CHAR_GRAPH_CLIP_FOLDER,
             CHAR_GRAPH_CLIP_LOOP,
             CHAR_GRAPH_CLIP_PLAY_CLOCK,
+            CHAR_GRAPH_WALK_MOTION,
             TIMELINE_MOVE_WALKS,
             ACTOR_WALK_SPEED,
             TIMELINE_FACES_WAY,

@@ -536,18 +536,151 @@ pub struct PoseClip {
     pub skeleton: std::sync::Arc<actor::clip::HkSkeleton>,
     pub file: String,
     pub rig: std::sync::Arc<actor::clip::Rig>,
+    /// An actor drawn walking under `char_graph_walk_state_by_motion_v1`
+    /// (`--actor-walk-clip`): its walking clip and walk ([`WalkPose`]).
+    pub walk: Option<WalkPose>,
 }
+
+/// The walking clip of a [`PoseClip`]: the clip, the rate it plays at
+/// (clip seconds a run second) and the walk's seconds
+/// (`super::Stride`): from the walk's start to its arrival the actor is
+/// posed by it at `(second - start) * rate`, looped; else by its start clip.
+#[derive(Debug, Clone)]
+pub struct WalkPose {
+    /// The walking actor.
+    pub reference: FormKey,
+    pub clip: std::sync::Arc<actor::clip::Clip>,
+    pub key: String,
+    pub rate: f64,
+    pub stride: super::Stride,
+}
+impl WalkPose {
+    /// The walking clip's time at the run's `second`, or `None` outside
+    /// the walk.
+    pub fn time(&self, second: f64) -> Option<f64> {
+        let d = self.clip.duration();
+        (second >= self.stride.start && second < self.stride.end && d > 0.0)
+            .then(|| ((second - self.stride.start) * self.rate).rem_euclid(d))
+    }
+}
+
 impl PoseClip {
     /// The pose at the run's `second`, the clip's time folded by the
     /// generator's mode (`char_graph::clip_time` with its cycle, the
-    /// reading of `char_graph_clip_mode_loop_v1`).
+    /// reading of `char_graph_clip_mode_loop_v1`); while the actor walks
+    /// ([`PoseClip::walk`]) its walking clip's.
     pub fn pose_at(&self, second: f64) -> Result<actor::pose::Skeleton, Error> {
+        self.pose_at_walk(second, second)
+    }
+    /// [`PoseClip::pose_at`] with the walk read at `walk_second` (the
+    /// play window draws a walk from when it is first drawn, which may be
+    /// later than the move's second: its second along the walk).
+    pub fn pose_at_walk(
+        &self,
+        second: f64,
+        walk_second: f64,
+    ) -> Result<actor::pose::Skeleton, Error> {
+        if let Some((w, t)) = self
+            .walk
+            .as_ref()
+            .and_then(|w| w.time(walk_second).map(|t| (w, t)))
+        {
+            let locals = w.clip.locals(&self.skeleton, t);
+            let worlds = actor::clip::worlds(&self.skeleton, &locals, &self.file)?;
+            return Ok(self.rig.pose(&worlds));
+        }
         let t = char_graph::clip_time(&self.generator, self.clip.duration(), second, true)
             .map_err(|why| Error::new("ActorClipTime", &self.file, 0, "a clip time", why))?;
         let locals = self.clip.locals(&self.skeleton, t);
         let worlds = actor::clip::worlds(&self.skeleton, &locals, &self.file)?;
         Ok(self.rig.pose(&worlds))
     }
+}
+
+/// The walking clip found for one skeleton, start clip and speed:
+/// the clip, its key, the rate and a line for the log, or why none.
+/// A walking clip search's key: the Havok skeleton file, the start clip,
+/// the subgraph entry and the speed's bits.
+type WalkSearch = (String, String, Option<usize>, u64);
+type WalkFound =
+    std::result::Result<(std::sync::Arc<actor::clip::Clip>, String, f64, String), String>;
+
+thread_local! {
+    /// Walking clips already searched (`char_graph::walk_clip`), by Havok
+    /// skeleton file, start clip, subgraph entry and speed: a cast build
+    /// searches each once a thread (the play window's builds repeat).
+    static WALK_CLIPS: std::cell::RefCell<BTreeMap<WalkSearch, WalkFound>> =
+        const { std::cell::RefCell::new(BTreeMap::new()) };
+}
+
+/// The walking clip of `char_graph_walk_state_by_motion_v1` for an actor
+/// whose start clip walk reached `reached`, on the Havok skeleton `hk`
+/// (file `hkx`), at `speed`.
+#[allow(clippy::too_many_arguments)]
+fn walk_found(
+    vfs: &fo4_vfs::Vfs,
+    store: &fo4_plugin::typed::Store,
+    input: &char_graph::Actor<'_>,
+    switches: &char_graph::Switches,
+    reached: &char_graph::StartClip,
+    hk: &actor::clip::HkSkeleton,
+    hkx: &str,
+    speed: f64,
+    b: &Budget,
+) -> Result<WalkFound, Error> {
+    use actor::clip::Clip;
+    let key = (
+        hkx.to_string(),
+        reached.clip.clone(),
+        reached.subgraph.as_ref().map(|e| e.index),
+        speed.to_bits(),
+    );
+    if let Some(x) = WALK_CLIPS.with(|c| c.borrow().get(&key).cloned()) {
+        return Ok(x);
+    }
+    let (cands, refused) = char_graph::walk_clips(vfs, store, input, switches, reached, b)?;
+    let mut read: BTreeMap<String, std::result::Result<std::sync::Arc<Clip>, String>> =
+        BTreeMap::new();
+    let mut gait_of = |clip: &str| -> std::result::Result<actor::gait::Gait, String> {
+        let c = read
+            .entry(clip.to_string())
+            .or_insert_with(|| {
+                vfs.read(clip, &b.child())
+                    .and_then(|bytes| Clip::read(&bytes, clip, &b.child()))
+                    .map(std::sync::Arc::new)
+                    .map_err(|e| e.code.to_string())
+            })
+            .clone()?;
+        if !c.fits(hk) {
+            return Err("does not fit the skeleton".into());
+        }
+        actor::gait::read(&c, hk, hkx)
+            .map_err(|e| e.code.to_string())?
+            .ok_or_else(|| "no bone on one side".to_string())
+    };
+    let found = match char_graph::walk_clip(&cands, refused, speed, &mut gait_of) {
+        Ok(w) => {
+            let line = format!(
+                "its walking clip {} at {:.3} clip seconds a run second (ground speed {:.1}; a standing foot slides at most {:.2} units a step; {} clips looked at, {} gaits; machine of path step {}, event {}, state {})",
+                w.clip,
+                w.rate,
+                w.gait.speed(),
+                w.gait.slide(w.rate, speed),
+                w.looked,
+                w.gaits,
+                w.step,
+                w.event,
+                w.to_state
+            );
+            match read.get(&w.clip) {
+                Some(Ok(c)) => Ok((c.clone(), w.clip.clone(), w.rate, line)),
+                _ => Err(format!("{}: not read again", w.clip)),
+            }
+        }
+        Err(why) => Err(why),
+    };
+    WALK_CLIPS.with(|c| c.borrow_mut().insert(key, found.clone()));
+    Ok(found)
 }
 
 /// [`start_poses`], with each pose's clip kept ([`PoseClip`], one per key).
@@ -601,6 +734,7 @@ pub fn start_poses_kept(
                 "rest pose: added after the cast's markers, no marker to pose it from".into();
             continue;
         };
+        let stride = if switches.walk { marker.stride } else { None };
         // A seated actor under --actor-sit-clip: its furniture's clip.
         let seated = match &marker.pose {
             super::Pose::Seated { base, .. } if switches.sit => Some(base.clone()),
@@ -682,11 +816,53 @@ pub fn start_poses_kept(
                     continue;
                 }
             };
-        let group = (asset, reached.clip.clone(), t.to_bits());
+        // `--actor-walk-clip` (`char_graph_walk_state_by_motion_v1`): an
+        // actor drawn walking its way has a pose of its own, posed by its
+        // walking clip while it walks.
+        let mut walk_why = None;
+        let walk = match (stride, &seated) {
+            (Some(st), None) => match walk_found(
+                vfs,
+                loader.plugins,
+                &input,
+                switches,
+                &reached,
+                hk,
+                hkx,
+                st.speed,
+                b,
+            )? {
+                Ok((wc, wk, rate, line)) => Some((
+                    WalkPose {
+                        reference: norm(&cast.actors.actors[k].reference),
+                        clip: wc,
+                        key: wk,
+                        rate,
+                        stride: st,
+                    },
+                    line,
+                )),
+                Err(why) => {
+                    walk_why = Some(why);
+                    None
+                }
+            },
+            _ => None,
+        };
+        let group = match &walk {
+            Some(_) => (asset, format!("walk of actor {k}"), t.to_bits()),
+            None => (asset, reached.clip.clone(), t.to_bits()),
+        };
         let at = match groups.iter().position(|g| *g == group) {
             Some(i) => i,
             None => {
-                let locals = c.locals(hk, t);
+                let walking_t = walk
+                    .as_ref()
+                    .and_then(|(w, _)| w.time(second).map(|t| (w, t)));
+                let locals = match walking_t {
+                    Some((w, wt)) => w.clip.locals(hk, wt),
+                    None => c.locals(hk, t),
+                };
                 let worlds = clip::worlds(hk, &locals, hkx)?;
                 b.reserve(&mut groups, 1, "start poses", 0)?;
                 groups.push(group);
@@ -700,6 +876,7 @@ pub fn start_poses_kept(
                     skeleton: hk.clone(),
                     file: hkx.clone(),
                     rig: rig.clone(),
+                    walk: walk.as_ref().map(|(w, _)| w.clone()),
                 });
                 groups.len() - 1
             }
@@ -711,6 +888,9 @@ pub fn start_poses_kept(
         cast.rules.insert(hypotheses::ACTOR_CLIP_POSE);
         if switches.cycle {
             cast.rules.insert(hypotheses::CHAR_GRAPH_CLIP_LOOP);
+        }
+        if walk.is_some() {
+            cast.rules.insert(hypotheses::CHAR_GRAPH_WALK_MOTION);
         }
         cast.poses[k] =
             format!(
@@ -735,6 +915,21 @@ pub fn start_poses_kept(
                 String::new()
             }
         );
+        if let Some(why) = walk_why {
+            cast.poses[k] = format!("{}; walking in it, no walking clip: {why}", cast.poses[k]);
+        }
+        if let Some((w, line)) = &walk {
+            cast.poses[k] = format!(
+                "{}; walking from {:.3} s to {:.3} s: {line}{}",
+                cast.poses[k],
+                w.stride.start,
+                w.stride.end,
+                match w.time(second) {
+                    Some(wt) => format!(", drawn at {wt:.3} s of it"),
+                    None => String::new(),
+                }
+            );
+        }
     }
     Ok((out, kept))
 }
@@ -821,6 +1016,45 @@ pub fn report(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `char_graph_walk_state_by_motion_v1`: while the actor walks its
+    /// walking clip plays from the walk's start at the rate, looped; before
+    /// the start and from the arrival its start clip does.
+    #[test]
+    fn a_walking_clip_plays_at_its_rate_from_the_walks_start_only_while_it_walks() {
+        let clip = actor::clip::Clip {
+            skeleton_name: Vec::new(),
+            tracks: Vec::new(),
+            animation: fo4_havok::DecodedSpline {
+                blocks: Vec::new(),
+                frames: 0,
+                frames_per_block: 0,
+                frame_duration: 0.0,
+                duration: 1.2,
+            },
+        };
+        let w = WalkPose {
+            reference: FormKey {
+                plugin: "base.esm".into(),
+                object_id: 1,
+            },
+            clip: std::sync::Arc::new(clip),
+            key: String::new(),
+            rate: 1.5,
+            stride: super::super::Stride {
+                start: 10.0,
+                end: 20.0,
+                speed: 100.0,
+            },
+        };
+        assert_eq!(w.time(9.99), None);
+        assert_eq!(w.time(10.0), Some(0.0));
+        assert!((w.time(10.4).unwrap() - 0.6).abs() < 1e-9);
+        // 1.5 clip seconds a run second, looped over its 1.2 s.
+        assert!((w.time(11.0).unwrap() - 0.3).abs() < 1e-9);
+        assert!(w.time(19.99).is_some());
+        assert_eq!(w.time(20.0), None);
+    }
 
     #[test]
     fn an_effect_float_controller_is_drawn_as_stored_with_its_switch() {

@@ -584,6 +584,7 @@ the registry.
 | `actor_walk_speed_stated_v1` | pending | Time an actor of the opening walking a measured stretch of level ground in the running game against the stated speed. |
 | `timeline_actor_faces_way_v1` | pending | Watch an actor walking round a corner in the running game: where its body faces against the way, and how long its turn takes. |
 | `play_cast_walk_on_ground_v1` | pending | Photograph an actor walking over a kerb or a slope in the running game: its feet against the ground and against the way's height. |
+| `char_graph_walk_state_by_motion_v1` | pending | Watch an actor of the opening walking in the running game beside one drawn with the switch: the same phase pattern of the legs and a standing foot that holds its place on the floor support it; a different gait or stride length refutes the choice. |
 | `quest_alias_location_ref_shared_v1` | pending | Start the next main quest's insect hunt and log the six aliases' references: the six placed actors, three per group, support it; an empty alias or a reference outside the rows refutes it. |
 | `fight_hit_registrations_v1` | pending | Hit one of the first house's insects with a test script registered for its hits: OnHit once per registration supports it; a second OnHit without a new registration refutes the one-shot reading. |
 | `fight_hit_init_registration_v1` | pending | Before any fight, hit an insect and log OnHit on its alias: an OnHit on the first hit supports it. |

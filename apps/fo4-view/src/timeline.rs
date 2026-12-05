@@ -178,6 +178,7 @@ pub fn walk_markers(markers: &mut [tl::Marker], walks: &[CastWalk], second: f64)
         }
         m.pos = at.pos;
         m.walking = if cw.faces_way { at.heading } else { None };
+        m.stride = Some(stride_of(cw));
         m.source = format!(
             "{}; walking {:.0} of {:.0} units of its way ({})",
             m.source,
@@ -188,6 +189,38 @@ pub fn walk_markers(markers: &mut [tl::Marker], walks: &[CastWalk], second: f64)
         moved += 1;
     }
     moved
+}
+
+/// The walk a marker is drawn walking ([`tl::Marker::stride`], for the
+/// walking clip, `--actor-walk-clip`): the walk's start, arrival and speed.
+#[cfg_attr(not(feature = "script-event"), allow(dead_code))]
+pub fn stride_of(cw: &CastWalk) -> tl::Stride {
+    tl::Stride {
+        start: cw.walk.start,
+        end: cw.walk.end(),
+        speed: cw.walk.speed,
+    }
+}
+
+/// The play window's cast (the walks drawn by the window each frame): each
+/// marker standing at the place a walk of `walks` leads to is marked
+/// walking it ([`tl::Marker::stride`]), at its place, for the walking clip
+/// (`--actor-walk-clip`). Returns how many were marked.
+#[cfg_attr(not(feature = "script-event"), allow(dead_code))]
+pub fn stride_markers(markers: &mut [tl::Marker], walks: &[CastWalk]) -> usize {
+    let mut marked = 0;
+    for m in markers.iter_mut() {
+        let k = tl::norm(&m.reference);
+        let Some(cw) = walks.iter().find(|c| c.reference == k) else {
+            continue;
+        };
+        if (0..3).any(|i| (cw.place[i] - m.pos[i]).abs() > 1e-6) {
+            continue;
+        }
+        m.stride = Some(stride_of(cw));
+        marked += 1;
+    }
+    marked
 }
 
 /// The walks of the frame's `markers` at `second` (`timeline_move_walks_navmesh_v1`):
@@ -340,6 +373,8 @@ pub fn cast_walking(
             }
             if !window {
                 walk_markers(&mut markers.0, &walks, p.frame.second);
+            } else {
+                stride_markers(&mut markers.0, &walks);
             }
             (walks, Some(line))
         }
@@ -1112,6 +1147,7 @@ mod tests {
             source: "made up".into(),
             pose: tl::Pose::Standing,
             walking: None,
+            stride: None,
         };
         let walk = super::CastWalk {
             reference: key(1),
@@ -1128,11 +1164,27 @@ mod tests {
         assert_eq!(ms[0].pos, [200.0, 0.0, 0.0]);
         let h = ms[0].walking.unwrap();
         assert!((h - std::f32::consts::FRAC_PI_2).abs() < 1e-6);
+        // The walk's seconds go with it for the walking clip
+        // (`char_graph_walk_state_by_motion_v1`): from 10 s, 3 s long.
+        let st = ms[0].stride.unwrap();
+        assert_eq!((st.start, st.end, st.speed), (10.0, 13.0, 100.0));
         assert_eq!(ms[1].pos, [5.0, 5.0, 0.0]);
+        assert!(ms[1].stride.is_none());
+        // The play window marks the walker at its place (the window moves
+        // it each frame), the others not.
+        let mut window = vec![marker(1, [300.0, 0.0, 0.0]), marker(2, [5.0, 5.0, 0.0])];
+        assert_eq!(
+            super::stride_markers(&mut window, std::slice::from_ref(&walk)),
+            1
+        );
+        assert_eq!(window[0].pos, [300.0, 0.0, 0.0]);
+        assert_eq!(window[0].stride.map(|s| s.start), Some(10.0));
+        assert!(window[1].stride.is_none());
         let mut later = vec![marker(1, [300.0, 0.0, 0.0])];
         assert_eq!(super::walk_markers(&mut later, &[walk], 14.0), 0);
         assert_eq!(later[0].pos, [300.0, 0.0, 0.0]);
         assert_eq!(later[0].walking, None);
+        assert!(later[0].stride.is_none());
     }
 
     /// The face census counts headed actors without a face part and names

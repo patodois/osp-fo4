@@ -334,8 +334,8 @@ another space, 9 ways longer than 6,000 units (10,405 to 13,972: neighbours sent
 stored way between the two places (all four from places about 1,500 units above the vault's floor, where a MoveTo had
 put them on arrival). Every walk's search took under 0.05 s.
 
-What it does not do: the clip stays the actor's idle start clip while it walks (`character-graph.md`, The walking
-clip); a move made before the walk before arrived starts from the place the run gave before, not from where the
+What it does not do: without `--actor-walk-clip` the clip stays the actor's idle start clip while it walks (with it,
+a walking clip chosen by its motion, `character-graph.md`, The walking clip); a move made before the walk before arrived starts from the place the run gave before, not from where the
 walk had reached; no actor avoids another or the player; the run's own seconds do not wait for an arrival (the run
 places the actor at the move's second, drawing only); speed, path, facing and feet are not measured from the game.
 
@@ -343,7 +343,7 @@ places the actor at the move's second, drawing only); speed, path, facing and fe
 
 - Characters in the skeleton's rest pose, or with the character graph switches in the start state's clip
   ([character-graph.md](character-graph.md)): no transition is taken, nobody turns to look (under `--timeline-walk` a
-  moved actor glides along its way in its idle, Walking between places); a dead
+  moved actor walks its way in its idle, or in a walking clip under `--actor-walk-clip`, Walking between places); a dead
   actor lies only as a placeholder and a sitter sits only where the run says it sits (no package seats anyone).
 - The player's camera is not the game's: height and direction are the caller's.
 - No sound; the line's text is shown, its audio is not played.

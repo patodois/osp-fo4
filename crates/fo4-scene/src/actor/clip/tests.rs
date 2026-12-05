@@ -243,6 +243,7 @@ fn a_kept_start_pose_plays_on_with_the_run_s_second() {
         skeleton: Arc::new(s),
         file: "skel.hkx".into(),
         rig: Arc::new(rig),
+        walk: None,
     };
     let b_at =
         |p: &PoseClip, second: f64| p.pose_at(second).unwrap().bones[&b"BoneB"[..]].translation;
@@ -264,4 +265,32 @@ fn a_kept_start_pose_plays_on_with_the_run_s_second() {
         ..kept.clone()
     };
     assert!(close(b_at(&once, 1.5), [-5., 0., 10.]));
+    // `char_graph_walk_state_by_motion_v1`: while it walks (run seconds 10
+    // to 20) the walking clip plays from the walk's start at its rate (2
+    // clip seconds a run second): run second 10.25 is its 0.5 s, not the
+    // start clip's 0.25 s; from the arrival the start clip again.
+    let walking = PoseClip {
+        walk: Some(crate::timeline::cast::WalkPose {
+            reference: fo4_plugin::FormKey {
+                plugin: "base.esm".into(),
+                object_id: 1,
+            },
+            clip: Arc::new(clip()),
+            key: "walk".into(),
+            rate: 2.0,
+            stride: crate::timeline::Stride {
+                start: 10.0,
+                end: 20.0,
+                speed: 100.0,
+            },
+        }),
+        ..kept.clone()
+    };
+    assert!(close(b_at(&walking, 10.25), b_at(&kept, 0.5)));
+    assert!(!close(b_at(&walking, 10.25), b_at(&kept, 10.25)));
+    assert!(close(b_at(&walking, 20.25), b_at(&kept, 20.25)));
+    assert!(close(b_at(&walking, 9.75), b_at(&kept, 9.75)));
+    // The play window reads the walk at its own second along it.
+    let p = walking.pose_at_walk(30.0, 10.25).unwrap();
+    assert!(close(p.bones[&b"BoneB"[..]].translation, b_at(&kept, 0.5)));
 }

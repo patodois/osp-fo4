@@ -344,9 +344,27 @@ impl CastClips {
     }
     /// The pose of every kept pose key at the run's `second`.
     pub fn poses_at(&self, second: f64) -> fo4_core::Result<BTreeMap<usize, Skeleton>> {
+        self.poses_at_with(second, &BTreeMap::new())
+    }
+    /// [`CastClips::poses_at`], a walking actor's walking clip
+    /// (`--actor-walk-clip`) read along its walk from the second the
+    /// window first drew it (`starts`: by actor and the move's second, as
+    /// the window's walks keep them; the move's own second when absent).
+    pub fn poses_at_with(
+        &self,
+        second: f64,
+        starts: &BTreeMap<(fo4_plugin::FormKey, u64), f64>,
+    ) -> fo4_core::Result<BTreeMap<usize, Skeleton>> {
         let mut out = BTreeMap::new();
         for p in &self.poses {
-            out.insert(p.key, p.pose_at(second)?);
+            let walk_second = match &p.walk {
+                Some(w) => match starts.get(&(w.reference.clone(), w.stride.start.to_bits())) {
+                    Some(first) => w.stride.start + (second - first),
+                    None => second,
+                },
+                None => second,
+            };
+            out.insert(p.key, p.pose_at_walk(second, walk_second)?);
         }
         Ok(out)
     }
@@ -488,16 +506,22 @@ impl CastPlay {
 
 #[cfg(feature = "script-event")]
 /// Each drawn frame of the play window with `--actor-clip-play-clock`: the
-/// pose of every kept pose at the run's `second`, then every cast mesh of
+/// pose of every kept pose at the run's `second` (a walking actor's along
+/// its walk from `starts`, [`CastClips::poses_at_with`]), then every cast mesh of
 /// those poses skinned again and replaced (the normals as the build drew
 /// them). Errors are said once a report and leave the meshes as they are.
-pub fn animate_cast(second: f64, p: &mut CastPlay, meshes: &mut Assets<Mesh>) {
+pub fn animate_cast(
+    second: f64,
+    starts: &BTreeMap<(fo4_plugin::FormKey, u64), f64>,
+    p: &mut CastPlay,
+    meshes: &mut Assets<Mesh>,
+) {
     if p.last == Some(second) || p.targets.is_empty() {
         return;
     }
     p.last = Some(second);
     let clock = std::time::Instant::now();
-    let poses = match p.clips.poses_at(second) {
+    let poses = match p.clips.poses_at_with(second, starts) {
         Ok(poses) => poses,
         Err(e) => {
             if p.frames == 0 {

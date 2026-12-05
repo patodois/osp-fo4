@@ -69,16 +69,36 @@ fn graph(vars: &[(u8, u32)]) -> (Objects, usize) {
     (o, m)
 }
 
-/// A machine whose states (id, generator) are given, start `start`.
-fn states(o: &mut Objects, m: usize, start: i32, list: &[(i32, usize)]) {
+/// A machine whose states (id, generator) are given, start `start`; the
+/// state infos' indices.
+fn states(o: &mut Objects, m: usize, start: i32, list: &[(i32, usize)]) -> Vec<usize> {
     o.put(m, 168, start as u32);
     o.array(m, 208, list.len() as u32, 240);
+    let mut out = Vec::new();
     for (k, (sid, g)) in list.iter().enumerate() {
         let s = o.object(hk::STATE_INFO, 128);
         o.link(m, 240 + 8 * k, s);
         o.link(s, 88, *g);
         o.text(s, 96, 112, "S");
         o.put(s, 104, *sid as u32);
+        out.push(s);
+    }
+    out
+}
+
+/// Transitions (event, target state, condition) out of the state info
+/// `state`.
+fn transitions(o: &mut Objects, state: usize, list: &[(i32, i32, Option<usize>)]) {
+    let t = o.object(hk::TRANSITIONS, 32 + 72 * list.len());
+    o.link(state, 80, t);
+    o.array(t, 16, list.len() as u32, 32);
+    for (k, (event, to, condition)) in list.iter().enumerate() {
+        let e = 32 + 72 * k;
+        if let Some(c) = condition {
+            o.link(t, e + 40, *c);
+        }
+        o.put(t, e + 48, *event as u32);
+        o.put(t, e + 52, *to as u32);
     }
 }
 
@@ -113,7 +133,10 @@ fn root_graph() -> Vec<u8> {
 
 /// Subgraph: the start state bound to variable 0 (stored 1); state 1 a
 /// blender whose second child's weight is bound to variable 1 (0.75,
-/// above the first child's stored 0.5) and plays `Idle` (looping).
+/// above the first child's stored 0.5) and plays `Idle` (looping). From
+/// state 1: event 3 without a condition to state 2, a parametric blender
+/// of `Pace` (looping) and `Once` (played once); event 4 with a condition
+/// to state 3 (`Guarded`); event 5 back to state 1.
 fn subgraph() -> Vec<u8> {
     let (mut o, m) = graph(&[(3, 1), (4, 0.75f32.to_bits())]);
     let wrong = clip(&mut o, "Animations\\Wrong.hkt", 0);
@@ -129,7 +152,30 @@ fn subgraph() -> Vec<u8> {
     o.link(c1, 48, idle);
     binding(&mut o, c1, "weight", 1);
     binding(&mut o, m, "startStateId", 0);
-    states(&mut o, m, 0, &[(0, wrong), (1, blender)]);
+    let pace = clip(&mut o, "Animations\\Sub\\Pace.hkt", 1);
+    let once = clip(&mut o, "Animations\\Sub\\Once.hkt", 0);
+    let guarded = clip(&mut o, "Animations\\Sub\\Guarded.hkt", 1);
+    let moving = o.object(hk::BLENDER, 192);
+    o.put(moving, 152, u32::from(BLEND_PARAMETRIC_FLAG) << 16);
+    let m0 = o.object(hk::BLENDER_CHILD, 80);
+    let m1 = o.object(hk::BLENDER_CHILD, 80);
+    o.array(moving, 160, 2, 176);
+    o.link(moving, 176, m0);
+    o.link(moving, 184, m1);
+    o.link(m0, 48, pace);
+    o.link(m1, 48, once);
+    let condition = o.object(hk::VALUE_SET, 64);
+    let infos = states(
+        &mut o,
+        m,
+        0,
+        &[(0, wrong), (1, blender), (2, moving), (3, guarded)],
+    );
+    transitions(
+        &mut o,
+        infos[1],
+        &[(3, 2, None), (4, 3, Some(condition)), (5, 1, None)],
+    );
     o.file()
 }
 
@@ -137,13 +183,16 @@ const RACE: u32 = 0x810;
 const KEYWORD: u32 = 0x830;
 
 fn installation(root: &std::path::Path) -> Manifest {
-    let files: [(&str, Vec<u8>); 6] = [
+    let files: [(&str, Vec<u8>); 9] = [
         ("meshes/actors/p/project.hkx", project()),
         ("meshes/actors/p/characters/c.hkx", character()),
         ("meshes/actors/p/behaviors/root.hkx", root_graph()),
         ("meshes/actors/p/behaviors/sub.hkx", subgraph()),
         ("meshes/actors/p/animations/mt/idle.hkx", vec![0; 16]),
         ("meshes/actors/p/animations/root.hkx", vec![0; 16]),
+        ("meshes/actors/p/animations/mt/pace.hkx", vec![0; 16]),
+        ("meshes/actors/p/animations/mt/once.hkx", vec![0; 16]),
+        ("meshes/actors/p/animations/mt/guarded.hkx", vec![0; 16]),
     ];
     for (path, bytes) in &files {
         let p = root.join(path);
@@ -272,6 +321,7 @@ const ON: Switches = Switches {
     cycle: false,
     sit: false,
     flag_one: false,
+    walk: false,
 };
 
 #[test]
@@ -329,6 +379,106 @@ fn a_walk_follows_start_states_values_and_weights_to_a_clip_file() {
     assert_eq!(off(|s| s.start = false), "GraphStartSwitchOff");
     assert_eq!(off(|s| s.subgraph = false), "GraphSwapAtRunTime");
     assert_eq!(off(|s| s.folder = false), "GraphClipFolderSwitchOff");
+}
+
+/// `char_graph_walk_state_by_motion_v1`: the clips looked at are those
+/// of the states the start path's machine leaves to without a condition,
+/// each child of a parametric blender walked on its own; of those whose
+/// gait (here made up, as the caller's reading of the bones) is a looped
+/// gait, the one nearest the walk's speed plays at the rate that keeps a
+/// standing foot still.
+#[test]
+fn a_walking_clip_is_the_unconditioned_states_looped_gait_nearest_the_speed() {
+    use crate::actor::gait::{foot, Gait};
+    let temp = fo4_core::TestDir::new("char-graph-walk");
+    let m = installation(&temp.join("Data"));
+    let b = Budget::new(64 << 20);
+    let store = Store::open(&m, &b).unwrap();
+    let vfs = Vfs::mount(&m, &b).unwrap();
+    let race = key(RACE);
+    let kw = actor_keywords(&store, &key(0x820), &race, &b).unwrap();
+    let input = Actor {
+        race: &race,
+        section: 0,
+        keywords: kw.as_ref().map_err(|s| s.as_str()),
+    };
+    let start = start_clip(&vfs, &store, &input, &ON, &b).unwrap().unwrap();
+    let (found, refused) = walk_clips(&vfs, &store, &input, &ON, &start, &b).unwrap();
+    let clips: Vec<(&str, u8, i32, i32)> = found
+        .iter()
+        .map(|c| (c.clip.as_str(), c.generator.mode, c.event, c.to_state))
+        .collect();
+    assert_eq!(
+        clips,
+        [
+            ("meshes/actors/p/animations/mt/pace.hkx", 1, 3, 2),
+            ("meshes/actors/p/animations/mt/once.hkx", 0, 3, 2)
+        ]
+    );
+    assert_eq!(refused, 0);
+    assert_eq!(found[0].step, 3, "the subgraph's machine on the start path");
+    // A made-up stride: a foot standing half of a 1 s clip moving back
+    // `speed` units a second, then swinging forward 10 units up.
+    let stride = |speed: f64, phase: f64| -> Vec<[f64; 3]> {
+        (0..=60)
+            .map(|i| {
+                let u = (f64::from(i) / 60.0 + phase).rem_euclid(1.0);
+                if u < 0.5 {
+                    [10.0, speed * (0.25 - u), 0.0]
+                } else {
+                    let s = (u - 0.5) * 2.0;
+                    [
+                        10.0,
+                        speed * (s - 0.5) / 2.0,
+                        10.0 * (std::f64::consts::PI * s).sin() + 0.5,
+                    ]
+                }
+            })
+            .collect()
+    };
+    let gait = |speed: f64| Gait {
+        duration: 1.0,
+        feet: [
+            foot(1, 1.0, &stride(speed, 0.0)),
+            foot(2, 1.0, &stride(speed, 0.5)),
+        ],
+    };
+    let read = |speeds: [f64; 2]| {
+        move |clip: &str| -> std::result::Result<Gait, String> {
+            Ok(gait(if clip.ends_with("pace.hkx") {
+                speeds[0]
+            } else {
+                speeds[1]
+            }))
+        }
+    };
+    // The clip played once is never the walk, even nearer the speed.
+    let w = walk_clip(&found, refused, 100.0, &mut read([80.0, 100.0])).unwrap();
+    assert_eq!(w.clip, "meshes/actors/p/animations/mt/pace.hkx");
+    assert_eq!((w.looked, w.gaits, w.event, w.to_state), (2, 1, 3, 2));
+    assert!((w.gait.speed() - 80.0).abs() < 2.0, "{}", w.gait.speed());
+    assert!((w.rate - 100.0 / w.gait.speed()).abs() < 1e-12);
+    assert!(w.gait.slide(w.rate, 100.0) < 1.0);
+    assert!(w.gait.slide(1.0, 100.0) > 5.0, "at rate 1 it slides");
+    // A rate outside 0.5 to 2 is refused.
+    assert!(walk_clip(&found, refused, 300.0, &mut read([80.0, 100.0]))
+        .unwrap_err()
+        .contains("rate"));
+    // Feet that stand still are no gait.
+    let mut still = |_: &str| -> std::result::Result<Gait, String> {
+        let t: Vec<[f64; 3]> = (0..=60).map(|_| [10.0, 0.0, 0.0]).collect();
+        Ok(Gait {
+            duration: 1.0,
+            feet: [foot(1, 1.0, &t), foot(2, 1.0, &t)],
+        })
+    };
+    assert!(walk_clip(&found, refused, 100.0, &mut still)
+        .unwrap_err()
+        .contains("none of the 2 clips"));
+    // The start clip is unchanged by the states it can leave to.
+    assert_eq!(start.clip, "meshes/actors/p/animations/mt/idle.hkx");
+    let mut s = Switches::default();
+    assert!(s.set_flag("--actor-walk-clip") && s.walk && s.any());
 }
 
 #[test]

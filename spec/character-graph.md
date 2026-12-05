@@ -198,32 +198,46 @@ them). The cast's builds, the run and its outputs are unchanged; only the drawn 
 (the game starts an actor's graph when its 3D loads, which the run does not record), the rate (playback speed 1, the
 only one `clip_time` reads) and the loop are readings.
 
-## The walking clip (the sixty-first round: what is missing)
+## The walking clip (the sixty-second round)
 
-Under `--timeline-walk` ([timeline.md](timeline.md), Walking between places) a moved actor walks its way in its idle
-start clip: no walking clip is played. Reaching one from the data alone would need, beyond what is read today:
+Round 61 walked a moved actor along its way in its idle start clip ([timeline.md](timeline.md), Walking between
+places): it slid. Which event the game raises when an actor sets off, the transitions' conditions and the variables the
+engine sets are still not read ([havok-behavior.md](havok-behavior.md)); choosing an event or a clip by its name
+would be a guess by name. Under `--actor-walk-clip` (`char_graph_walk_state_by_motion_v1`, off by default, in the
+play preset) the walking clip is instead chosen by what its bones do:
 
-- **Which event starts the move.** Transitions are read ([havok-behavior.md](havok-behavior.md): each element's event
-  index and target state), but which of a graph's events the game raises when an actor sets off is not in the data;
-  choosing it by its name in the event table would be a guess by name, which this project does not make. Only a
-  measurement of the running game (the events an actor's graph receives as it starts walking) can name it.
-- **The transitions' conditions and words.** The condition link (+40) is followed nowhere; its classes are not read,
-  nor the four words at +56..+72 or the transition effects (blend times).
-- **The variables the engine sets.** The movement subgraph's blenders and selectors bind their weights and indices to
-  graph variables (`hkbVariableBindingSet`); the walk keeps their stored values. Which variable carries the actor's
-  speed or direction is again known only by name.
-- **Unread classes on the way.** 1,682 generator objects of other classes are not read (`hkbLayerGenerator`,
-  `BSCyclicBlendTransitionGenerator` among them); whether the movement states' chains pass through them was not
-  counted this round.
+- **The states looked at** (`char_graph::walk_clips`). For each state machine on the actor's start clip walk (the
+  path `start_clip` took), the transitions out of the state the walk took there, its own and the machine's
+  wildcards, that link no condition and lead to another state. From each target state's generator the clips are
+  reached by the start walk's own rules (`char_graph::clip_from`: values, weights, subgraph entry, clip folders),
+  except that each child of a blender with flag `0x10` (weights read as positions, refused by the start walk) is
+  walked on its own; each clip once, at most `WALK_SEARCH_MOST` walks.
+- **The gait** (`fo4_scene::actor::gait`). Every clip of the opening's characters is played in place (the root bone
+  does not travel). Its feet are the two lowest bones of the skeleton's reference pose, one each side of the model's
+  x = 0. Sampled at 60 a clip second, a foot stands while it is within `STANDING_WITHIN` (2 units) of its lowest
+  height; its step is its longest standing run round the clip's loop, and its velocity is read over that run's
+  middle half. A clip is a gait when each foot stands between 20% and 85% of it, its standing velocity points
+  backward within 15 degrees of the model's -Y, and the two feet's speeds agree within 25%; the ground speed is their
+  mean.
+- **The choice** (`char_graph::walk_clip`). Of the looped (mode 1) gaits, the one whose ground speed is nearest the
+  walk's speed; it plays at speed / ground speed clip seconds a run second (refused outside 0.5 to 2), from the
+  walk's start (in the play window from when the walk is first drawn) to its arrival, looped. A standing foot then
+  slides at most `Gait::slide` units over one of its steps.
 
-Until then the idle plays during the walk (`char_graph_clip_play_clock_v1` in the window, the frame's second in a
-headless frame); nothing is guessed.
+On the opening's run (the 58th G timeline, `walk_clip_probe`): six distinct start clips; for the five human ones the
+search looks at 35 or 36 clips (22 or 23 walks refused) and finds three gaits, all three children of one parametric
+blender in the state that the machine at start path step 17 leaves to on event 3 without a condition. The nearest to
+100 units a second has a ground speed of 92.6 (85.2 for one start clip's family): rate 1.079 (1.174), a standing foot
+slides at most 0.43 units a step (0.53), against 4.72 (10.88) at rate 1. A faster clip of another state (ground speed
+about 490) is no gait: its feet stand 16% of it. The insect's start clip finds no gait among 7 clips and keeps its
+idle. Not measured: that the game plays this clip when the actor walks, its phase and its blend in and out.
 
 ## What it does not do
 
 - No transition is ever taken: the pose is the start state's, whatever the run
-  did to the actor (dialogue, alarm, combat, walking between places: under
-  `--timeline-walk` the idle plays while the actor walks).
+  did to the actor (dialogue, alarm, combat); only a walk between places
+  (`--timeline-walk`) plays another clip, chosen by its motion under
+  `--actor-walk-clip` (The walking clip), and without it the idle.
 - Variables the engine may set per actor before the first frame keep their
   stored values (a sex flag and a player flag are bound in the run's graphs).
 - One layer: of a blend, only the first child of the highest weight is drawn;

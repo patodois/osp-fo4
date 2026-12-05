@@ -61,6 +61,10 @@ pub struct Switches {
     /// actor ([`crate::timeline::Pose::Seated`]) posed by its furniture's
     /// clip ([`furniture_clip`]).
     pub sit: bool,
+    /// [`hypotheses::CHAR_GRAPH_WALK_MOTION`] (`--actor-walk-clip`, with
+    /// `--timeline-walk`): an actor drawn walking its way is posed by the
+    /// walking clip [`walk_clip`] picks instead of its start clip.
+    pub walk: bool,
     /// [`hypotheses::CHAR_GRAPH_SUBGRAPH_FLAG_ONE`]
     /// (`--actor-subgraph-flag-one`, with [`Switches::subgraph`]): a race
     /// whose subgraph entries hold none of flag word 0 without target
@@ -70,7 +74,13 @@ pub struct Switches {
 }
 impl Switches {
     pub fn any(&self) -> bool {
-        self.start || self.subgraph || self.folder || self.cycle || self.sit || self.flag_one
+        self.start
+            || self.subgraph
+            || self.folder
+            || self.cycle
+            || self.sit
+            || self.flag_one
+            || self.walk
     }
     /// Turns on the switch a command-line flag names; `false` for any
     /// other argument.
@@ -82,6 +92,7 @@ impl Switches {
             "--actor-start-clip-loop" => &mut self.cycle,
             "--actor-sit-clip" => &mut self.sit,
             "--actor-subgraph-flag-one" => &mut self.flag_one,
+            "--actor-walk-clip" => &mut self.walk,
             _ => return false,
         };
         *slot = true;
@@ -133,6 +144,20 @@ pub struct Refusal {
     pub code: &'static str,
     pub detail: String,
     pub steps: Vec<Step>,
+    /// Under the walking clip's search ([`walk_clips`]), the children of a
+    /// blender with [`BLEND_PARAMETRIC_FLAG`] where the walk stopped, each
+    /// to be walked on its own (`GraphBlendBranch`); empty otherwise.
+    pub branches: Vec<Branch>,
+}
+
+/// One child of a blender with [`BLEND_PARAMETRIC_FLAG`] the walking
+/// clip's search follows ([`Refusal::branches`]): the graph file, the
+/// child's generator and the subgraph entry the file was reached by.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Branch {
+    pub file: String,
+    pub object: usize,
+    pub subgraph: Option<Entry>,
 }
 
 fn text(r: &Record, at: usize) -> String {
@@ -399,6 +424,9 @@ struct Walk<'s> {
     ties: u32,
     subgraph: Option<Entry>,
     switches: &'s Switches,
+    /// The walking clip's search: a blender with [`BLEND_PARAMETRIC_FLAG`]
+    /// gives its children as branches instead of refusing.
+    branch: bool,
 }
 impl Walk<'_> {
     fn step(&mut self, file: &str, object: usize, class: &str, how: impl Into<String>) {
@@ -414,6 +442,7 @@ impl Walk<'_> {
             code,
             detail: detail.into(),
             steps: std::mem::take(&mut self.steps),
+            branches: Vec::new(),
         }
     }
 }
@@ -475,6 +504,7 @@ pub fn start_clip(
         ties: 0,
         subgraph: None,
         switches,
+        branch: false,
     };
     if !switches.start {
         return Ok(Err(w.refuse(
@@ -502,7 +532,52 @@ pub fn start_clip(
     };
     let (project, behavior) = chain;
     let file = behavior.clone();
-    walk(vfs, store, actor, &mut w, project, behavior, file, b)
+    walk(vfs, store, actor, &mut w, project, behavior, file, None, b)
+}
+
+/// The walk of [`start_clip`] from the generator `object` of graph file
+/// `file` instead of a root, with the race's `project` and `behavior` and
+/// the subgraph entry `subgraph` the file was reached by (for the clip's
+/// folder): the same readings, the same refusals; with `branch` a blender
+/// with [`BLEND_PARAMETRIC_FLAG`] stops the walk with its children as
+/// [`Refusal::branches`] (`GraphBlendBranch`).
+#[allow(clippy::too_many_arguments)]
+pub fn clip_from(
+    vfs: &Vfs,
+    store: &Store,
+    actor: &Actor<'_>,
+    switches: &Switches,
+    project: &str,
+    behavior: &str,
+    file: &str,
+    object: usize,
+    subgraph: Option<Entry>,
+    branch: bool,
+    b: &Budget,
+) -> Result<std::result::Result<StartClip, Refusal>> {
+    let mut w = Walk {
+        steps: Vec::new(),
+        rules: BTreeSet::new(),
+        ties: 0,
+        subgraph,
+        switches,
+        branch,
+    };
+    w.rules.insert(hypotheses::CHAR_GRAPH_START);
+    if w.subgraph.is_some() {
+        w.rules.insert(hypotheses::CHAR_GRAPH_SUBGRAPH);
+    }
+    walk(
+        vfs,
+        store,
+        actor,
+        &mut w,
+        project.to_string(),
+        behavior.to_string(),
+        file.to_string(),
+        Some(object),
+        b,
+    )
 }
 
 /// The walk from the root of graph file `file` down to a clip (see the
@@ -517,6 +592,7 @@ fn walk(
     project: String,
     behavior: String,
     mut file: String,
+    mut start: Option<usize>,
     b: &Budget,
 ) -> Result<std::result::Result<StartClip, Refusal>> {
     let mut files = 0usize;
@@ -541,7 +617,11 @@ fn walk(
                 "none",
             )
         })?;
-        let Some(mut at) = hk::BehaviorGraph::read(&c, g, &file, 0)?.root else {
+        let root = match start.take() {
+            Some(o) => Some(o),
+            None => hk::BehaviorGraph::read(&c, g, &file, 0)?.root,
+        };
+        let Some(mut at) = root else {
             return Ok(Err(
                 w.refuse("GraphNoRoot", format!("{file}: no root generator"))
             ));
@@ -610,6 +690,25 @@ fn walk(
                 hk::Node::Blender {
                     flags, children, ..
                 } => {
+                    if flags & BLEND_PARAMETRIC_FLAG != 0 && w.branch {
+                        let mut r = w.refuse(
+                            "GraphBlendBranch",
+                            format!(
+                                "blender flag word {flags:#06x}: its {} children walked each",
+                                children.len()
+                            ),
+                        );
+                        for ch in &children {
+                            if let Some(g) = ch.generator {
+                                r.branches.push(Branch {
+                                    file: file.clone(),
+                                    object: g,
+                                    subgraph: w.subgraph.clone(),
+                                });
+                            }
+                        }
+                        return Ok(Err(r));
+                    }
                     if flags & BLEND_PARAMETRIC_FLAG != 0 {
                         return Ok(Err(w.refuse(
                             "GraphBlendFlag",
@@ -790,6 +889,210 @@ fn walk(
     }
 }
 
+/// Most walks the walking clip's search makes from one start path.
+pub const WALK_SEARCH_MOST: usize = 256;
+
+/// One clip the walking clip's search reached ([`walk_clips`]): the clip
+/// and its generator, the start path's step of the machine, the
+/// transition's event index and target state.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct WalkCandidate {
+    pub clip: String,
+    pub generator: hk::ClipGenerator,
+    pub step: usize,
+    pub event: i32,
+    pub to_state: i32,
+}
+
+/// The clips [`hypotheses::CHAR_GRAPH_WALK_MOTION`] looks at for an actor
+/// whose start clip walk reached `start`: for each state machine on that
+/// walk's path, each transition out of the state the walk took there
+/// (the state's own and the machine's wildcards) that links no condition
+/// and leads to another state, the clips the start clip readings reach
+/// from the target state's generator, every child of a blender with
+/// [`BLEND_PARAMETRIC_FLAG`] walked on its own ([`clip_from`] with
+/// `branch`); each clip once, in path order. No event or state is chosen
+/// by its name. The second value counts the walks refused.
+pub fn walk_clips(
+    vfs: &Vfs,
+    store: &Store,
+    actor: &Actor<'_>,
+    switches: &Switches,
+    start: &StartClip,
+    b: &Budget,
+) -> Result<(Vec<WalkCandidate>, usize)> {
+    let mut out: Vec<WalkCandidate> = Vec::new();
+    let mut refused = 0usize;
+    let mut walks = 0usize;
+    let mut swap_seen = false;
+    for (si, step) in start.steps.iter().enumerate() {
+        if step.class == hk::SWAP_GENERATOR {
+            swap_seen = true;
+            continue;
+        }
+        if step.class != hk::STATE_MACHINE {
+            continue;
+        }
+        let Some(taken) = step
+            .how
+            .strip_prefix("start state ")
+            .and_then(|x| x.parse::<i32>().ok())
+        else {
+            continue;
+        };
+        let scope = b.child();
+        let bytes = vfs.read(&step.file, &scope)?;
+        let c = hk::Container::read(&bytes, &step.file, 0, &scope)?;
+        let hk::Node::Machine(m) = hk::Node::read(&c, step.object, &step.file, 0, &scope)? else {
+            continue;
+        };
+        let Some(state) = hk::machine_state(&c, &m, taken, &step.file, 0)? else {
+            continue;
+        };
+        let mut ts = Vec::new();
+        for t in [state.transitions, m.wildcards].into_iter().flatten() {
+            ts.extend(hk::transitions(&c, t, &step.file, 0, &scope)?);
+        }
+        let subgraph = if swap_seen {
+            start.subgraph.clone()
+        } else {
+            None
+        };
+        for t in ts {
+            if t.condition.is_some() || t.to_state == taken {
+                continue;
+            }
+            let Some(target) = hk::machine_state(&c, &m, t.to_state, &step.file, 0)? else {
+                continue;
+            };
+            let Some(g) = target.generator else { continue };
+            let mut queue = vec![Branch {
+                file: step.file.clone(),
+                object: g,
+                subgraph: subgraph.clone(),
+            }];
+            while let Some(at) = queue.pop() {
+                walks += 1;
+                if walks > WALK_SEARCH_MOST {
+                    return Ok((out, refused));
+                }
+                match clip_from(
+                    vfs,
+                    store,
+                    actor,
+                    switches,
+                    &start.project,
+                    &start.behavior,
+                    &at.file,
+                    at.object,
+                    at.subgraph,
+                    true,
+                    b,
+                )? {
+                    Ok(x) => {
+                        if !out.iter().any(|o| o.clip == x.clip) {
+                            out.push(WalkCandidate {
+                                clip: x.clip,
+                                generator: x.generator,
+                                step: si,
+                                event: t.event,
+                                to_state: t.to_state,
+                            });
+                        }
+                    }
+                    Err(r) if r.code == "GraphBlendBranch" => {
+                        // Children in stored order: the queue pops the last.
+                        queue.extend(r.branches.into_iter().rev());
+                    }
+                    Err(_) => refused += 1,
+                }
+            }
+        }
+    }
+    Ok((out, refused))
+}
+
+/// The walking clip [`hypotheses::CHAR_GRAPH_WALK_MOTION`] picks: of the
+/// [`walk_clips`] whose generator's mode is 1 (looped) and whose gait
+/// (`gait_of`, the caller's reading of the clip's bones:
+/// `crate::actor::gait::read`) is a gait (`Gait::refused` none), the one
+/// whose ground speed is nearest `speed` (the first of equal ones), played
+/// at the rate that keeps a standing foot still at `speed`
+/// (`Gait::rate`), refused outside `gait::RATE_LEAST` to `RATE_MOST`.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WalkClip {
+    pub clip: String,
+    pub generator: hk::ClipGenerator,
+    pub gait: crate::actor::gait::Gait,
+    /// Clip seconds a run second.
+    pub rate: f64,
+    /// The candidates looked at, the walks refused, the gaits among them.
+    pub looked: usize,
+    pub refused: usize,
+    pub gaits: usize,
+    pub step: usize,
+    pub event: i32,
+    pub to_state: i32,
+}
+
+pub fn walk_clip(
+    candidates: &[WalkCandidate],
+    refused: usize,
+    speed: f64,
+    gait_of: &mut dyn FnMut(&str) -> std::result::Result<crate::actor::gait::Gait, String>,
+) -> std::result::Result<WalkClip, String> {
+    use crate::actor::gait;
+    let mut best: Option<(f64, WalkClip)> = None;
+    let mut gaits = 0usize;
+    for c in candidates {
+        if c.generator.mode != 1 {
+            continue;
+        }
+        let Ok(g) = gait_of(&c.clip) else { continue };
+        if g.refused().is_some() {
+            continue;
+        }
+        gaits += 1;
+        let off = (g.speed() - speed).abs();
+        if best.as_ref().is_some_and(|(b, _)| *b <= off) {
+            continue;
+        }
+        let rate = g.rate(speed);
+        best = Some((
+            off,
+            WalkClip {
+                clip: c.clip.clone(),
+                generator: c.generator.clone(),
+                gait: g,
+                rate,
+                looked: candidates.len(),
+                refused,
+                gaits: 0,
+                step: c.step,
+                event: c.event,
+                to_state: c.to_state,
+            },
+        ));
+    }
+    let Some((_, mut w)) = best else {
+        return Err(format!(
+            "none of the {} clips looked at ({refused} walks refused) is a looped gait",
+            candidates.len()
+        ));
+    };
+    w.gaits = gaits;
+    if !(gait::RATE_LEAST..=gait::RATE_MOST).contains(&w.rate) {
+        return Err(format!(
+            "the nearest gait's ground speed {:.1} asks a rate of {:.2} (outside {} to {})",
+            w.gait.speed(),
+            w.rate,
+            gait::RATE_LEAST,
+            gait::RATE_MOST
+        ));
+    }
+    Ok(w)
+}
+
 /// The subgraph entry [`hypotheses::CHAR_GRAPH_FURNITURE`] picks for a
 /// furniture's keywords: an entry of flag word 2 without actor keywords
 /// whose target keywords all are the furniture's, the one with the most; a
@@ -842,6 +1145,7 @@ pub fn furniture_clip(
         ties: 0,
         subgraph: None,
         switches,
+        branch: false,
     };
     if !(switches.start && switches.sit) {
         return Ok(Err(w.refuse(
@@ -899,7 +1203,7 @@ pub fn furniture_clip(
         format!("subgraph entry {} of {}", e.index, entries.len()),
     );
     w.subgraph = Some(e);
-    walk(vfs, store, actor, &mut w, project, behavior, file, b)
+    walk(vfs, store, actor, &mut w, project, behavior, file, None, b)
 }
 
 /// The project, character and graph files of a project text (under

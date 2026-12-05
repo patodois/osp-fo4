@@ -7,6 +7,7 @@
 //! the data does not settle is left out with its reasons. Nothing here
 //! evaluates levels, chances or conditions.
 pub mod clip;
+pub mod gait;
 pub mod pose;
 #[cfg(test)]
 mod tests;

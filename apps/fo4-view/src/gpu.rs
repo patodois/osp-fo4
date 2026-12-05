@@ -1597,7 +1597,7 @@ fn animate_cast(
     let (Some(mut play), Some(second)) = (play, playing.2.cast_second) else {
         return;
     };
-    crate::clip::animate_cast(second, &mut play, &mut meshes);
+    crate::clip::animate_cast(second, &playing.2.walk_starts, &mut play, &mut meshes);
 }
 
 /// Bevy pose of a free-fly state, through the same `look_at` as the CPU.
