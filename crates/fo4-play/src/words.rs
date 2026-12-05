@@ -2157,7 +2157,7 @@ pub fn blocked_with_way(cue: String, aim: Option<&str>, round: Option<&str>) -> 
         },
         // A shut gate the way goes through (since the fifty-eighth round,
         // `play_door_shut_open_said_v1`): to open it, nothing after.
-        (Some(r), _) if r == crate::walker::GATE_OPEN => format!("{cue} - {r}"),
+        (Some(r), _) if r.starts_with(crate::walker::GATE_OPEN) => format!("{cue} - {r}"),
         (Some(r), w) => {
             let first = if r.starts_with("on the") {
                 format!("go round {r}")

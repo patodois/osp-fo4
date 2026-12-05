@@ -1226,6 +1226,7 @@ mod tests {
                 open,
                 from: 0.0,
                 keyed: false,
+                aim: None,
             }),
         };
         for (open, want) in [

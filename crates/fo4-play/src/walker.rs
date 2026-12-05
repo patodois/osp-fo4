@@ -669,6 +669,28 @@ pub struct GateStep {
     /// Turns said as a person keys them (`play_door_gap_keyed_v1`,
     /// [`keyed_turn_class`]: no `turn sharp`).
     pub keyed: bool,
+    /// A shut gate ([`GateStep::open`], since the sixty-second round):
+    /// when the activation ray from the eye as it looks now meets no part
+    /// of the gate within the reach, the least turn (degrees, left
+    /// positive) whose ray does at the same pitch ([`Walker::gate_aim`]);
+    /// `None` when the ray meets it already, or no turn within
+    /// [`GATE_AIM_MOST`] does.
+    pub aim: Option<f64>,
+}
+
+/// The most degrees each side [`Walker::gate_aim`] turns the activation
+/// ray to find a shut gate.
+pub const GATE_AIM_MOST: i32 = 90;
+
+/// The words of a shut gate's aim ([`GateStep::aim`]): `look a little
+/// left to it first` (a turn up to 22.5 degrees), `look left to it first`.
+pub fn gate_aim_words(turn: f64) -> String {
+    let lr = if turn > 0.0 { "left" } else { "right" };
+    if turn.abs() <= 22.5 {
+        format!("look a little {lr} to it first")
+    } else {
+        format!("look {lr} to it first")
+    }
 }
 
 /// Where a person keying a gate's words ends ([`Walker::gate_keyed`]):
@@ -764,10 +786,14 @@ impl GateStep {
     /// ([`GAP_NOT_THROUGH`]).
     pub fn words(&self, heading: f64, not_through: bool, middle_units: f64) -> String {
         if self.open {
+            let open = match self.aim {
+                Some(t) => format!("{GATE_OPEN} ({})", gate_aim_words(t)),
+                None => GATE_OPEN.to_string(),
+            };
             return if not_through {
-                format!("{GATE_OPEN}, {GAP_NOT_THROUGH}")
+                format!("{open}, {GAP_NOT_THROUGH}")
             } else {
-                GATE_OPEN.to_string()
+                open
             };
         }
         let rel = |to: f64, from: f64| (to - from + 180.0).rem_euclid(360.0) - 180.0;
@@ -3587,6 +3613,7 @@ impl Walker {
                     open: false,
                     from: facing,
                     keyed,
+                    aim: None,
                 }),
             };
         // `play_door_gap_keyed_v1`: the words said from the facing, keyed
@@ -4030,8 +4057,37 @@ impl Walker {
                 open: true,
                 from: facing,
                 keyed: false,
+                aim: self.gate_aim(&k),
             }),
         })
+    }
+
+    /// [`GateStep::aim`]: when the activation ray from the eye as it
+    /// looks now (heading and pitch, within the reach `--play-reach`
+    /// gives) meets no part of door `k`, the least turn left or right
+    /// (whole degrees, up to [`GATE_AIM_MOST`]; the left one first of
+    /// equal turns) whose ray at the same pitch meets it. The 57th G's
+    /// person was held at the blue gate shut, told to press E, and the
+    /// ray from where the person looked passed through the gate between
+    /// its parts (no turn from 17 degrees right to 1 degree left of that
+    /// facing met it); 2 degrees left did. A viewer policy of the line's
+    /// words; reading only.
+    pub fn gate_aim(&self, k: &FormKey) -> Option<f64> {
+        let reach = self.opts.reach.filter(|r| *r > 0.0)?;
+        let k = norm(k);
+        let (h, p) = self.looking();
+        let meets = |turn: f64| {
+            self.ray_toward(h + turn, p, reach)
+                .and_then(|r| r.2)
+                .and_then(|hit| hit.reference)
+                .is_some_and(|r| norm(&r) == k)
+        };
+        if meets(0.0) {
+            return None;
+        }
+        (1..=GATE_AIM_MOST)
+            .flat_map(|d| [f64::from(d), -f64::from(d)])
+            .find(|t| meets(*t))
     }
 
     /// Whether the person's activation opens door `k` now: its leaf as
@@ -5104,10 +5160,39 @@ impl Walker {
 
     /// The eye, the look and what the activation's ray meets from there.
     fn ray(&self) -> Option<([f64; 3], [f64; 3], Option<pick::Hit>)> {
+        self.ray_along(self.controls.look(), self.opts.reach.unwrap_or(0.0))
+    }
+
+    /// What the activation ray would meet from the eye along `heading`
+    /// and `pitch` (degrees, as [`crate::input::Controls`] reads them)
+    /// within `reach`: the eye, the direction and the hit (measurement:
+    /// the shut-gate keyed check asks where E would meet the gate).
+    pub fn ray_toward(
+        &self,
+        heading: f64,
+        pitch: f64,
+        reach: f64,
+    ) -> Option<([f64; 3], [f64; 3], Option<pick::Hit>)> {
+        let c = crate::input::Controls {
+            heading,
+            pitch,
+            ..Default::default()
+        };
+        self.ray_along(c.look(), reach)
+    }
+
+    /// The facing and pitch the walker looks with now (degrees).
+    pub fn looking(&self) -> (f64, f64) {
+        (self.controls.heading, self.controls.pitch)
+    }
+
+    fn ray_along(
+        &self,
+        dir: [f64; 3],
+        reach: f64,
+    ) -> Option<([f64; 3], [f64; 3], Option<pick::Hit>)> {
         let c = self.character.as_ref()?;
         let eye = c.eye();
-        let dir = self.controls.look();
-        let reach = self.opts.reach.unwrap_or(0.0);
         let vis = &self.visibility;
         let live = &self.live;
         let first_met = self.opts.first_met;
@@ -8214,6 +8299,53 @@ mod tests {
     /// that does not cross the gate, that it does not go through, then the
     /// way's piece. A shut gate the activation does not open, or the
     /// switch off: answered as any other hold.
+    /// A shut gate the person opens, the walker held at it (the sixty-second
+    /// round, the 57th G's driveway hold). In this made-up gate the leaf
+    /// as stored is no part the activation ray meets; its posts are. Looking
+    /// at a post, `press E to open it` alone; looking at the gate's middle,
+    /// where the ray meets no part of the door within the reach, the words
+    /// say which way to look first, and the turn they give makes the ray
+    /// meet it.
+    #[test]
+    fn a_shut_gate_out_of_the_rays_way_is_told_where_to_look() {
+        let shut = Options {
+            door_gap: true,
+            door_gap_leaf: true,
+            door_shut_open: true,
+            reach: Some(150.0),
+            ..Options::default()
+        };
+        let (mut w, feet) = open_gate(true, shut, [980.0, 10.0], 3, [1.0, 0.0]);
+        w.opens.push(key(7));
+        w.controls.pitch = -20.0;
+        w.controls.heading = 0.0;
+        let turn = w.gate_aim(&key(7)).expect("a turn");
+        assert!(turn > 0.0 && turn < 90.0, "{turn}");
+        let g = w.go_round(feet, [1.0, 0.0], None, None).expect("told");
+        assert_eq!(g.gate.and_then(|s| s.aim), Some(turn));
+        assert_eq!(g.words(), format!("{GATE_OPEN} (look left to it first)"));
+        let line = crate::words::blocked_with_way(
+            "blocked - ahead (a door)".into(),
+            None,
+            Some(&g.words()),
+        );
+        assert_eq!(
+            line,
+            "blocked - ahead (a door) - press E to open it (look left to it first)"
+        );
+        // Turned as told, the ray meets it: the words alone.
+        w.controls.heading += turn;
+        assert_eq!(w.gate_aim(&key(7)), None);
+        let g = w.go_round(feet, [1.0, 0.0], None, None).expect("told");
+        assert_eq!(g.words(), GATE_OPEN);
+        // Without a reach nothing is said of the aim.
+        w.controls.heading = 0.0;
+        w.opts.reach = None;
+        assert_eq!(w.gate_aim(&key(7)), None);
+        assert_eq!(gate_aim_words(2.0), "look a little left to it first");
+        assert_eq!(gate_aim_words(-40.0), "look right to it first");
+    }
+
     #[test]
     fn a_shut_gate_the_person_opens_is_told_to_open_it() {
         let shut = Options {

@@ -4061,6 +4061,25 @@ nothing and the walk stays held (crossed: never). The line says `press E to open
 Not changed this round (time-boxed): whether the ray passes over the gate's top or between its pickets at that
 facing, and whether the line should name where to look or the reach should take the holding door, are next.
 
+### The blue gate shut, where to look (the round-62 step)
+
+**Why the key met nothing.** The shut-gate keyed check now also says, when the key meets nothing, the eye, the look,
+what the ray meets farther and which facings meet the door (`route_walk`, `FO4_ROUTE_WALK_SHUT_KEYED`). At the 57th
+G's driveway hold (record 2860.8 s) the eye stands 17 units off the gate's line looking 205.8 degrees, pitch -18.4,
+reach 150; that ray passes through the gate between its parts and meets another reference at 387 units. Of the 181
+facings 90 degrees each side at that pitch, 162 meet the door within the reach; the 19 that do not run from 17
+degrees right to 1 degree left of the person's facing, around it. At pitch 0 none does (the ray passes over the
+gate). At the 58th's two holds the person's own facing meets it (14 and 22 units).
+
+**The line says where to look** (`Walker::gate_aim`, `GateStep::aim`, a viewer policy of the line's words; the run is
+unchanged). When the walker is held at a shut gate the person opens and the ray from the eye as it looks now meets
+no part of the gate within `--play-reach`, the line adds the least turn (whole degrees, left first of equal turns, up
+to 90 each side) whose ray at the same pitch meets it: `press E to open it (look a little left to it first)` (a turn
+of up to 22.5 degrees; `look left to it first` beyond). The keyed check turns as the line says before E. At the
+57th G's hold the line says `look a little left` (2 degrees), the key then meets the gate at 26 units, E opens it and
+the walk crosses the gap's line 35 units from its middle: it passes. The 58th's two holds say nothing more and pass
+as before (14 and 22 units; crossings 46 and 53 along).
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;

@@ -72,7 +72,7 @@
 use fo4_core::{Budget, Manifest};
 use fo4_play::input::{Command, Event, Script};
 use fo4_play::options::Play;
-use fo4_play::{route, walker, walker::Walker, Driver, Next, View};
+use fo4_play::{pick, route, walker, walker::Walker, Driver, Next, View};
 use std::cell::RefCell;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -1223,10 +1223,13 @@ impl Follow {
                 if let Some((door, a, b)) = shut {
                     let (sn, cs) = head.to_radians().sin_cos();
                     let way = self.way.clone();
-                    let words = self
-                        .walker
-                        .go_round_with(feet, [cs, sn], None, way.as_deref(), false)
-                        .map_or("none".to_string(), |g| g.words());
+                    let round =
+                        self.walker
+                            .go_round_with(feet, [cs, sn], None, way.as_deref(), false);
+                    let words = round.as_ref().map_or("none".to_string(), |g| g.words());
+                    // The line's aim (since the sixty-second round): the
+                    // person looks that way first, as told.
+                    let aim_turn = round.as_ref().and_then(|g| g.gate).and_then(|g| g.aim);
                     let u = [b[0] - a[0], b[1] - a[1]];
                     let l = u[0].hypot(u[1]).max(1e-9);
                     let n = [-u[1] / l, u[0] / l];
@@ -1254,9 +1257,87 @@ impl Follow {
                             )
                         });
                         say(&self.lines, format!("E: the key meets {aim}"));
+                        if let Some(turn) = aim_turn {
+                            let (h0, p0) = self.walker.looking();
+                            let reach = self.walker.options().reach.unwrap_or(0.0);
+                            let met = self
+                                .walker
+                                .ray_toward(h0 + turn, p0, reach)
+                                .and_then(|r| r.2)
+                                .map_or("nothing".to_string(), |h| {
+                                    format!(
+                                        "{} at {:.0} units",
+                                        h.reference
+                                            .as_ref()
+                                            .map_or("-".to_string(), fo4_scene::timeline::key_text),
+                                        h.distance
+                                    )
+                                });
+                            say(
+                                &self.lines,
+                                format!("E: as the line says, turned {turn:.0} degrees first (left positive): the key meets {met}"),
+                            );
+                        }
+                        // Where E would meet the gate from here (the
+                        // sixty-second round's measurement): the eye, the
+                        // look, the gap's ends, what the ray meets farther,
+                        // and the facings (pitch as now, and level) whose
+                        // ray meets this door within the reach.
+                        let reach = self.walker.options().reach.unwrap_or(0.0);
+                        let (h0, p0) = self.walker.looking();
+                        let text = |h: Option<pick::Hit>| {
+                            h.map_or("nothing".to_string(), |h| {
+                                format!(
+                                    "{} at {:.0}",
+                                    h.reference
+                                        .as_ref()
+                                        .map_or("-".to_string(), fo4_scene::timeline::key_text),
+                                    h.distance
+                                )
+                            })
+                        };
+                        if let Some((eye, dir, far)) = self.walker.ray_toward(h0, p0, 2000.0) {
+                            say(
+                                &self.lines,
+                                format!(
+                                    "E: eye {:.1},{:.1},{:.1} look {h0:.1} pitch {p0:.1} dir {:.3},{:.3},{:.3}; gap {:.1},{:.1},{:.1} to {:.1},{:.1},{:.1}; reach {reach:.0}; within 2000 the ray meets {}",
+                                    eye[0], eye[1], eye[2], dir[0], dir[1], dir[2],
+                                    a[0], a[1], a[2], b[0], b[1], b[2], text(far)
+                                ),
+                            );
+                        }
+                        for pitch in [p0, 0.0] {
+                            let meets: Vec<f64> = (-90..=90)
+                                .map(|d| h0 + f64::from(d))
+                                .filter(|h| {
+                                    self.walker.ray_toward(*h, pitch, reach).is_some_and(|r| {
+                                        r.2.and_then(|x| x.reference)
+                                            .is_some_and(|k| fo4_scene::timeline::norm(&k) == door)
+                                    })
+                                })
+                                .collect();
+                            say(
+                                &self.lines,
+                                format!(
+                                    "E: at pitch {pitch:.0} the ray meets the door within {reach:.0} at {} of 181 facings ({})",
+                                    meets.len(),
+                                    meets
+                                        .iter()
+                                        .map(|h| format!("{:.0}", h - h0))
+                                        .collect::<Vec<_>>()
+                                        .join(" ")
+                                ),
+                            );
+                        }
                         k.track.push(feet);
                         // E, then W half a second later (the gate seen
                         // to open), held for `through the gate`'s time.
+                        if let Some(turn) = aim_turn {
+                            self.walker.push_command(Event {
+                                t,
+                                command: Command::Turn(turn),
+                            });
+                        }
                         for command in [Command::Key(Key::Forward, false), Command::Activate] {
                             self.walker.push_command(Event { t, command });
                         }
