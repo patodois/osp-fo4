@@ -34,7 +34,8 @@ if (-not (Test-Path -LiteralPath $View)) { throw "No viewer at ${View}: build it
 $dataDir = Find-FO4Data $Data
 $session = Join-Path $RepoRoot "build\play\$Name"
 New-Item -ItemType Directory -Force (Join-Path $session 'out') | Out-Null
-$dataJson = $dataDir -replace '\\', '/'
+# The same path in the manifest as on the command line, escaped for JSON.
+$dataJson = $dataDir.Replace('\', '\\')
 
 $lines = @(Read-ArgLines (Resolve-Path -LiteralPath $LocalArgs).Path | ForEach-Object { $_.Replace('@DATA@', $dataDir) })
 $local = New-Object System.Collections.Generic.List[string]

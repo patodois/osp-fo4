@@ -6,7 +6,7 @@ Builds what play.ps1 and replay.ps1 run: the window (apps\fo4-view, release, --f
 build.ps1 [-Jobs N]
 Needs Rust (rustup, the MSVC toolchain) and the Visual Studio Build Tools' C++ workload. The window goes to
 target\fo4-view\release\fo4-view.exe and play_run to target\release\examples\play_run.exe. The first build fetches
-the crates and takes a long time (on a two-core machine about an hour); later builds are quicker.
+the crates and takes a long time (about half an hour on a two-core machine); later builds are quicker.
 #>
 param([int]$Jobs = 0)
 $ErrorActionPreference = 'Stop'
