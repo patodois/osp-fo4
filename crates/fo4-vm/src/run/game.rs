@@ -266,10 +266,16 @@ pub(super) fn new_game(
         (then.location_parents, "Location.IsChild answers from the chain of the other location's parent locations (--location-parents)"),
         (then.timers_per_timer, "the timer budget counts per timer; a timer that used it up is dropped when it comes due again (--timers-per-timer)"),
         (!then.actor_values.is_empty(), "the caller assumes actor values (--assume-actor-value)"),
+        (then.faction_ranks, "GetFactionRank answers the rank the actor's base lists or the run's SetFactionRank gave (--faction-ranks)"),
+        (then.base_sex, "ActorBase.GetSex on an untemplated actor base answers its ACBS bit 0 (--base-sex)"),
+        (then.perks_actors, "HasPerk on a placed actor answers from its base record's perk list unless the run changed its perks (--perks-actors)"),
     ] {
         if on {
             bump(&mut c, format!("switch: {what}"));
         }
+    }
+    for l in settings.cond.0.describe_state() {
+        bump(&mut c, format!("switch: condition {l}"));
     }
     if then.anim[2] {
         host.graphs = Some(Box::new(VfsGraphs {
@@ -330,6 +336,9 @@ pub(super) fn new_game(
     vm.world.runstate.inventory.counts_added = then.item_added_counts;
     vm.world.runstate.perks = then.perks_base;
     vm.world.runstate.factions = then.factions_base;
+    vm.world.runstate.faction_rank_native = then.faction_ranks;
+    vm.world.runstate.base_sex = then.base_sex;
+    vm.world.runstate.perks_actors = then.perks_actors;
     vm.world.quests.created_refs = then.alias_created;
     vm.world.quests.external_fills = then.alias_external;
     vm.world.scenes.line_scripts = then.line_script_events;
@@ -2392,4 +2401,48 @@ pub(super) fn items_report(
             let _ = writeln!(names, "    {d}");
         }
     }
+}
+
+/// The state readings of a new-game run that the stage sweep also takes
+/// (each fresh interpreter starts with them), with their census lines.
+pub(super) fn sweep_state_switches(then: &Then) -> [(bool, &'static str); 15] {
+    [
+        (then.player_base_object, "the player's base object natives answer the caller's player base (--player-base-object)"),
+        (then.global_values, "a global the run sets answers its new value (--global-values)"),
+        (then.global_value_undetermined, "a global set to an undetermined value answers undetermined until a known value is set (--global-value-undetermined)"),
+        (then.lock_state, "IsLocked answers the run's Lock calls, before any whether the record stores a lock (--lock-state)"),
+        (then.activation_state, "IsActivationBlocked answers the run's BlockActivation calls, false before any (--activation-state)"),
+        (then.perks_base, "HasPerk on the player answers from its base record's perk list and the run's perk changes (--perks-base)"),
+        (then.factions_base, "IsInFaction answers from the actor's base record's faction list and the run's faction changes (--factions-base)"),
+        (then.faction_ranks, "GetFactionRank answers the rank the actor's base lists or the run's SetFactionRank gave (--faction-ranks)"),
+        (then.base_sex, "ActorBase.GetSex on an untemplated actor base answers its ACBS bit 0 (--base-sex)"),
+        (then.perks_actors, "HasPerk on a placed actor answers from its base record's perk list unless the run changed its perks (--perks-actors)"),
+        (then.keywords_records, "HasKeyword answers from the base's and its race's keywords (--keywords-records)"),
+        (then.keywords_runtime, "HasKeyword answers the run's AddKeyword and RemoveKeyword (--keywords-runtime)"),
+        (then.dead_state, "IsDead on an actor the run killed answers true (--dead-state)"),
+        (then.collection_fills, "a collection alias holds the distinct references of its location's rows (--collection-location-refs)"),
+        (then.collection_unfilled_empty, "a collection alias that stores no fill data starts empty (--collection-unfilled-empty)"),
+    ]
+}
+
+/// Applies [`sweep_state_switches`]' readings to a fresh interpreter of
+/// the stage sweep.
+pub(super) fn sweep_state_readings(vm: &mut Vm<'_>, then: &Then, base_object: Option<FormKey>) {
+    if then.player_base_object {
+        vm.world.player_base_object = base_object;
+    }
+    vm.world.runstate.globals = then.global_values;
+    vm.world.runstate.undetermined_values = then.global_value_undetermined;
+    vm.world.runstate.locks = then.lock_state;
+    vm.world.runstate.activation = then.activation_state;
+    vm.world.runstate.perks = then.perks_base;
+    vm.world.runstate.factions = then.factions_base;
+    vm.world.runstate.faction_rank_native = then.faction_ranks;
+    vm.world.runstate.base_sex = then.base_sex;
+    vm.world.runstate.perks_actors = then.perks_actors;
+    vm.world.keywords.records = then.keywords_records;
+    vm.world.keywords.runtime = then.keywords_runtime;
+    vm.world.fights.dead_state = then.dead_state;
+    vm.world.quests.collection_fills = then.collection_fills;
+    vm.world.quests.collection_unfilled_empty = then.collection_unfilled_empty;
 }

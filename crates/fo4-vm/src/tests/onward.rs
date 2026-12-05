@@ -886,7 +886,7 @@ fn the_new_game_switches_are_refused_by_the_other_modes() {
             &["--timers", "5"][..],
             &["--then", "QS:10"],
             &["--assume-activate", "a.esm:1"],
-            &["--global-values"],
+            &["--lock-events"],
             &["--scene-clock", "5", "--action-after-offset"],
         ] {
             let e = parse(mode, out, extra).unwrap_or_default();
@@ -899,6 +899,13 @@ fn the_new_game_switches_are_refused_by_the_other_modes() {
         );
     }
     assert_eq!(parse("scenes", "o", &["--scene-clock", "5"]), None);
+    // The stage sweep takes the run-state readings (each fresh interpreter
+    // starts with them; the conditions state step); the other modes do not.
+    assert_eq!(parse("stages", "o", &["--global-values"]), None);
+    for mode in ["fragments", "scenes"] {
+        let e = parse(mode, "o", &["--global-values"]).unwrap_or_default();
+        assert!(e.contains("are new-game's"), "{mode}: {e}");
+    }
     assert_eq!(
         parse("new-game", "o", &["--timers", "5", "--then", "QS:10"]),
         None

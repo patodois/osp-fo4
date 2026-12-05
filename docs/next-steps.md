@@ -390,6 +390,17 @@ no cascade instead of 7; `GetContainer` (3) and `IsEquipped` (1) still stop. Ope
 some item open), weapons' weight, encumbrance, respawn and resets, and the measurement batch the spec's last section
 names.
 
+Condition functions and state natives (spec/conditions.md, The state step; mechanics step 3): ten function indexes
+read from the run's state or the records, each behind `--cond-fn-N` and off by default (45 a named placeholder that
+never answers; 46 on the run's dead; 67 and 359 where the subject stands; 70 ACBS bit 0; 71 and 73 faction membership
+and rank; 74 a global the run set; 448 perks; 560 keywords), and `GetFactionRank`, `ActorBase.GetSex` and `HasPerk` on
+an actor (`--faction-ranks`, `--base-sex`, `--perks-actors`); the stage sweep takes the run-state readings. At a new
+game they decide 11 more lists; most of their conditions run on an alias fill's candidate or a story event's subject.
+The quest-start test against the real game stays at 10 and 10 differences with them on.
+Next: a model of the alias fill search (the candidate as run-on 0 over placed references, which the settlement
+parents' find-matching collection also needs), then 1 (distance, 457 lists alone), 561 (ref type, 276) and 426 (voice
+type, 223) on that candidate; and the measurement batch of the thirteen new rows of `spec/hypotheses.tsv`.
+
 Eighteenth-session fixes: the play preset draws the cast with `--actor-template-bits` and `--actor-leveled-seed 1`
 (owner's order; pending, on `docs/unmeasured.md`), and keeps an actor drawn at the walker clear of it
 (`play_cast_kept_clear_of_walker_v1`); a held door's E confirms `held`; the `Go back` cue follows the walker's

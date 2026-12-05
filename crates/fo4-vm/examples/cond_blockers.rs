@@ -10,7 +10,14 @@
 //! cond_blockers MANIFEST OUT.txt [NAMES.txt] [--no-cond-fn-N]... [--no-cond-run-on]
 //!     [--actor-values PLAYER_BASE (--actor-value-role ROLE PLUGIN:OBJECTID)...] [--cond-player-word]
 //!     [--inventories PLAYER_BASE [--item-leveled-seed SEED]]
+//!     [--scene-subject-player] [--player-base PLAYER_BASE] [--cond-fn-N]...
 //! ```
+//!
+//! `--cond-fn-N` turns on the conditions state step's reading of function N
+//! (`fo4_vm::cond::STATE`, `spec/conditions.md`, The state step); the
+//! player's base for those functions is `--player-base` (as
+//! `PLUGIN:OBJECTID`). `--scene-subject-player` reads a scene phase list's
+//! subject as the player (`cond_scene_subject_player_v1`).
 //!
 //! With `--inventories`, function 47 is read from the inventory model at
 //! the start of a new game (`fo4_vm::invstore`), the levels of leveled
@@ -155,7 +162,33 @@ fn run() -> Result<(), E> {
     }
     let player_word = a.iter().any(|x| x == "--cond-player-word");
     a.retain(|x| x != "--cond-player-word");
+    let scene_subject = a.iter().any(|x| x == "--scene-subject-player");
+    a.retain(|x| x != "--scene-subject-player");
+    let mut player_base = None;
+    if let Some(i) = a.iter().position(|x| x == "--player-base") {
+        player_base = Some(
+            a.get(i + 1)
+                .and_then(|k| fo4_vm::player::parse_key(k))
+                .ok_or("--player-base PLUGIN:OBJECTID")?,
+        );
+        a.drain(i..i + 2);
+    }
     let mut sw = Switches::all();
+    let mut bad_state = None;
+    a.retain(
+        |x| match x.strip_prefix("--cond-fn-").map(str::parse::<u16>) {
+            Some(Ok(n)) => {
+                if !sw.state_on(n) {
+                    bad_state = Some(n);
+                }
+                false
+            }
+            _ => true,
+        },
+    );
+    if let Some(n) = bad_state {
+        return Err(format!("--cond-fn-{n}: not a function of the state step").into());
+    }
     a.retain(|x| {
         if let Some(n) = x
             .strip_prefix("--no-cond-fn-")
@@ -209,6 +242,12 @@ fn run() -> Result<(), E> {
     if player_word {
         facts = facts.with_player_word();
     }
+    if scene_subject {
+        facts = facts.with_scene_subject_player();
+    }
+    if let Some(k) = player_base.clone() {
+        facts = facts.with_player_base(k);
+    }
     let av_on = avs.is_some();
     if let Some(mut s) = avs {
         let mut used = BTreeSet::new();
@@ -233,6 +272,7 @@ fn run() -> Result<(), E> {
             format!("lists\t{}\t{}", it.context, tag(&it.host)),
         );
         facts.set_owner(it.owner.clone());
+        facts.set_scene(it.host == *b"SCEN");
         let t = cond::eval_list(&it.list, ctx, &it.file, &mut facts, Combine::OrGroups);
         bump(
             &mut cs.c,
@@ -402,6 +442,7 @@ fn run() -> Result<(), E> {
             }
             // Names file.
             facts.set_owner(it.owner.clone());
+            facts.set_scene(it.host == *b"SCEN");
             let one = cond::eval_condition(c, ctx, &it.file, &mut facts, &mut BTreeSet::new());
             let bb = Budget::new(m.limits.max_memory);
             let label = bind::label(&store, &it.key, &bb).unwrap_or_else(|_| "?".into());
@@ -480,6 +521,17 @@ fn run() -> Result<(), E> {
     }
     if player_word {
         out.push_str("# the first plugin's id 0x14 as a reference word stands for the player (--cond-player-word)\n");
+    }
+    if scene_subject {
+        out.push_str(
+            "# a scene phase list's subject (run-on 0) is the player (--scene-subject-player)\n",
+        );
+    }
+    if player_base.is_some() {
+        out.push_str("# the player's base named for the state step's functions (--player-base)\n");
+    }
+    for l in sw.describe_state() {
+        let _ = writeln!(out, "# {l}");
     }
     out.push_str("\n## lists and outcomes\n");
     for (k, v) in &cs.c {

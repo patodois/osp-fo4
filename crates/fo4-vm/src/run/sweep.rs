@@ -112,9 +112,20 @@ pub(super) fn stages(
     // The actor-value store every stage starts with, when the caller turns
     // it on (`--actor-values`; the same start for each fresh interpreter).
     let player_base = match &then.player_base {
-        Some(e) if then.av_store || then.inventories => Some(npc_by_editor_id(store, &b, e)?),
+        Some(e) if then.av_store || then.inventories || then.player_base_object => {
+            Some(npc_by_editor_id(store, &b, e)?)
+        }
         _ => None,
     };
+    let base_object = player_base.clone().filter(|_| then.player_base_object);
+    for (on, what) in super::game::sweep_state_switches(then) {
+        if on {
+            bump(&mut c, format!("switch: {what}"));
+        }
+    }
+    for l in settings.cond.0.describe_state() {
+        bump(&mut c, format!("switch: condition {l}"));
+    }
     let mut av = super::game::av_setup(store, max, player_base.clone(), then)?;
     for l in super::game::av_census_lines(then) {
         bump(&mut c, l);
@@ -168,6 +179,7 @@ pub(super) fn stages(
                 vm.world.runstate.items = inv.clone();
                 vm.rules.extend(used.iter().copied());
             }
+            super::game::sweep_state_readings(&mut vm, then, base_object.clone());
             let o = quest::quest_object(&mut vm, store, k, &b)?;
             let reply = quest::set_stage(&mut vm, store, o, i32::from(*n));
             bump(&mut c, format!("SetCurrentStageID answer: {reply:?}"));

@@ -331,6 +331,17 @@ pub struct Then {
     /// `IsInFaction` from the actor's base `SNAM` and the run's faction
     /// changes (`actor_faction_base_list_v1`, `--factions-base`).
     pub factions_base: bool,
+    /// `GetFactionRank` from the base's `SNAM` and the run's ranks
+    /// (`actor_faction_rank_base_v1`, `--faction-ranks`, with
+    /// `--factions-base`).
+    pub faction_ranks: bool,
+    /// `ActorBase.GetSex` on an untemplated base from its ACBS bit 0
+    /// (`actor_base_sex_acbs_v1`, `--base-sex`).
+    pub base_sex: bool,
+    /// `HasPerk` on a placed actor from its base's `PRKR`
+    /// (`actor_perk_actor_base_list_v1`, `--perks-actors`, with
+    /// `--perks-base`).
+    pub perks_actors: bool,
     /// A created alias holds a reference the run makes for it
     /// (`quest_alias_created_reference_v1`, `--alias-created-refs`), an
     /// alias filled from another quest's alias what that alias holds when

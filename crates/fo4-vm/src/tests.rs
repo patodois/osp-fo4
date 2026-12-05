@@ -6,6 +6,7 @@ mod anim;
 mod avs;
 mod chain;
 mod cond2;
+mod condstate;
 mod data;
 mod events;
 mod fight;

@@ -27,7 +27,7 @@ use fo4_plugin::typed::Store;
 use std::collections::BTreeMap;
 
 /// The natives this module answers when a switch turns it on.
-pub const NATIVES: [&str; 21] = [
+pub const NATIVES: [&str; 23] = [
     "globalvariable.setvalue",
     "globalvariable.getvalue",
     "objectreference.lock",
@@ -49,6 +49,8 @@ pub const NATIVES: [&str; 21] = [
     "actor.setfactionrank",
     "actor.removefromfaction",
     "actor.removefromallfactions",
+    "actor.getfactionrank",
+    "actorbase.getsex",
 ];
 
 /// The run's held state (kept in [`World`]).
@@ -107,6 +109,20 @@ pub struct RunState {
     pub faction_changes: BTreeMap<(String, String), bool>,
     /// Actors the run's `RemoveFromAllFactions` emptied (keys or `player`).
     pub factions_emptied: std::collections::BTreeSet<String>,
+    /// The ranks the run's `SetFactionRank` gave (actor key or `player`,
+    /// faction key), kept with `factions`.
+    pub faction_ranks: BTreeMap<(String, String), i32>,
+    /// `rules::FACTION_RANK_NATIVE` (`quest_run --faction-ranks`, with
+    /// `factions`).
+    pub faction_rank_native: bool,
+    /// `rules::BASE_SEX_NATIVE` (`quest_run --base-sex`).
+    pub base_sex: bool,
+    /// `rules::PERK_ACTOR_BASE_LIST` (`quest_run --perks-actors`, with
+    /// `perks`).
+    pub perks_actors: bool,
+    /// Actors other than the player whose perks the run's `AddPerk` or
+    /// `RemovePerk` changed (keys), kept with `perks`.
+    pub actor_perks_changed: std::collections::BTreeSet<String>,
     /// The caller's actor values: (holder key or `player`, actor value
     /// key) to the value (`quest_run --assume-actor-value`).
     pub actor_values: BTreeMap<(String, String), f32>,
@@ -147,6 +163,7 @@ impl RunState {
             || !self.item_counts.is_empty()
             || self.perks
             || self.factions
+            || self.base_sex
             || !self.actor_values.is_empty()
             || self.avs.on
             || self.items.on
@@ -384,8 +401,33 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
             }
         }
         "actor.hasperk" if w.runstate.perks => {
-            if receiver_key(c, w).as_deref() != Some("player") {
-                return None;
+            let who = receiver_key(c, w)?;
+            if who != "player" {
+                if !w.runstate.perks_actors {
+                    return None;
+                }
+                let perk = arg_key(c.args.first(), w)?;
+                if w.runstate.actor_perks_changed.contains(&who) {
+                    w.runstate.count(
+                        "perks\tHasPerk on an actor not answered: the run changed its perks",
+                    );
+                    return None;
+                }
+                let k = key_record(&who)?;
+                let base = crate::bind::base_of(store, &k, &Budget::new(max)).ok()??;
+                return match crate::condstate::perks(store, max, &base) {
+                    Ok(list) => {
+                        w.runstate.using(rules::PERK_ACTOR_BASE_LIST);
+                        w.runstate
+                            .count("perks\tHasPerk on an actor answered from its base record");
+                        Some(Reply::Value(Val::Bool(list.contains(&perk))))
+                    }
+                    Err(why) => {
+                        w.runstate
+                            .count(format!("perks\tHasPerk on an actor not answered: {why}"));
+                        None
+                    }
+                };
             }
             let perk = arg_key(c.args.first(), w)?;
             if let Some(v) = w.runstate.player_perks.get(&perk) {
@@ -403,8 +445,15 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
             Some(Reply::Value(Val::Bool(listed.contains(&perk))))
         }
         "actor.addperk" | "actor.removeperk" if w.runstate.perks => {
-            if receiver_key(c, w).as_deref() != Some("player") {
-                return None;
+            match receiver_key(c, w) {
+                Some(k) if k == "player" => {}
+                Some(k) => {
+                    // Not answered, as before; kept so that the actor's
+                    // base list no longer answers for it.
+                    w.runstate.actor_perks_changed.insert(k);
+                    return None;
+                }
+                None => return None,
             }
             let perk = arg_key(c.args.first(), w)?;
             let add = full == "actor.addperk";
@@ -487,6 +536,18 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
             w.runstate
                 .open_factions
                 .remove(&(actor.clone(), faction.clone()));
+            match (member, c.args.get(1)) {
+                (true, Some(Val::Int(r))) if full == "actor.setfactionrank" => {
+                    w.runstate
+                        .faction_ranks
+                        .insert((actor.clone(), faction.clone()), *r);
+                }
+                _ => {
+                    w.runstate
+                        .faction_ranks
+                        .remove(&(actor.clone(), faction.clone()));
+                }
+            }
             w.runstate.using(rules::FACTION_BASE_LIST);
             w.runstate
                 .faction_changes
@@ -508,10 +569,73 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
             let actor = receiver_key(c, w)?;
             w.runstate.using(rules::FACTION_BASE_LIST);
             w.runstate.faction_changes.retain(|(a, _), _| *a != actor);
+            w.runstate.faction_ranks.retain(|(a, _), _| *a != actor);
             w.runstate.open_factions.retain(|(a, _)| *a != actor);
             w.runstate.factions_emptied.insert(actor);
             w.runstate.count("factions\tall left by the run");
             Some(Reply::Value(Val::None))
+        }
+        "actor.getfactionrank" if w.runstate.factions && w.runstate.faction_rank_native => {
+            let actor = receiver_key(c, w)?;
+            let faction = arg_key(c.args.first(), w)?;
+            let pair = (actor.clone(), faction.clone());
+            if w.runstate.open_factions.contains(&pair) {
+                w.runstate
+                    .count("factions\tGetFactionRank not answered: an undetermined rank");
+                return None;
+            }
+            let rank = if let Some(member) = w.runstate.faction_changes.get(&pair) {
+                match (member, w.runstate.faction_ranks.get(&pair)) {
+                    (true, Some(r)) => Some(*r),
+                    _ => None,
+                }
+            } else if w.runstate.factions_emptied.contains(&actor) {
+                None
+            } else {
+                let base = if actor == "player" {
+                    w.player_base_object.clone()?
+                } else {
+                    let k = key_record(&actor)?;
+                    crate::bind::base_of(store, &k, &Budget::new(max)).ok()??
+                };
+                match crate::condstate::faction_ranks(store, max, &base) {
+                    Ok(m) => m.get(&faction).copied(),
+                    Err(why) => {
+                        w.runstate
+                            .count(format!("factions\tGetFactionRank not answered: {why}"));
+                        return None;
+                    }
+                }
+            };
+            let Some(r) = rank else {
+                w.runstate.count(
+                    "factions\tGetFactionRank not answered: not in the faction (the value for no membership is not established)",
+                );
+                return None;
+            };
+            w.runstate.using(rules::FACTION_RANK_NATIVE);
+            w.runstate.count("factions\tGetFactionRank answered");
+            Some(Reply::Value(Val::Int(r)))
+        }
+        "actorbase.getsex" if w.runstate.base_sex => {
+            let base = receiver_key(c, w).as_deref().and_then(key_record)?;
+            if w.player_base_object.as_ref() == Some(&base) {
+                // The player's sex is the caller's (vm_player_base_object_v1).
+                return None;
+            }
+            match crate::condstate::sex(store, max, &base) {
+                Ok(n) => {
+                    w.runstate.using(rules::BASE_SEX_NATIVE);
+                    w.runstate
+                        .count("actor bases\tGetSex answered from ACBS bit 0");
+                    Some(Reply::Value(Val::Int(n as i32)))
+                }
+                Err(why) => {
+                    w.runstate
+                        .count(format!("actor bases\tGetSex not answered: {why}"));
+                    None
+                }
+            }
         }
         "objectreference.getitemcount" => {
             let holder = receiver_key(c, w)?;

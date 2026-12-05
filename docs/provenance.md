@@ -1117,3 +1117,16 @@ read: no public source placing value and weight in it was found. How
 inventories start, how leveled lists choose and how the natives change the
 model are readings kept as pending rules. No editor, definition file, other
 implementation, game executable or game run was opened or searched for.
+
+The conditions state step's readers (`fo4_vm::condstate`,
+[spec/conditions.md](../spec/conditions.md), The state step) read only
+fields this repository had already laid out from our own censuses: an
+actor base's SNAM and PRKR (5 bytes each, counted by `stops_census`), ACBS
+bit 0 ([spec/actor.md](../spec/actor.md)), KWDA of a base and its race
+(`keyword::of_base`), a cell's XLCN and a location's PNAM
+(`chain::is_child`), and placed references' stored positions
+(`track::stored_position`). What the ten condition functions read is
+recognised from prior general knowledge (no public index table was read;
+the function indexes stay bare numbers) and kept as pending rules, one per
+function, each off by default. No editor, definition file, other
+implementation, game executable or game run was opened or searched for.

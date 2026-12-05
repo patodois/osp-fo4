@@ -1493,6 +1493,163 @@ impl Facts for RunFacts<'_, '_> {
             .level(store, max, &cond::holder(who), used)
             .map(|n| n as f32)
     }
+    /// The player's base under `vm_player_base_object_v1`, a placed
+    /// reference's as stored.
+    fn state_base(&mut self, who: &cond::Party) -> Result<FormKey, &'static str> {
+        match who {
+            cond::Party::Player => self
+                .w
+                .player_base_object
+                .clone()
+                .ok_or("the player's base is not named (--player-base-object)"),
+            cond::Party::Record(k) => self.data.base_stored(k),
+        }
+    }
+    /// The run's faction changes first (kept only with `--factions-base`),
+    /// then the base's list.
+    fn faction_rank(
+        &mut self,
+        who: &cond::Party,
+        faction: &str,
+    ) -> Result<Option<i32>, &'static str> {
+        if !self.w.runstate.factions {
+            return Err("the run's faction changes are not kept (--factions-base off)");
+        }
+        let actor = crate::condstate::party_key(who);
+        let pair = (actor.clone(), faction.to_string());
+        let s = &self.w.runstate;
+        if s.open_factions.contains(&pair) {
+            return Err("the run gave the actor an undetermined rank in the faction");
+        }
+        if let Some(member) = s.faction_changes.get(&pair) {
+            return match (member, s.faction_ranks.get(&pair)) {
+                (false, _) => Ok(None),
+                (true, Some(r)) => Ok(Some(*r)),
+                (true, None) => Err("the run's faction change gave no rank"),
+            };
+        }
+        if s.factions_emptied.contains(&actor) {
+            return Ok(None);
+        }
+        let base = self.state_base(who)?;
+        let (store, max) = (self.data.store, self.data.max_memory);
+        Ok(crate::condstate::faction_ranks(store, max, &base)?
+            .get(faction)
+            .copied())
+    }
+    /// The run's `AddPerk` and `RemovePerk` first (kept only with
+    /// `--perks-base`), then the base's list.
+    fn has_perk(&mut self, who: &cond::Party, perk: &str) -> Result<bool, &'static str> {
+        if !self.w.runstate.perks {
+            return Err("the run's perk changes are not kept (--perks-base off)");
+        }
+        let actor = crate::condstate::party_key(who);
+        if *who == cond::Party::Player {
+            if let Some(v) = self.w.runstate.player_perks.get(perk) {
+                return Ok(*v);
+            }
+        } else if self.w.runstate.actor_perks_changed.contains(&actor) {
+            return Err("the run changed the actor's perks");
+        }
+        let base = self.state_base(who)?;
+        let (store, max) = (self.data.store, self.data.max_memory);
+        Ok(crate::condstate::perks(store, max, &base)?.contains(perk))
+    }
+    /// The run's keyword changes first (kept only while a keyword reading
+    /// is on), then the base's and its race's lists.
+    fn has_keyword(&mut self, who: &cond::Party, keyword: &FormKey) -> Result<bool, &'static str> {
+        if !self.w.keywords.on() {
+            return Err(
+                "the run's keyword changes are not kept (--keywords-records and --keywords-runtime off)",
+            );
+        }
+        let (store, max) = (self.data.store, self.data.max_memory);
+        let o = match who {
+            cond::Party::Player => self.w.player,
+            cond::Party::Record(k) => {
+                record_object(self.w, store, k, "objectreference", &Budget::new(max)).ok()
+            }
+        };
+        if let Some(o) = o {
+            let kw = bind::record_key(keyword);
+            if let Some(v) = self.w.keywords.changes.get(&o).and_then(|m| m.get(&kw)) {
+                if !self.w.keywords.runtime {
+                    return Err("the run changed that keyword (--keywords-runtime off)");
+                }
+                return Ok(*v);
+            }
+            if self.w.keywords.open.contains(&o) {
+                return Err("the run changed an undetermined keyword on the actor");
+            }
+        }
+        let base = self.state_base(who)?;
+        crate::condstate::base_has_keyword(store, max, &base, keyword)
+    }
+    /// An actor the run killed (`--dead-state`).
+    fn state_dead(&mut self, who: &cond::Party) -> Result<bool, &'static str> {
+        if !self.w.fights.dead_state {
+            return Err("the run's deaths are not kept (--dead-state off)");
+        }
+        let (store, max) = (self.data.store, self.data.max_memory);
+        let o = match who {
+            cond::Party::Player => self.w.player,
+            cond::Party::Record(k) => {
+                record_object(self.w, store, k, "actor", &Budget::new(max)).ok()
+            }
+        };
+        match o {
+            Some(o) if self.w.fights.dead.contains(&o) => Ok(true),
+            _ => Err("the run raised no death of the actor: whether it lives is not in the state"),
+        }
+    }
+    /// Where the world model places a party (`crate::track::spot`): an
+    /// interior cell, or the exterior cell of its worldspace at its place.
+    fn state_cell(
+        &mut self,
+        who: &cond::Party,
+        used: &mut std::collections::BTreeSet<&'static str>,
+    ) -> Result<FormKey, &'static str> {
+        let (store, max) = (self.data.store, self.data.max_memory);
+        let o = match who {
+            cond::Party::Player => self.w.player("actor"),
+            cond::Party::Record(k) => {
+                record_object(self.w, store, k, "objectreference", &Budget::new(max))
+                    .map_err(|_| "a reference could not be read")?
+            }
+        };
+        match crate::track::spot(store, max, self.w, Some(&Val::Object(o))) {
+            crate::track::Spot::At { space, pos, .. } => {
+                used.insert(rules::WORLD_CELL_NATIVES);
+                if store.signature(&space) == Some(*b"WRLD") {
+                    crate::track::exterior_cell(store, max, self.w, &space, pos)
+                } else {
+                    Ok(space)
+                }
+            }
+            crate::track::Spot::Open(why) => Err(why),
+        }
+    }
+    /// A global the run set reads the run's value (`--global-values`), else
+    /// as [`Facts::global`].
+    fn global_with(
+        &mut self,
+        g: &FormKey,
+        used: &mut std::collections::BTreeSet<&'static str>,
+    ) -> Result<f32, &'static str> {
+        let s = &self.w.runstate;
+        if s.globals {
+            let k = bind::record_key(g);
+            if s.undetermined_values && s.open_values.contains(&k) {
+                return Err("the run set the global to an undetermined value");
+            }
+            if let Some(v) = s.values.get(&k) {
+                used.insert(rules::GLOBAL_RUNTIME_VALUE);
+                used.insert(rules::COND_FN_74_RUN_VALUE);
+                return Ok(*v);
+            }
+        }
+        self.global(g)
+    }
     /// The speaker (run-on 0) or the one spoken to (run-on 1) of a
     /// conversation, as a party (`dialogue_conversation_parties_v1`).
     fn conversation_party(&mut self, run_on: u32) -> Option<Result<cond::Party, &'static str>> {

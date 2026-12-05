@@ -169,7 +169,7 @@ pub const XESP_BIT1: &str = "xesp_flag_bit1_not_presence_v1";
 pub const XESP_PROPAGATES: &str = "xesp_script_change_propagates_v1";
 
 /// Every rule above.
-pub const ALL: [&str; 238] = [
+pub const ALL: [&str; 251] = [
     ARITHMETIC,
     COMPARE,
     NOT_COPY_CAST,
@@ -408,6 +408,19 @@ pub const ALL: [&str; 238] = [
     CAST_NOT_OF_TYPE_NONE,
     ACTIVATION_BLOCKED_STATE,
     COLLECTION_UNFILLED_EMPTY,
+    COND_FN_45_DETECTION,
+    COND_FN_46_RUN_DEAD,
+    COND_FN_67_CELL,
+    COND_FN_70_BASE_SEX,
+    COND_FN_71_FACTION_BASE,
+    COND_FN_73_FACTION_RANK,
+    COND_FN_74_RUN_VALUE,
+    COND_FN_359_LOCATION,
+    COND_FN_448_PERK_BASE,
+    COND_FN_560_KEYWORD_RECORDS,
+    FACTION_RANK_NATIVE,
+    BASE_SEX_NATIVE,
+    PERK_ACTOR_BASE_LIST,
 ];
 
 /// The rules of E1 (`supported`: measured in the running game and
@@ -1072,3 +1085,48 @@ pub const ACTIVATION_BLOCKED_STATE: &str = "vm_activation_blocked_state_v1";
 /// linked fill and no condition) holds nothing while its quest runs, until
 /// the run adds to it (`--collection-unfilled-empty`; off by default).
 pub const COLLECTION_UNFILLED_EMPTY: &str = "quest_collection_alias_unfilled_empty_v1";
+
+/// The conditions state step (`spec/conditions.md`, The state step): each
+/// function's reading behind its own switch (`--cond-fn-N`), off by
+/// default. Function 45 is a named placeholder: its conditions stay
+/// undetermined with the reason that detection is not modelled.
+pub const COND_FN_45_DETECTION: &str = "cond_fn_45_detection_placeholder_v1";
+/// Function 46 is 1 on an actor the run killed (`--dead-state`); an actor
+/// the run did not kill stays undetermined.
+pub const COND_FN_46_RUN_DEAD: &str = "cond_fn_46_run_dead_v1";
+/// Function 67 is 1 when the cell the subject stands in (the world model's
+/// place, a placed reference's stored place) is the cell parameter 1 names.
+pub const COND_FN_67_CELL: &str = "cond_fn_67_cell_v1";
+/// Function 70 on an actor that is not the player compares parameter 1 with
+/// its untemplated base's ACBS bit 0.
+pub const COND_FN_70_BASE_SEX: &str = "cond_fn_70_base_sex_v1";
+/// Function 71 is 1 when the subject's untemplated base lists the faction
+/// with a rank of 0 or more (or the run's faction changes say it is a
+/// member), 0 otherwise.
+pub const COND_FN_71_FACTION_BASE: &str = "cond_fn_71_faction_base_v1";
+/// Function 73 is the subject's rank in the faction as its base lists it
+/// or the run's `SetFactionRank` gave it; no listing stays undetermined.
+pub const COND_FN_73_FACTION_RANK: &str = "cond_fn_73_faction_rank_base_v1";
+/// Function 74 of a global the run set reads the run's value
+/// (`--global-values`) instead of the stored one.
+pub const COND_FN_74_RUN_VALUE: &str = "cond_fn_74_run_value_v1";
+/// Function 359 is 1 when the location of the subject's cell (`XLCN`) is
+/// the location parameter 1 names, 0 when it is neither it nor below it.
+pub const COND_FN_359_LOCATION: &str = "cond_fn_359_location_v1";
+/// Function 448 is 1 when the subject's untemplated base lists the perk
+/// (`PRKR`; the player's also the run's `AddPerk` and `RemovePerk`).
+pub const COND_FN_448_PERK_BASE: &str = "cond_fn_448_perk_base_v1";
+/// Function 560 is 1 when the subject's base or its race lists the keyword
+/// (`KWDA`), as `vm_keyword_records_v1` reads it for `HasKeyword`.
+pub const COND_FN_560_KEYWORD_RECORDS: &str = "cond_fn_560_keyword_records_v1";
+/// `Actor.GetFactionRank` answers the rank the actor's untemplated base
+/// lists (`SNAM`, signed) or the run's `SetFactionRank` gave
+/// (`--faction-ranks`, with `--factions-base`; off by default).
+pub const FACTION_RANK_NATIVE: &str = "actor_faction_rank_base_v1";
+/// `ActorBase.GetSex` on an untemplated actor base answers its ACBS bit 0
+/// (`--base-sex`; off by default).
+pub const BASE_SEX_NATIVE: &str = "actor_base_sex_acbs_v1";
+/// `Actor.HasPerk` on a placed actor answers from its untemplated base's
+/// perk list unless the run's `AddPerk` or `RemovePerk` on it came first
+/// (`--perks-actors`, with `--perks-base`; off by default).
+pub const PERK_ACTOR_BASE_LIST: &str = "actor_perk_actor_base_list_v1";

@@ -135,6 +135,29 @@ pub const LEVEL: u16 = 80;
 /// model's switch and off by default (not one of [`ADDED`]).
 pub const ITEM_COUNT: u16 = 47;
 
+/// Function indexes read from the state the engine holds or the records
+/// give in the conditions state step (`spec/conditions.md`, The state
+/// step), each behind its own switch (`--cond-fn-N`), off by default, and
+/// its own pending rule. Function 74 is evaluated already; its switch
+/// reads a global the run set under `--global-values` instead of the
+/// stored value. Function 45 is a named placeholder: it is never answered.
+pub const STATE: [(u16, &str); 10] = [
+    (45, rules::COND_FN_45_DETECTION),
+    (46, rules::COND_FN_46_RUN_DEAD),
+    (67, rules::COND_FN_67_CELL),
+    (70, rules::COND_FN_70_BASE_SEX),
+    (71, rules::COND_FN_71_FACTION_BASE),
+    (73, rules::COND_FN_73_FACTION_RANK),
+    (74, rules::COND_FN_74_RUN_VALUE),
+    (359, rules::COND_FN_359_LOCATION),
+    (448, rules::COND_FN_448_PERK_BASE),
+    (560, rules::COND_FN_560_KEYWORD_RECORDS),
+];
+
+/// The reason function 45 gives under its placeholder reading: detection is
+/// not modelled.
+pub const DETECTION: &str = "detection is not modelled: a named placeholder, never answered";
+
 /// The function index of a quest script variable (CIS2 names it;
 /// `cond_fn_629_quest_variable_v1`), which waiting scenes are offered
 /// again on under `scene_condition_recheck_variable_v1`.
@@ -168,6 +191,9 @@ pub const NOT_EVALUATED: &str = "the function is not evaluated";
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Switches {
     off: BTreeSet<u16>,
+    /// The function indexes of the state step ([`STATE`]) whose reading is
+    /// on (`--cond-fn-N`); off by default.
+    state: BTreeSet<u16>,
     /// The run-on reading (`cond_run_on_subject_v1`): when off, every new
     /// evaluator that reads the subject leaves it undetermined.
     pub run_on_off: bool,
@@ -177,6 +203,7 @@ impl Switches {
     pub const fn all() -> Self {
         Switches {
             off: BTreeSet::new(),
+            state: BTreeSet::new(),
             run_on_off: false,
         }
     }
@@ -195,6 +222,29 @@ impl Switches {
     /// Whether the evaluator of an added function index is on.
     pub fn on(&self, function: u16) -> bool {
         !self.off.contains(&function)
+    }
+    /// Turns on the state step's reading of a function index of [`STATE`];
+    /// `false` (and nothing changed) for any other index.
+    pub fn state_on(&mut self, function: u16) -> bool {
+        if !STATE.iter().any(|(f, _)| *f == function) {
+            return false;
+        }
+        self.state.insert(function);
+        true
+    }
+    /// Whether the state step's reading of a function index is on.
+    pub fn state(&self, function: u16) -> bool {
+        self.state.contains(&function)
+    }
+    /// The state step's readings that are on, as text (one line each).
+    pub fn describe_state(&self) -> Vec<String> {
+        STATE
+            .iter()
+            .filter(|(f, _)| self.state.contains(f))
+            .map(|(f, r)| {
+                format!("function {f} read from the run's state under {r} (--cond-fn-{f})")
+            })
+            .collect()
     }
     pub fn is_all(&self) -> bool {
         self.off.is_empty() && !self.run_on_off
@@ -415,6 +465,69 @@ pub trait Facts {
     fn subject_party(&mut self) -> Option<Party> {
         None
     }
+    /// The base of a party for the state step's functions (a placed
+    /// reference's `NAME`; the player's base where the caller names it).
+    fn state_base(&mut self, who: &Party) -> Result<FormKey, &'static str> {
+        let max = self.max_memory();
+        crate::condstate::base_of_party(self.store(), max, who, None)
+    }
+    /// A party's rank in a faction (record key): `Some` when a member or
+    /// listed, `None` when not (functions 71 and 73; the base's `SNAM`).
+    fn faction_rank(&mut self, who: &Party, faction: &str) -> Result<Option<i32>, &'static str> {
+        let base = self.state_base(who)?;
+        let max = self.max_memory();
+        Ok(crate::condstate::faction_ranks(self.store(), max, &base)?
+            .get(faction)
+            .copied())
+    }
+    /// Whether a party has a perk (record key; function 448, the base's
+    /// `PRKR`).
+    fn has_perk(&mut self, who: &Party, perk: &str) -> Result<bool, &'static str> {
+        let base = self.state_base(who)?;
+        let max = self.max_memory();
+        Ok(crate::condstate::perks(self.store(), max, &base)?.contains(perk))
+    }
+    /// Whether a party has a keyword (function 560; the base's and its
+    /// race's `KWDA`).
+    fn has_keyword(&mut self, who: &Party, keyword: &FormKey) -> Result<bool, &'static str> {
+        let base = self.state_base(who)?;
+        let max = self.max_memory();
+        crate::condstate::base_has_keyword(self.store(), max, &base, keyword)
+    }
+    /// A party's ACBS bit 0 (function 70 on an actor that is not the
+    /// player).
+    fn base_sex(&mut self, who: &Party) -> Result<u32, &'static str> {
+        if *who == Party::Player {
+            return Err("the player's sex is the caller's (--cond-70-player-sex)");
+        }
+        let base = self.state_base(who)?;
+        let max = self.max_memory();
+        crate::condstate::sex(self.store(), max, &base)
+    }
+    /// Whether a party is dead (function 46).
+    fn state_dead(&mut self, who: &Party) -> Result<bool, &'static str> {
+        let _ = who;
+        Err("deaths are not kept here")
+    }
+    /// The cell a party stands in (functions 67 and 359).
+    fn state_cell(
+        &mut self,
+        who: &Party,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<FormKey, &'static str> {
+        let _ = (who, used);
+        Err("positions are not read here")
+    }
+    /// A global's value for function 74; the state step's reading of a
+    /// global the run set overrides [`Facts::global`] where a run keeps it.
+    fn global_with(
+        &mut self,
+        global: &FormKey,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<f32, &'static str> {
+        let _ = used;
+        self.global(global)
+    }
     /// A value the caller assumes for every condition of a function index
     /// (a caller assumption, not a rule: `quest_run --assume-cond`).
     fn assumed(&self, function: u16) -> Option<f32> {
@@ -440,6 +553,11 @@ fn record(
             b"QUST" => "a parameter names no winning QUST",
             b"SCEN" => "a parameter names no winning SCEN",
             b"NPC_" => "a parameter names no winning NPC_",
+            b"FACT" => "a parameter names no winning FACT",
+            b"PERK" => "a parameter names no winning PERK",
+            b"KYWD" => "a parameter names no winning KYWD",
+            b"CELL" => "a parameter names no winning CELL",
+            b"LCTN" => "a parameter names no winning LCTN",
             _ => "a parameter names no winning GLOB",
         });
     }
@@ -623,6 +741,67 @@ pub fn distance_parties(
     Ok((a, b))
 }
 
+/// The value of a condition of a function of [`STATE`] (but 74) whose
+/// switch is on, from the subject the run-on word names.
+fn state_value(
+    c: &Ctda,
+    ctx: Context<'_>,
+    file: &str,
+    facts: &mut dyn Facts,
+    used: &mut BTreeSet<&'static str>,
+) -> Result<f32, &'static str> {
+    let b = |v: bool| if v { 1.0 } else { 0.0 };
+    let f = c.function;
+    if f == 45 {
+        return Err(DETECTION);
+    }
+    let who = actor_subject(c, ctx, file, facts, used)?;
+    let rule = STATE
+        .iter()
+        .find(|(x, _)| *x == f)
+        .map(|(_, r)| *r)
+        .ok_or(NOT_EVALUATED)?;
+    let v = match f {
+        46 => facts.state_dead(&who).map(b),
+        67 => {
+            let want = record(facts, ctx, c.param1, file, b"CELL")?;
+            facts.state_cell(&who, used).map(|at| b(at == want))
+        }
+        70 => facts.base_sex(&who).map(|s| b(s == c.param1)),
+        71 => {
+            let k = record(facts, ctx, c.param1, file, b"FACT")?;
+            facts
+                .faction_rank(&who, &bind::record_key(&k))
+                .map(|r| b(r.is_some_and(|r| r >= 0)))
+        }
+        73 => {
+            let k = record(facts, ctx, c.param1, file, b"FACT")?;
+            match facts.faction_rank(&who, &bind::record_key(&k))? {
+                Some(r) => Ok(r as f32),
+                None => Err("not in the faction: the value for no membership is not established"),
+            }
+        }
+        359 => {
+            let want = record(facts, ctx, c.param1, file, b"LCTN")?;
+            let cell = facts.state_cell(&who, used)?;
+            let max = facts.max_memory();
+            let at = crate::condstate::cell_location(facts.store(), max, &cell)?;
+            crate::condstate::location_is(facts.store(), max, &at, &want).map(b)
+        }
+        448 => {
+            let k = record(facts, ctx, c.param1, file, b"PERK")?;
+            facts.has_perk(&who, &bind::record_key(&k)).map(b)
+        }
+        560 => {
+            let k = record(facts, ctx, c.param1, file, b"KYWD")?;
+            facts.has_keyword(&who, &k).map(b)
+        }
+        _ => Err(NOT_EVALUATED),
+    }?;
+    used.insert(rule);
+    Ok(v)
+}
+
 /// The function's value of one condition, as a number.
 fn function_value(
     c: &Ctda,
@@ -630,6 +809,7 @@ fn function_value(
     ctx: Context<'_>,
     file: &str,
     facts: &mut dyn Facts,
+    used: &mut BTreeSet<&'static str>,
 ) -> Result<f32, &'static str> {
     let b = |v: bool| if v { 1.0 } else { 0.0 };
     match c.function {
@@ -648,7 +828,11 @@ fn function_value(
         }
         74 => {
             let g = record(facts, ctx, c.param1, file, b"GLOB")?;
-            facts.global(&g)
+            if facts.switches().state(74) {
+                facts.global_with(&g, used)
+            } else {
+                facts.global(&g)
+            }
         }
         576 => {
             // Parameter 1: a u16 selector, then a two-character member code
@@ -838,6 +1022,19 @@ fn eval_with_text(
             Err(why) => Truth::open(f, why),
         };
     }
+    if f != 74 && facts.switches().state(f) {
+        // The state step's reading of the function, off by default
+        // (`spec/conditions.md`, The state step).
+        used.insert(rules::COND_FLAGS);
+        used.insert(rules::COND_RUN_ON);
+        if c.flags() & (flag::ALIASES | flag::PACK_DATA) != 0 {
+            return Truth::open(f, "the parameters name aliases or package data");
+        }
+        return match state_value(c, ctx, file, facts, used) {
+            Ok(v) => compare(c, v, ctx, file, facts, used),
+            Err(why) => Truth::open(f, why),
+        };
+    }
     let Some(rule) = rule_of(f).filter(|_| !is_added(f) || facts.switches().on(f)) else {
         return Truth::open(f, NOT_EVALUATED);
     };
@@ -854,7 +1051,7 @@ fn eval_with_text(
             used.insert(r);
         }
     }
-    let v = match function_value(c, cis2, ctx, file, facts) {
+    let v = match function_value(c, cis2, ctx, file, facts, used) {
         Ok(v) => v,
         Err(why) => return Truth::open(f, why),
     };
@@ -1023,6 +1220,14 @@ pub struct StaticFacts<'s> {
     /// The inventory model at the start of a new game, when a caller
     /// turns it on (function 47).
     items: Option<crate::invstore::Inventories>,
+    /// The player's base for the state step's functions, when the caller
+    /// names it.
+    player_base: Option<FormKey>,
+    /// The exterior cells by grid square, read when first asked.
+    grid: crate::condstate::Grid,
+    /// `cond_scene_subject_player_v1`, when a caller turns it on, and
+    /// whether the next lists are a scene's phase lists.
+    scene_subject: (bool, bool),
 }
 impl<'s> StaticFacts<'s> {
     pub fn new_game(store: &'s Store, max_memory: u64) -> Self {
@@ -1036,7 +1241,26 @@ impl<'s> StaticFacts<'s> {
             avs: None,
             player_word: false,
             items: None,
+            player_base: None,
+            grid: crate::condstate::Grid::default(),
+            scene_subject: (false, false),
         }
+    }
+    /// The same facts reading a scene phase list's subject (run-on 0) as the
+    /// player (`cond_scene_subject_player_v1`).
+    pub fn with_scene_subject_player(mut self) -> Self {
+        self.scene_subject.0 = true;
+        self
+    }
+    /// Whether the next lists are a scene's phase lists.
+    pub fn set_scene(&mut self, scene: bool) {
+        self.scene_subject.1 = scene;
+    }
+    /// The same facts with the player's base named, for the state step's
+    /// functions on the player.
+    pub fn with_player_base(mut self, base: FormKey) -> Self {
+        self.player_base = Some(base);
+        self
     }
     /// The same facts reading the first plugin's id 0x14 as the player
     /// (`cond_player_reference_word_v1`).
@@ -1191,6 +1415,35 @@ impl Facts for StaticFacts<'_> {
     /// No actor has died (`cond_fn_84_dead_count_v1`).
     fn dead_count(&mut self, _: &FormKey) -> Result<f32, &'static str> {
         Ok(0.0)
+    }
+    fn state_base(&mut self, who: &Party) -> Result<FormKey, &'static str> {
+        crate::condstate::base_of_party(self.store, self.max_memory, who, self.player_base.as_ref())
+    }
+    fn subject_party(&mut self) -> Option<Party> {
+        (self.scene_subject.0 && self.scene_subject.1).then_some(Party::Player)
+    }
+    /// No run has raised a death: whether an actor is alive is not in the
+    /// state (`cond_fn_46_run_dead_v1` answers only the run's deaths).
+    fn state_dead(&mut self, _: &Party) -> Result<bool, &'static str> {
+        Err("the run raised no death of the actor: whether it lives is not in the state")
+    }
+    /// A placed reference where its record places it
+    /// (`world_placed_position_v1`); the player stands nowhere the new-game
+    /// state knows.
+    fn state_cell(
+        &mut self,
+        who: &Party,
+        used: &mut BTreeSet<&'static str>,
+    ) -> Result<FormKey, &'static str> {
+        match who {
+            Party::Player => Err("where the player stands is not in the new-game state"),
+            Party::Record(k) => {
+                let c =
+                    crate::condstate::stored_cell(self.store, self.max_memory, k, &mut self.grid)?;
+                used.insert(rules::WORLD_PLACED_POSITION);
+                Ok(c)
+            }
+        }
     }
 }
 

@@ -209,11 +209,11 @@ experiment that could refute each is in [hypotheses.tsv](hypotheses.tsv).
 | 561 | LCRT (all 4,509 in quests) | zero | 0 | 1, 0 | `cond_fn_561_ref_type_v1` | no: all in alias fills, on the fill candidate |
 | 426 | VTYP (402), FLST (105) in the six contexts | zero | 0, 7, 5 | 1, 0 | `cond_fn_426_voice_type_v1` | no: fill candidates and event data |
 | 550 | SCEN in 417 | the INAM of an action of that scene in 412 of 416 (405 the list's own scene; 396 of those an action whose phases include the condition's phase); no action in 4 | 0 (411) | 1 | `cond_fn_550_scene_action_complete_v1` | yes: 0 wherever the run settles the scene's state (no action completes in a run) |
-| 71 | FACT in 406 of 406 | zero | 0, 7, 5, 2 | 1, 0 | `cond_fn_71_in_faction_v1` | no: membership changes at run time; candidates and event data |
+| 71 | FACT in 406 of 406 | zero | 0, 7, 5, 2 | 1, 0 | `cond_fn_71_in_faction_v1` | with `--cond-fn-71` only (The state step): the run's faction changes, then the base's `SNAM`; candidates and event data stay open |
 | 14 | AVIF (3,705), an id below 0x800 naming no record (371) | zero | 0, 4, 5, 2, 7 | globals, 0 to 7 | `cond_fn_14_actor_value_v1` | with `--actor-values` only: the actor-value store's value of the subject the run-on word names (spec/actor-values.md); else not evaluated |
 | 47 | MISC (452), ALCH (103), KEYM, NOTE, ARMO, BOOK, AMMO, WEAP, FLST (4), LVLI (1) | zero | 2 (599), 0 (99), 5, 1, 9 | 1 (362), 0 (149), globals (130) | `cond_fn_47_item_count_v1` | with `--inventories` only: the inventory model's count of the item the subject holds (spec/items.md), the caller's `--assume-item-count` first; else not evaluated |
-| 560 | KYWD in 632 of 632 | zero | 7, 0 | 0, 1 | `cond_fn_560_keyword_v1` | no: candidates and event data |
-| 359 | LCTN in 168 of 168 | zero | 0, 2 (reference word 0x14 in all 40), 5, 7 | 1, 0 | `cond_fn_359_in_location_v1` | no: where references are is not in the state |
+| 560 | KYWD in 632 of 632 | zero | 7, 0 | 0, 1 | `cond_fn_560_keyword_v1` | with `--cond-fn-560` only (The state step): the run's keyword changes, then base and race `KWDA`; candidates and event data stay open |
+| 359 | LCTN in 168 of 168 | zero | 0, 2 (reference word 0x14 in all 40), 5, 7 | 1, 0 | `cond_fn_359_in_location_v1` | with `--cond-fn-359` only (The state step): the location of the cell the subject stands in; the player at a new game stays open |
 | 799 | zero | zero | 5 in all 144 | paired bands from 0 to 65,000 (>= one bound, < the next) on four scenes of one family | none: not recognised | no: nothing in the data says what it reads |
 | 84 | NPC_ in 600 of 600 | zero | 0 | 0 (461), 1 (138) | `cond_fn_84_dead_count_v1` | yes in the new-game state (0); undetermined in a run (deaths are not kept) |
 | 555 | zero in 157 | zero | 5 (117), 2 (28; the reserved id 0x14 in 18), 0 (12) | 1 (148), 0 (9) | `cond_fn_555_3d_loaded_v1` | no: the interpreter keeps no 3D state |
@@ -231,6 +231,68 @@ the interpreter's) it is undetermined until the run attaches the quest.
 value: a caller assumption, not a rule, counted in the census as such
 (used only to explore past a condition the state cannot decide).
 
+## The state step
+
+Ten function indexes read from the state the engine holds or the records
+give, each behind its own switch (`--cond-fn-N` on `cond_blockers` and
+`quest_run`; `fo4_vm::cond::STATE`, `Switches::state_on`), off by
+default, each under its own pending rule (`cond_fn_N_*` in
+[hypotheses.tsv](hypotheses.tsv)). With every switch off every census
+reproduces byte for byte. The subject is read as for function 14
+(run-on 0 in a conversation or, with `--scene-subject-player`, in a
+scene's phase lists; 2 the reference word, the player's under
+`--cond-player-word`; 5 an alias of the owning quest); anything else is
+undetermined with its reason. The record readings are ours
+(`fo4_vm::condstate`):
+
+- an actor base's `SNAM` (a faction FormID, then a rank byte read as
+  signed; 5 bytes) and `PRKR` (a perk FormID, then a rank byte; 5 bytes),
+  as [actor.md](actor.md) and the census of `stops_census` count them;
+- ACBS bit 0 ([actor.md](actor.md), ACBS bit 0);
+- the base's and, for an actor base, its race's `KWDA`
+  (`keyword::of_base`);
+- a cell's `XLCN` and a location's `PNAM` chain (`chain::is_child`);
+- where a placed reference stands as stored: its interior cell, or the
+  exterior cell of its worldspace at its stored position's grid square.
+
+A base naming a template (`TPLT`) is left open for every trait: which
+template gives which trait is not established.
+
+| Index | Read | Open |
+| --- | --- | --- |
+| 45 | never: a named placeholder (detection is not modelled) | always |
+| 46 | 1 on an actor the run killed (`--dead-state`) | any other actor: whether it lives is not in the state |
+| 67 | the subject's cell: in a run where the world model places it, at a new game where its record places it | the player at a new game |
+| 70 | ACBS bit 0 of an actor other than the player, against parameter 1 | the player (its sex is the caller's, `cond_fn_70_player_sex_v1`); templates |
+| 71 | 1 when a member at rank 0 or more: the run's faction changes (`--factions-base`), then `SNAM` | templates; the run's undetermined ranks |
+| 73 | the rank, as 71 reads it | not a member (the value for no membership is not established) |
+| 74 | the value the run set (`--global-values`), else the stored one | a value the run left undetermined |
+| 359 | 1 at the location named, 0 neither at it nor below it | below it (whether a parent counts is not established); a cell naming no location |
+| 448 | the run's `AddPerk` and `RemovePerk` on the player (`--perks-base`), then `PRKR` | an actor whose perks the run changed; templates |
+| 560 | the run's keyword changes (with a keyword reading on), then `KWDA` of base and race | a keyword absent from records that do not cover every source |
+
+Three natives follow the same readings, each behind its own switch:
+`GetFactionRank` (`--faction-ranks`, with `--factions-base`;
+`actor_faction_rank_base_v1`), `ActorBase.GetSex` on a base other than
+the player's (`--base-sex`; `actor_base_sex_acbs_v1`) and `HasPerk` on an
+actor other than the player (`--perks-actors`, with `--perks-base`;
+`actor_perk_actor_base_list_v1`). The stage sweep (`quest_run stages`)
+now takes the run-state readings the steps before added, each fresh
+interpreter starting with them.
+
+Effect at a new game (`cond_blockers` with every reading the steps
+before added, then with the ten switches on): undetermined lists 6,803
+to 6,792 (11 decided; 28 against the census without
+`--scene-subject-player`). The indexes leave the ranking of lists
+blocked by one index not evaluated (71: 203, 560: 94, 359: 89, 67: 51,
+46: 49, 70: 33, 45: 5, 448: 4); most of their conditions stay open for a
+reason the state names: the fill candidate of an alias fill or the
+event's subject of a node (run-on 0 or 7 outside a scene: 71 in 295
+lists, 560 in 308, 359 in 65), an alias with no reference at a new game,
+and where the player stands. In the stage sweep the natives these
+readings answer stop no fragment that the readings before did not stop:
+their receivers are alias references the run does not know.
+
 ## What is not known
 
 - The meaning of bytes 1-3 and 10-11 (not zero in most CTDA; kept as
@@ -245,5 +307,6 @@ value: a caller assumption, not a rule, counted in the census as such
   the game treats the OR bit on the last condition.
 - What the subject of a condition is in each host record type (a quest
   log entry, a dialogue line, a package, an alias fill): run-on 0 is left
-  undetermined by every evaluated function that reads a subject (72); the
-  others do not read it.
+  undetermined by every evaluated function that reads a subject (72 and
+  the state step's) outside a scene's phase lists read under
+  `--scene-subject-player`; the others do not read it.
