@@ -2380,7 +2380,8 @@ pub fn window(
                 primary_window: Some(primary_window()),
                 ..default()
             })
-            .set(render_plugin(false)),
+            .set(render_plugin(false))
+            .set(window_pbr()),
     )
     .add_plugins(ViewerPlugin)
     .insert_resource(Fly {
@@ -5703,6 +5704,23 @@ pub fn window_stream(
     aids.add_to(&mut app);
     app.run();
     window_ended()
+}
+
+/// `FO4_VIEW_CPU_INSTANCES=1` (measurement only): the window that loads
+/// once builds its per-instance data on the CPU, as the moving grid's
+/// does ([`stream_pbr`]).
+fn cpu_instances() -> bool {
+    std::env::var("FO4_VIEW_CPU_INSTANCES").is_ok_and(|v| v == "1")
+}
+
+/// The PBR plugin of the window that loads once: Bevy's default (the
+/// per-instance data built on the GPU) unless [`cpu_instances`].
+fn window_pbr() -> bevy::pbr::PbrPlugin {
+    if cpu_instances() {
+        println!("window: per-instance data built on the CPU (FO4_VIEW_CPU_INSTANCES)");
+        return stream_pbr();
+    }
+    bevy::pbr::PbrPlugin::default()
 }
 
 /// The moving grid window's PBR plugin: per-instance data built on the
