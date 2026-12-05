@@ -4146,7 +4146,7 @@ not give it and what the play loses, and the local file carries a `# missing:` l
   cannot open and `play_run` cannot run; the run also refuses some written switches without the engine-picked records
   (`MISSING.txt` says which).
 
-Measured on the Mac's data: see `docs/next-steps.md`, the Windows step 4.
+Measured on the Mac's and the Windows machine's data: see `docs/next-steps.md`, the Windows step 4.
 
 ## What the play mode does not do yet
 

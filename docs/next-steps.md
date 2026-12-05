@@ -332,7 +332,12 @@ switches file and the 86 hand entries appended, the same. The generated files al
 track); given back only the start, the track, the three engine-picked records and character creation's end (and the
 hand local file), s5-A keeps its first 187 stages in order and the surface record its first 188, both stop after
 the opening's stage 460 (698 and 659 s; the descent that the hand file's timed acts and events carry), each sets one
-stage late in the run that the hand-made run never sets, and the tracks part at 763 and 690 s. Open: a rule for the
+stage late in the run that the hand-made run never sets, and the tracks part at 763 and 690 s. On the Windows
+machine (its own data, `setup.ps1`, Windows PowerShell 5.1): the generated switches file and `MISSING.txt` are the
+Mac's byte for byte, the manifest's mounts are that machine's hand profile's 62 less the 26 Creation Club archives in
+the same order, two runs give the same bytes, `play.ps1` refuses the generated local file (3 `# missing:` lines),
+and the record to the surface replayed headless (`replay.ps1`) gives every output the same but `play.txt`'s timings
+with the generated manifest, with the rule's 8 quests, and with the generated switches plus the hand entries. Open: a rule for the
 start (the executable starts the opening's quest; nothing in the records names it), for the platforms the walk rides,
 and for the acts the hand file times; until then the play cannot start from generated files alone, and `play.ps1`
 says so.
