@@ -163,12 +163,15 @@ fn cell_by_id_transform_origin_visibility_and_exclusions() {
     );
     assert_eq!(inst.reference.data.scale, Some(0.7));
     assert!(inst.reference.record.source.file.ends_with("base.esm"));
-    assert!(loader.assets.nodes[inst.assets[0]]
-        .origin
-        .as_ref()
-        .unwrap()
-        .file
-        .ends_with("meshes/a.nif"));
+    // compared by path component: the loose file's path uses the platform's separator
+    assert!(std::path::Path::new(
+        &loader.assets.nodes[inst.assets[0]]
+            .origin
+            .as_ref()
+            .unwrap()
+            .file
+    )
+    .ends_with("meshes/a.nif"));
 }
 #[test]
 fn reached_unknown_and_runtime_are_named_and_budgeted() {

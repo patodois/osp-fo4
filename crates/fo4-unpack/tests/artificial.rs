@@ -950,7 +950,9 @@ fn default_is_aggregated_and_items_are_explicit() {
         ("sweep", Some("archives")),
         ("sweep", Some("records")),
     ] {
-        let out = i.base.join(format!("aggregate-{command}-{scope:?}"));
+        let out = i
+            .base
+            .join(format!("aggregate-{command}-{}", scope.unwrap_or("whole")));
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_fo4-unpack"));
         cmd.arg(command)
             .arg("--manifest")

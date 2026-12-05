@@ -580,6 +580,27 @@ fn publish_reports(
         let items = open(&path.join("items.jsonl"))?;
         verify(&path)?;
         verify(out)?;
+        // Windows refuses to rename a directory while a file inside it is open, so there the
+        // three files are closed for the rename and opened again for appending right after.
+        #[cfg(windows)]
+        let (summary, diagnostics, items) = {
+            drop((summary, diagnostics, items));
+            fs::rename(&path, out).map_err(|e| io_error(&out.to_string_lossy(), 0, e))?;
+            guard.path = Some(out.to_owned());
+            let again = |name: &str| {
+                let file = out.join(name);
+                fs::OpenOptions::new()
+                    .append(true)
+                    .open(&file)
+                    .map_err(|e| io_error(&file.to_string_lossy(), 0, e))
+            };
+            (
+                again("summary.json")?,
+                again("diagnostics.jsonl")?,
+                again("items.jsonl")?,
+            )
+        };
+        #[cfg(not(windows))]
         fs::rename(&path, out).map_err(|e| io_error(&out.to_string_lossy(), 0, e))?;
         // Keep the rollback guard armed until the final identity check succeeds.
         guard.path = Some(out.to_owned());
