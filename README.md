@@ -367,17 +367,21 @@ replays are not affected. Being worked on; help is welcome.
 
 What to expect: the window uses Direct3D 12 (set `WGPU_BACKEND=vulkan`
 to try Vulkan; one integrated GPU's Vulkan driver crashed while the window
-loaded). On a two-core laptop-class processor with an integrated GPU the
-play preset loads in about 20 seconds and runs at about 20 frames a second
-at 960x540, bound by the GPU; a smaller window helps most there, and
-`--texture-cap 512` a little. The pad (`--play-pad`) is read only
+loaded), and its cameras draw without indirect draws and without wgpu's
+indirect-call validation, which on Direct3D 12 grew the graphics memory
+every frame until the device was lost (`FO4_VIEW_NO_INDIRECT=0` brings both
+back). On a two-core laptop-class processor with an integrated GPU the
+play preset loads in about 20 seconds and runs at about 58 frames a second
+in the opening's house and 44 outdoors at 960x540, bound by the GPU; a
+smaller window helps most there, and `--texture-cap 512` a little. The pad (`--play-pad`) is read only
 on macOS; on Windows the switch is refused and the keyboard and mouse
 play. `FO4_VIEW_WINDOW=960x540` (any `WIDTHxHEIGHT`, logical pixels) opens
 a smaller window, and `FO4_VIEW_WINDOW=novsync` presents frames without
 waiting for the display (measurement only). `FO4_VIEW_RENDER=640x360`
 (any `WIDTHxHEIGHT`, the window's aspect) draws the scene at that size and
 scales it to the window, the text over it staying at the window's size;
-off by default. The window's title says the scene is loading until the
+off by default (at 960x540 on that machine it gave no more frames, the
+window already keeping up with a 60 Hz display, and it softens the picture). The window's title says the scene is loading until the
 first picture.
 
 ### Command-line tool
