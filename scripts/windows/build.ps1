@@ -14,6 +14,9 @@ $ErrorActionPreference = 'Stop'
 $j = @(); if ($Jobs -gt 0) { $j = @('-j', "$Jobs") }
 $old = $env:CARGO_TARGET_DIR
 try {
+    # cargo writes its progress to stderr; with this script's output captured (`build.ps1 *> build.log`), Windows
+    # PowerShell 5.1 turns each such line into an error record, which 'Stop' would make fatal. Exit codes decide.
+    $ErrorActionPreference = 'Continue'
     Push-Location (Join-Path $RepoRoot 'apps\fo4-view')
     $env:CARGO_TARGET_DIR = Join-Path $RepoRoot 'target\fo4-view'
     cargo build --locked --release --features script-event --bin fo4-view @j

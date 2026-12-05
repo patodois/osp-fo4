@@ -90,6 +90,31 @@ function Invoke-Logged([string]$Exe, [string[]]$Arguments, [string]$Log, [string
     }
 }
 
+# A file's SHA-256, from .NET. Not Get-FileHash: a Windows PowerShell 5.1 started from PowerShell 7 (its
+# Start-Process) inherits PowerShell 7's module path, loads PowerShell 7's Utility module, and has no Get-FileHash.
+function Get-Sha256([string]$Path) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $stream = [System.IO.File]::OpenRead((Get-Item -LiteralPath $Path).FullName)
+    try { [System.BitConverter]::ToString($sha.ComputeHash($stream)) }
+    finally { $stream.Dispose(); $sha.Dispose() }
+}
+
+# Whether two files hold the same bytes (both must exist).
+function Test-SameFile([string]$A, [string]$B) {
+    (Test-Path -LiteralPath $A) -and (Test-Path -LiteralPath $B) -and ((Get-Sha256 $A) -eq (Get-Sha256 $B))
+}
+
+# A timeline's timed lines (every line but its header, notes and labels: the second is the second field) up to
+# SECONDS, in the file's order.
+function Get-TimedLines([string]$Path, [double]$Until) {
+    $inv = [System.Globalization.CultureInfo]::InvariantCulture
+    @(Get-Content -LiteralPath $Path | Where-Object {
+            $w = $_.Split("`t")
+            $w.Count -ge 2 -and -not (@('osp-run-timeline', 'note', 'label') -contains $w[0]) -and
+            [double]::Parse($w[1], $inv) -le $Until
+        })
+}
+
 # Compares a replay's outputs with a session's, file by file (byte for byte), and play.txt also without the
 # lines that hold this machine's timings. Returns the lines "SAME name" / "DIFF name" / "SAME-UNTIMED play.txt".
 function Compare-PlayOutputs([string]$Reference, [string]$Replay) {
@@ -98,9 +123,7 @@ function Compare-PlayOutputs([string]$Reference, [string]$Replay) {
     $pairs = @($files | ForEach-Object { , @((Join-Path $Reference $_), (Join-Path $Replay $_), $_) })
     $pairs += , @("$Reference.timeline", "$Replay.timeline", 'timeline')
     foreach ($p in $pairs) {
-        $same = (Test-Path -LiteralPath $p[0]) -and (Test-Path -LiteralPath $p[1]) -and
-        ((Get-FileHash -LiteralPath $p[0]).Hash -eq (Get-FileHash -LiteralPath $p[1]).Hash)
-        if ($same) { "SAME $($p[2])" } else { "DIFF $($p[2])" }
+        if (Test-SameFile $p[0] $p[1]) { "SAME $($p[2])" } else { "DIFF $($p[2])" }
     }
     $timed = '^seconds:|^cost:| in [0-9.]+ s|s in all|, [0-9.]+ s$'
     $a = Join-Path $Reference 'play.txt'; $b = Join-Path $Replay 'play.txt'

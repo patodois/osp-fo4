@@ -16,6 +16,10 @@ stages), frames.tsv, window.log, window.err, and shots\ with -ShotEvery.
 
 Keys: W A S D move, Shift runs, hold the left mouse button and move the mouse (or the arrow keys) to look, E uses
 what the crosshair meets, P pauses, Escape ends the input (the run writes its outputs, then the window closes).
+
+Exit 0 when the window ended by Escape or was closed. If the graphics device is lost (out of memory, a driver
+reset), the window closes, the run and the record are written up to that second (the record then ends with
+`closed`, so replay.ps1 stops there too), and the script ends with a FAILED line saying why and a non-zero exit.
 #>
 param(
     [Parameter(Mandatory = $true)][string]$LocalArgs,
@@ -69,7 +73,8 @@ $argv = @('--args', (Join-Path $session 'local.args'), '--args', (Join-Path $ses
     '--play-record', (Join-Path $session 'record.input'), '--frame-log', (Join-Path $session 'frames.tsv'))
 if ($ShotEvery -gt 0) {
     New-Item -ItemType Directory -Force (Join-Path $session 'shots') | Out-Null
-    $argv += @('--play-shots', (Join-Path $session 'shots'), '--play-shot-every', "$ShotEvery")
+    $argv += @('--play-shots', (Join-Path $session 'shots'), '--play-shot-every',
+        $ShotEvery.ToString([System.Globalization.CultureInfo]::InvariantCulture))
 }
 if ($Rest) { $argv += $Rest }
 Write-Host "play: $Name; Data $dataDir"
@@ -80,5 +85,14 @@ if (Test-Path -LiteralPath (Join-Path $session 'run.timeline')) {
     $stages = @(Get-Content -LiteralPath (Join-Path $session 'run.timeline') | Where-Object { $_.StartsWith('stage') }).Count
 }
 Write-Host "ended: $Name, exit $code, stages $stages; replay: scripts\windows\replay.ps1 -Name $Name"
-if ($code -ne 0) { Get-Content -LiteralPath (Join-Path $session 'window.err') -Tail 15 }
+if ($code -ne 0) {
+    $err = Join-Path $session 'window.err'
+    Get-Content -LiteralPath $err -Tail 15
+    # The window's own line when its graphics device was lost (or another render error stopped the drawing).
+    $lost = @(Select-String -LiteralPath $err -Pattern '^window: (the graphics device [^:]*): the drawing stops' | Select-Object -Last 1)
+    if ($lost.Count -gt 0) {
+        Write-Host "FAILED: $($lost[0].Matches[0].Groups[1].Value); the window closed, the run and your record were written up to there (exit $code)"
+    }
+    else { Write-Host "FAILED: the window ended with exit $code (the lines above are the end of window.err)" }
+}
 exit $code
