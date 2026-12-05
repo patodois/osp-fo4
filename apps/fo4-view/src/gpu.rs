@@ -99,7 +99,8 @@ impl Plugin for ViewerPlugin {
         }
         if let Some((n, bytes)) = crate::memory::churn() {
             println!("window: {n} queue writes of {bytes} bytes every frame (FO4_VIEW_WRITE_CHURN, measurement only)");
-            app.add_systems(Last, crate::memory::churn_writes(n, bytes));
+            app.insert_resource(crate::memory::Churn { n, bytes })
+                .add_systems(Last, crate::memory::churn_writes);
         }
         if render_size_env().is_some() {
             app.add_systems(PostUpdate, fit_present);

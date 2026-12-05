@@ -95,32 +95,35 @@ pub fn churn() -> Option<(u32, u64)> {
     Some((n, bytes))
 }
 
+/// [`churn`]'s numbers, for [`churn_writes`].
+#[derive(Resource)]
+pub struct Churn {
+    pub n: u32,
+    pub bytes: u64,
+}
+
 /// The writes of [`churn`], a system of the last schedule.
 pub fn churn_writes(
-    n: u32,
-    bytes: u64,
-) -> impl FnMut(
-    Option<Res<RenderDevice>>,
-    Option<Res<bevy::render::renderer::RenderQueue>>,
-    Local<Option<bevy::render::render_resource::Buffer>>,
+    churn: Res<Churn>,
+    device: Option<Res<RenderDevice>>,
+    queue: Option<Res<bevy::render::renderer::RenderQueue>>,
+    mut buffer: Local<Option<bevy::render::render_resource::Buffer>>,
 ) {
-    move |device, queue, mut buffer| {
-        let (Some(device), Some(queue)) = (device, queue) else {
-            return;
-        };
-        let b = buffer.get_or_insert_with(|| {
-            device.create_buffer(&bevy::render::render_resource::BufferDescriptor {
-                label: Some("fo4-view write churn"),
-                size: bytes,
-                usage: bevy::render::render_resource::BufferUsages::COPY_DST
-                    | bevy::render::render_resource::BufferUsages::STORAGE,
-                mapped_at_creation: false,
-            })
-        });
-        let data = vec![0u8; bytes as usize];
-        for _ in 0..n {
-            queue.write_buffer(b, 0, &data);
-        }
+    let (Some(device), Some(queue)) = (device, queue) else {
+        return;
+    };
+    let b = buffer.get_or_insert_with(|| {
+        device.create_buffer(&bevy::render::render_resource::BufferDescriptor {
+            label: Some("fo4-view write churn"),
+            size: churn.bytes,
+            usage: bevy::render::render_resource::BufferUsages::COPY_DST
+                | bevy::render::render_resource::BufferUsages::STORAGE,
+            mapped_at_creation: false,
+        })
+    });
+    let data = vec![0u8; churn.bytes as usize];
+    for _ in 0..churn.n {
+        queue.write_buffer(b, 0, &data);
     }
 }
 
