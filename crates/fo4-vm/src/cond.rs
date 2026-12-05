@@ -1339,6 +1339,8 @@ pub struct StaticFacts<'s> {
     /// now (`quest_alias_match_conditions_v1`).
     matcher: Option<std::rc::Rc<crate::matchfill::MatchIndex>>,
     candidate: Option<FormKey>,
+    /// `damage_alive_at_start_v1` (function 46), when a caller turns it on.
+    alive_at_start: bool,
 }
 impl<'s> StaticFacts<'s> {
     pub fn new_game(store: &'s Store, max_memory: u64) -> Self {
@@ -1357,7 +1359,15 @@ impl<'s> StaticFacts<'s> {
             scene_subject: (false, false),
             matcher: None,
             candidate: None,
+            alive_at_start: false,
         }
+    }
+    /// The same facts answering function 46 from the living state at the
+    /// start of a new game (`damage_alive_at_start_v1`): 0 for the player
+    /// and a placed actor without record flag 0x200, open with it.
+    pub fn with_alive_at_start(mut self) -> Self {
+        self.alive_at_start = true;
+        self
     }
     /// The same facts able to try an alias search's candidates over these
     /// references (`quest_alias_match_conditions_v1`).
@@ -1543,8 +1553,18 @@ impl Facts for StaticFacts<'_> {
     }
     /// No run has raised a death: whether an actor is alive is not in the
     /// state (`cond_fn_46_run_dead_v1` answers only the run's deaths).
-    fn state_dead(&mut self, _: &Party) -> Result<bool, &'static str> {
-        Err("the run raised no death of the actor: whether it lives is not in the state")
+    fn state_dead(&mut self, who: &Party) -> Result<bool, &'static str> {
+        if !self.alive_at_start {
+            return Err(
+                "the run raised no death of the actor: whether it lives is not in the state",
+            );
+        }
+        match who {
+            Party::Player => Ok(false),
+            Party::Record(k) => {
+                crate::damage::alive_at_start(self.store, self.max_memory, k).map(|alive| !alive)
+            }
+        }
     }
     fn set_fill_candidate(&mut self, candidate: Option<FormKey>) -> bool {
         self.candidate = candidate;

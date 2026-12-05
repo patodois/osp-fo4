@@ -1130,3 +1130,15 @@ recognised from prior general knowledge (no public index table was read;
 the function indexes stay bare numbers) and kept as pending rules, one per
 function, each off by default. No editor, definition file, other
 implementation, game executable or game run was opened or searched for.
+
+The damage step's readers (`fo4_plugin::damage`, [spec/damage.md](../spec/damage.md)) cite fopdoc's
+Fallout 4 DMGT page (https://tes5edit.github.io/fopdoc/Fallout4/Records/DMGT.html: `DNAM` of 8 bytes,
+meaning unknown) and GMST page (https://tes5edit.github.io/fopdoc/Fallout4/Records/GMST.html: an `f`
+editor ID holds an f32). WEAP `DNAM` (132 bytes; the ammunition's FormID at 0, the base damage as a u16
+at 67), `DAMA`, `CRDT`, ARMO `FNAM` and `DAMA`, AMMO `DNAM` and the first word of DMGT `DNAM` are our own
+reading of the winning records (`damage_census`, counts and bands in
+[spec/damage-census.txt](../spec/damage-census.txt)); fopdoc has no Fallout 4 WEAP, ARMO or AMMO page, and
+the UESP pages refused automated reads. The model's one measured rule is E2 of the measuring repository
+(`results/e2-windows-2026-12-05.json` at `35c6a70`, sha256 501daac6…); what record header flag 0x200 of a
+placed actor means is not read. No editor, definition file, other implementation, game executable or game
+run was opened or searched for.

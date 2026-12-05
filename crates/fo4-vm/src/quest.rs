@@ -1787,6 +1787,29 @@ impl Facts for RunFacts<'_, '_> {
     }
     /// An actor the run killed (`--dead-state`).
     fn state_dead(&mut self, who: &cond::Party) -> Result<bool, &'static str> {
+        if self.w.damage.sw.model {
+            // The damage model's answer (`crate::damage::is_dead`).
+            let (store, max) = (self.data.store, self.data.max_memory);
+            let o = match who {
+                cond::Party::Player => self.w.player,
+                cond::Party::Record(k) => {
+                    record_object(self.w, store, k, "actor", &Budget::new(max)).ok()
+                }
+            };
+            let o = o.ok_or("the actor could not be read")?;
+            let got = crate::damage::is_dead(store, max, self.w, o);
+            match got {
+                Ok((v, rule)) => {
+                    self.w.damage.used.push(rule);
+                    self.w
+                        .damage
+                        .count(format!("condition 46 answered by the model: {v}"));
+                    return Ok(v);
+                }
+                Err(why) if !self.w.fights.dead_state => return Err(why),
+                Err(_) => {}
+            }
+        }
         if !self.w.fights.dead_state {
             return Err("the run's deaths are not kept (--dead-state off)");
         }
@@ -2953,6 +2976,15 @@ impl Host for QuestHost<'_> {
         // The fight's registrations and the natives that read its events,
         // when a caller turned them on (`crate::fight`); off, recorded as
         // before.
+        // The damage model's IsDead, Kill and Resurrect, when a caller
+        // turned it on (`crate::damage`); off, recorded as before.
+        let damage_reply = crate::damage::native(self.data.store, self.data.max_memory, c, w);
+        for u in std::mem::take(&mut w.damage.used) {
+            self.using(u);
+        }
+        if let Some(r) = damage_reply {
+            return r;
+        }
         let fight_reply = crate::fight::native(c, w);
         for u in std::mem::take(&mut w.fights.used) {
             self.using(u);
@@ -2965,6 +2997,9 @@ impl Host for QuestHost<'_> {
         let rs_reply = crate::runstate::native(self.data.store, self.data.max_memory, c, w);
         for u in std::mem::take(&mut w.runstate.used) {
             self.using(u);
+        }
+        if rs_reply.is_some() {
+            crate::damage::after_value_change(self.data.store, self.data.max_memory, c, w);
         }
         if let Some(r) = rs_reply {
             return r;

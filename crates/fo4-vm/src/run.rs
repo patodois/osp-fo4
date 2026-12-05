@@ -407,6 +407,9 @@ pub struct Then {
     /// IT1's readings of the inventory model (`--item-entry-chance` and the
     /// others, `crate::invstore::Readings`), each off by default.
     pub item_readings: crate::invstore::Readings,
+    /// The damage model's switches (`crate::damage::Switches`,
+    /// `--damage-model` and the others), each off by default.
+    pub damage: crate::damage::Switches,
     /// The timeline also writes the run's deaths and who sits where
     /// (`--timeline-deaths`, `--timeline-sits`; `spec/timeline.md`).
     pub timeline_deaths: bool,
@@ -561,6 +564,11 @@ pub enum What {
     Death(String, String),
     /// The player unlocks a placed reference (`--assume-unlock REF`).
     Unlock(String),
+    /// An actor hits another under the damage model (`--assume-attack
+    /// ATTACKER TARGET KIND AMOUNT`): KIND `physical` with AMOUNT the D, a
+    /// damage type's `PLUGIN:OBJECTID` with AMOUNT the D, or `weapon` with
+    /// AMOUNT the weapon's `PLUGIN:OBJECTID`.
+    Attack(String, String, String, String),
     /// The player picks the menu item of an id on a placed terminal
     /// (`--assume-terminal-item REF ID`).
     Terminal(String, u32),
@@ -606,6 +614,7 @@ impl Caller {
             | What::Combat(k, _, _)
             | What::Death(k, _)
             | What::Unlock(k)
+            | What::Attack(_, k, ..)
             | What::Terminal(k, _)
             | What::ItemAdded(k, ..)
             | What::ContainerChange(k, ..)

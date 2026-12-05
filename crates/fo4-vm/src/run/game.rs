@@ -614,6 +614,11 @@ pub(super) fn new_game(
             bump(&mut c, l);
         }
     }
+    // The damage model (`crate::damage`), when the caller turns it on.
+    vm.world.damage.sw = then.damage.clone();
+    for l in then.damage.census_lines() {
+        bump(&mut c, l);
+    }
     if then.unique_fills {
         bump(
             &mut c,
@@ -970,6 +975,15 @@ pub(super) fn new_game(
     for (k, v) in &vm.world.fights.counts {
         *c.entry(format!("fight\t{k}")).or_default() += v;
     }
+    for (k, v) in &vm.world.damage.counts {
+        *c.entry(format!("damage\t{k}")).or_default() += v;
+    }
+    if !vm.world.damage.lines.is_empty() {
+        let _ = writeln!(names, "## the damage model's hits");
+        for (t, l) in &vm.world.damage.lines {
+            let _ = writeln!(names, "    {t} s: {l}");
+        }
+    }
     for (k, v) in &vm.world.keywords.counts {
         *c.entry(format!("keyword\t{k}")).or_default() += v;
     }
@@ -1067,6 +1081,7 @@ pub(super) fn new_game(
                 | What::Combat(..)
                 | What::Death(..)
                 | What::Unlock(_)
+                | What::Attack(..)
                 | What::Terminal(..)
                 | What::ItemAdded(..)
                 | What::ContainerChange(..)

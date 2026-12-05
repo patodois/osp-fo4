@@ -144,6 +144,9 @@ pub(super) fn stages(
     for l in super::game::items_census_lines(then) {
         bump(&mut c, l);
     }
+    for l in then.damage.census_lines() {
+        bump(&mut c, l);
+    }
     if then.player_word {
         bump(
             &mut c,
@@ -193,6 +196,7 @@ pub(super) fn stages(
                 vm.world.runstate.items = inv.clone();
                 vm.rules.extend(used.iter().copied());
             }
+            vm.world.damage.sw = then.damage.clone();
             super::game::sweep_state_readings(&mut vm, then, base_object.clone());
             super::game::sweep_aliases(&mut vm, then, &aliases);
             let o = quest::quest_object(&mut vm, store, k, &b)?;
@@ -215,6 +219,9 @@ pub(super) fn stages(
                         *c.entry(format!("run state\t{k}")).or_default() += v;
                     }
                 }
+            }
+            for (k, v) in &vm.world.damage.counts {
+                *c.entry(format!("damage\t{k}")).or_default() += v;
             }
             if items.is_some() {
                 for (k, v) in &vm.world.runstate.counts {

@@ -169,7 +169,7 @@ pub const XESP_BIT1: &str = "xesp_flag_bit1_not_presence_v1";
 pub const XESP_PROPAGATES: &str = "xesp_script_change_propagates_v1";
 
 /// Every rule above.
-pub const ALL: [&str; 259] = [
+pub const ALL: [&str; 268] = [
     ARITHMETIC,
     COMPARE,
     NOT_COPY_CAST,
@@ -429,13 +429,23 @@ pub const ALL: [&str; 259] = [
     FACTION_RANK_NATIVE,
     BASE_SEX_NATIVE,
     PERK_ACTOR_BASE_LIST,
+    DAMAGE_HIT_HEALTH,
+    DAMAGE_PHYSICAL_OUTSIDE_E2,
+    DAMAGE_REDUCTION_BOUNDS,
+    DAMAGE_TYPED_FORMULA,
+    DAMAGE_ARMOUR_SUM,
+    DAMAGE_DEATH_AT_ZERO,
+    DAMAGE_KILL_NATIVE,
+    DAMAGE_ALIVE_AT_START,
+    DAMAGE_MODEL_EVENTS,
 ];
 
 /// The rules of E1 and AV1 (`supported`: measured in the running game and
 /// published by the measuring repository, results/e1-windows-2026-12-05.json
 /// at commit 99a1348 and results/av1-windows-2026-12-05.json at commit
-/// a156b5d), kept apart from [`ALL`], whose rules are pending.
-pub const MEASURED: [&str; 15] = [
+/// a156b5d), of IT1 and of E2 (`MEASURED_IT1`, `MEASURED_E2`), kept apart
+/// from [`ALL`], whose rules are pending.
+pub const MEASURED: [&str; 16] = [
     AV_PLAYER_HEALTH_E1,
     AV_PLAYER_ACTION_POINTS_E1,
     AV_PLAYER_CARRY_WEIGHT_E1,
@@ -451,7 +461,12 @@ pub const MEASURED: [&str; 15] = [
     INVENTORY_TEMPLATE_OWN,
     INVENTORY_UNOPENED_SUMS,
     INVENTORY_OVER_ENCUMBERED,
+    DAMAGE_PHYSICAL_E2,
 ];
+
+/// The rules of [`MEASURED`] that E2 measured (results/e2-windows-2026-12-05.json
+/// of the measuring repository at commit 35c6a70).
+pub const MEASURED_E2: [&str; 1] = [DAMAGE_PHYSICAL_E2];
 
 /// The rules of [`MEASURED`] that IT1 measured (results/it1-windows-2026-12-05.json
 /// of the measuring repository at commit 073b9cd).
@@ -1252,3 +1267,41 @@ pub const BASE_SEX_NATIVE: &str = "actor_base_sex_acbs_v1";
 /// perk list unless the run's `AddPerk` or `RemovePerk` on it came first
 /// (`--perks-actors`, with `--perks-base`; off by default).
 pub const PERK_ACTOR_BASE_LIST: &str = "actor_perk_actor_base_list_v1";
+
+/// E2 (`quest_run --damage-model`): an actor's ordinary hit of physical
+/// damage on the player loses D(0.15 D / R)^0.365 of the player's health,
+/// D the loss at resistance 0 (6.6 in E2) and R the player's damage
+/// resistance, at R 0 and 10 to 100. Conditional in E2: hits were not
+/// observed, the smallest repeated loss taken as one hit.
+pub const DAMAGE_PHYSICAL_E2: &str = "damage_physical_e2_v1";
+/// Pending (`--damage-model`): a hit's loss the model computes is damage
+/// on the target's health actor value (the `DamageValue` layer).
+pub const DAMAGE_HIT_HEALTH: &str = "damage_hit_health_damage_v1";
+/// Pending (`--damage-outside-e2`): E2's formula and settings hold for
+/// physical damage outside E2's conditions (another D, R between 0 and 10
+/// or above 100, another attacker or target).
+pub const DAMAGE_PHYSICAL_OUTSIDE_E2: &str = "damage_physical_outside_e2_v1";
+/// Pending (with `--damage-outside-e2`): the reduction factor is held to
+/// E2's settings 0.05 and 0.99 (not exercised by E2).
+pub const DAMAGE_REDUCTION_BOUNDS: &str = "damage_reduction_bounds_v1";
+/// Pending (`--damage-type`): a hit of another damage type follows E2's
+/// formula with the caller's settings and the resistance actor value the
+/// caller names for the type.
+pub const DAMAGE_TYPED_FORMULA: &str = "damage_typed_formula_v1";
+/// Pending (`--damage-armour`): the resistance is the resistance actor
+/// value plus the worn armours' ratings (ARMO `FNAM`) for physical damage,
+/// their `DAMA` amounts of the type for another type.
+pub const DAMAGE_ARMOUR_SUM: &str = "damage_resistance_armour_sum_v1";
+/// Pending (`--damage-death-at-zero`): an actor whose health reaches 0 or
+/// less dies (an actor an alias holds is left open).
+pub const DAMAGE_DEATH_AT_ZERO: &str = "damage_death_at_zero_health_v1";
+/// Pending (`--damage-kill-native`): `Actor.Kill` makes its receiver dead,
+/// with the argument as the killer.
+pub const DAMAGE_KILL_NATIVE: &str = "damage_kill_native_v1";
+/// Pending (`--damage-alive-at-start`): at the start of a new game the
+/// player and every placed actor whose record lacks header flag 0x200 is
+/// alive (`IsDead` false, condition 46 0); the flag's actors stay open.
+pub const DAMAGE_ALIVE_AT_START: &str = "damage_alive_at_start_v1";
+/// Pending (`--damage-events`): a hit the model computes raises `OnHit` and
+/// a death it decides `OnDying` then `OnDeath`, as the caller's events do.
+pub const DAMAGE_MODEL_EVENTS: &str = "damage_model_events_v1";

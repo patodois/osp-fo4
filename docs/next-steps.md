@@ -397,6 +397,19 @@ the stage sweep, `cond_blockers` and the replay stop on nothing new or less. Ope
 with the inventory bit (7,901 actors), a listed weapon's ammo, weapons' weight, respawn and resets, and the
 measurement batch the spec's last section names.
 
+Damage, health loss and death (spec/damage.md; mechanics step 4): the damage model (`fo4_vm::damage`, `--damage-model`
+with the actor-value store and the inventory model) computes a hit's loss by E2 (the game measured: an actor's physical
+hit on the player, D 6.6, resistance 0 or 10 to 100; conditional on E2's one-hit reading) and takes it off the
+target's health; every other case is a pending rule behind its own switch (physical damage outside E2, the bounds,
+typed damage with the caller's settings, worn armour, death at 0 health, `Kill`, the living state at the start, the
+model's fight events) or is left open (weapon records' damage, unnamed damage types, criticals, limbs, templated bases,
+an actor's health). The records it reads (WEAP, ARMO, DMGT, AMMO) are `fo4_plugin::damage`, censused in
+`spec/damage-census.txt`. With every model on, the stage sweep's `IsDead` stops 8 stage fragments instead of 85 (6,253
+complete instead of 6,200) and `cond_blockers` settles 9 more scene phase start lists; the replay and the quest-start
+test (10 and 10 differences) are unchanged. The forced fight's six caller deaths still need what the model leaves open:
+the insects' templated bases, an actor's health, the player's hits outside E2, the alias that holds each insect at 0
+health, and the number of hits. Next: the measurement request at the end of spec/damage.md.
+
 Condition functions and state natives (spec/conditions.md, The state step; mechanics step 3): ten function indexes
 read from the run's state or the records, each behind `--cond-fn-N` and off by default (45 a named placeholder that
 never answers; 46 on the run's dead; 67 and 359 where the subject stands; 70 ACBS bit 0; 71 and 73 faction membership

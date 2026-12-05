@@ -4,6 +4,7 @@
 pub mod actor;
 pub mod coll;
 pub mod condition;
+pub mod damage;
 pub mod dial;
 pub mod enable;
 pub mod info;

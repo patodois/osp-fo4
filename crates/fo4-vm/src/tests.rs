@@ -7,6 +7,7 @@ mod avs;
 mod chain;
 mod cond2;
 mod condstate;
+mod damage;
 mod data;
 mod events;
 mod fight;

@@ -275,7 +275,7 @@ pub(super) fn act(
             let _ = writeln!(names, "## {switch} {key}{when}");
             sit_log(vm, &raised, c, names);
         }
-        What::Hit(..) | What::Combat(..) | What::Death(..) | What::Unlock(_) => {
+        What::Hit(..) | What::Combat(..) | What::Death(..) | What::Unlock(_) | What::Attack(..) => {
             fight_act(vm, store, &x.what, &when, c, names, b)?;
             top.extend(quest::run_jobs(vm, store, MAX_GAME_JOBS, b));
         }
@@ -459,8 +459,18 @@ pub(super) fn lock_changes(
     b: &Budget,
 ) -> Result<(), E> {
     for _ in 0..16 {
-        if vm.world.runstate.lock_changed.is_empty() && vm.world.runstate.item_changes.is_empty() {
+        if vm.world.runstate.lock_changed.is_empty()
+            && vm.world.runstate.item_changes.is_empty()
+            && !crate::damage::waiting(&vm.world)
+        {
             break;
+        }
+        // The damage model's deaths after a job (`crate::damage`).
+        if crate::damage::waiting(&vm.world) {
+            let before = vm.effects.len();
+            let raised = crate::damage::deliver(vm, store, b)?;
+            log_raised(vm, &raised, "damage deaths", before, c, names);
+            top.extend(quest::run_jobs(vm, store, MAX_GAME_JOBS, b));
         }
         if !vm.world.runstate.lock_changed.is_empty() {
             let before = vm.effects.len();
@@ -743,6 +753,30 @@ pub(super) fn alias_target(
     })
 }
 
+/// The hit `--assume-attack`'s KIND and AMOUNT give: `physical` and a D,
+/// a damage type's `PLUGIN:OBJECTID` and a D, or `weapon` and the weapon's
+/// `PLUGIN:OBJECTID`.
+pub(super) fn attack_kind(kind: &str, amount: &str) -> Result<crate::damage::Kind, E> {
+    let d = || -> Result<f64, E> {
+        let x: f64 = amount.parse()?;
+        if x.is_finite() && x >= 0.0 {
+            Ok(x)
+        } else {
+            Err("a damage that is not a finite amount of 0 or more".into())
+        }
+    };
+    Ok(match kind {
+        "physical" => crate::damage::Kind::Physical(d()?),
+        "weapon" => crate::damage::Kind::Weapon(
+            crate::player::parse_key(amount).ok_or("a weapon as PLUGIN:OBJECTID")?,
+        ),
+        _ => crate::damage::Kind::Typed(
+            crate::player::parse_key(kind).ok_or("a damage type as PLUGIN:OBJECTID")?,
+            d()?,
+        ),
+    })
+}
+
 /// Does what a fight assumption assumes (`crate::fight`) and writes the
 /// handler runs it brings.
 pub(super) fn fight_act(
@@ -755,7 +789,7 @@ pub(super) fn fight_act(
     b: &Budget,
 ) -> Result<(), E> {
     let before = vm.effects.len();
-    if let What::Hit(k) | What::Combat(k, ..) | What::Death(k, ..) = what {
+    if let What::Hit(k) | What::Combat(k, ..) | What::Death(k, ..) | What::Attack(_, k, ..) = what {
         if k.contains('#') && alias_target(vm, store, k, b)?.is_none() {
             bump(
                 c,
@@ -776,9 +810,37 @@ pub(super) fn fight_act(
             );
             let t = fight_object(vm, store, key, b)?;
             let p = vm.world.player("actor");
+            let mut raised = crate::fight::hit(vm, store, t, p, b)?;
+            if vm.world.damage.sw.model {
+                // The damage model's reading of a hit that gives no
+                // damage: the loss undetermined, the health left open.
+                let d = crate::damage::attack(
+                    vm,
+                    store,
+                    p,
+                    t,
+                    &crate::damage::Kind::Unknown,
+                    false,
+                    b,
+                )?;
+                let _ = writeln!(names, "## damage{when}: {}", d.what);
+                bump(c, "damage\tthe caller's hit read by the model");
+                raised.runs.extend(d.runs);
+            }
+            (raised, format!("--assume-hit {key}"))
+        }
+        What::Attack(attacker, target, kind, amount) => {
+            bump(
+                c,
+                "assumption from the command line: an actor hits another under the damage model (--assume-attack)",
+            );
+            let a = fight_object(vm, store, attacker, b)?;
+            let t = fight_object(vm, store, target, b)?;
+            let k = attack_kind(kind, amount)?;
+            let raised = crate::damage::attack(vm, store, a, t, &k, true, b)?;
             (
-                crate::fight::hit(vm, store, t, p, b)?,
-                format!("--assume-hit {key}"),
+                raised,
+                format!("--assume-attack {attacker} {target} {kind} {amount}"),
             )
         }
         What::Combat(key, target, state) => {

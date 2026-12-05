@@ -1,0 +1,77 @@
+# damage_census: what the records store about damage (spec/damage.md); counts and values only, no record named
+1 WEAP	CRDT spell	SPEL	101
+1 WEAP	CRDT spell	zero	379
+1 WEAP	DAMA amount	0	1
+1 WEAP	DAMA amount	1-9	13
+1 WEAP	DAMA amount	10-99	112
+1 WEAP	DAMA amount	100-255	2
+1 WEAP	DAMA damage type	DMGT	128
+1 WEAP	DAMA entries	0	352
+1 WEAP	DAMA entries	1-9	128
+1 WEAP	DNAM ammunition	AMMO	288
+1 WEAP	DNAM ammunition	zero	192
+1 WEAP	DNAM byte 66 not zero	28
+1 WEAP	DNAM byte 68 not zero (the u16 is wider than a byte)	19
+1 WEAP	DNAM byte 69 not zero	297
+1 WEAP	DNAM u16 at 67 (base damage)	0	143
+1 WEAP	DNAM u16 at 67 (base damage)	1-9	94
+1 WEAP	DNAM u16 at 67 (base damage)	10-99	217
+1 WEAP	DNAM u16 at 67 (base damage)	100-255	7
+1 WEAP	DNAM u16 at 67 (base damage)	1000 or more	18
+1 WEAP	DNAM u16 at 67 (base damage)	256-999	1
+1 WEAP	base damage and DAMA	base 0, DAMA (typed damage only)	112
+1 WEAP	base damage and DAMA	base 0, no DAMA	31
+1 WEAP	base damage and DAMA	base above 0 and DAMA	16
+1 WEAP	base damage and DAMA	base above 0, no DAMA	321
+1 WEAP	object template	no	319
+1 WEAP	object template	yes	161
+1 WEAP	records	480
+2 ARMO	DAMA amount	1-9	140
+2 ARMO	DAMA amount	10-99	252
+2 ARMO	DAMA amount	100-255	117
+2 ARMO	DAMA amount	1000 or more	1
+2 ARMO	DAMA amount	256-999	18
+2 ARMO	DAMA damage type	DMGT	528
+2 ARMO	DAMA entries	0	635
+2 ARMO	DAMA entries	1-9	384
+2 ARMO	FNAM bytes 2 and 3 not zero	5
+2 ARMO	FNAM u16 at 0 (rating)	0	584
+2 ARMO	FNAM u16 at 0 (rating)	1-9	190
+2 ARMO	FNAM u16 at 0 (rating)	10-99	188
+2 ARMO	FNAM u16 at 0 (rating)	100-255	49
+2 ARMO	FNAM u16 at 0 (rating)	256-999	8
+2 ARMO	object template	no	619
+2 ARMO	object template	yes	400
+2 ARMO	records	1019
+3 DMGT	DNAM word 0	0x30 or more, resolved as a FormID: AVIF	1
+3 DMGT	DNAM word 0	below 0x30, resolved as a FormID: OVIS	1
+3 DMGT	DNAM word 0	below 0x30, resolved as a FormID: TXST	1
+3 DMGT	DNAM word 0	below 0x30, resolved as a FormID: VTYP	1
+3 DMGT	DNAM word 0	below 0x30, resolved as a FormID: no winning record	4
+3 DMGT	DNAM word 1 (spell)	SPEL	1
+3 DMGT	DNAM word 1 (spell)	zero	7
+3 DMGT	records	8
+3 NPC_	PRPS of a resistance actor value	1-9	451
+3 NPC_	PRPS of a resistance actor value	10-99	2799
+3 NPC_	PRPS of a resistance actor value	100-255	651
+3 NPC_	PRPS of a resistance actor value	1000 or more	2
+3 NPC_	PRPS of a resistance actor value	256-999	42
+3 NPC_	records listing a resistance actor value	1724
+3 RACE	PRPS of a resistance actor value	0	6
+3 RACE	PRPS of a resistance actor value	1-9	6
+3 RACE	PRPS of a resistance actor value	10-99	12
+3 RACE	PRPS of a resistance actor value	100-255	48
+3 RACE	PRPS of a resistance actor value	1000 or more	7
+3 RACE	PRPS of a resistance actor value	256-999	8
+3 RACE	records listing a resistance actor value	45
+3 the caller's resistance actor values	AVIF NAM0	0	8
+4 AMMO	DNAM projectile	PROJ	105
+4 AMMO	DNAM projectile	zero	1
+4 AMMO	records	106
+5 GMST	float settings equal to 0.05 (E2's lower bound)	16
+5 GMST	float settings equal to 0.15 (E2's damage factor)	16
+5 GMST	float settings equal to 0.365 (E2's reduction exponent)	8
+5 GMST	float settings equal to 0.99 (E2's upper bound)	6
+6 ACHR	placed actors	10391
+6 ACHR	record flag 0x200 set	1542
+7 the player's base	neither it nor its race lists a resistance actor value	1

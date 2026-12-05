@@ -515,6 +515,18 @@ pub fn death(
     killer: ObjId,
     b: &Budget,
 ) -> Result<Raised, Box<dyn std::error::Error>> {
+    death_by(vm, store, actor, Some(killer), b)
+}
+
+/// [`death`] with no killer known (`none` as the events' argument), as a
+/// death the damage model decides after a script's change may have.
+pub fn death_by(
+    vm: &mut Vm<'_>,
+    store: &Store,
+    actor: ObjId,
+    killer: Option<ObjId>,
+    b: &Budget,
+) -> Result<Raised, Box<dyn std::error::Error>> {
     vm.rules.insert(rules::DEATH_EVENTS);
     if !vm.world.fights.dead.insert(actor) {
         vm.world
@@ -523,15 +535,17 @@ pub fn death(
     }
     vm.world.fights.count("deaths");
     let t = now(vm);
-    let what = format!(
-        "{} dies, killed by {}",
-        vm.world.objects[actor].label, vm.world.objects[killer].label
-    );
+    let what = match killer {
+        Some(k) => format!(
+            "{} dies, killed by {}",
+            vm.world.objects[actor].label, vm.world.objects[k].label
+        ),
+        None => format!("{} dies, no killer known", vm.world.objects[actor].label),
+    };
     vm.world.fights.log.push((t, what.clone()));
-    let (mut runs, _) =
-        player::deliver_event(vm, store, actor, ON_DYING, vec![Val::Object(killer)], b)?;
-    let (more, _) =
-        player::deliver_event(vm, store, actor, ON_DEATH, vec![Val::Object(killer)], b)?;
+    let arg = killer.map_or(Val::None, Val::Object);
+    let (mut runs, _) = player::deliver_event(vm, store, actor, ON_DYING, vec![arg.clone()], b)?;
+    let (more, _) = player::deliver_event(vm, store, actor, ON_DEATH, vec![arg], b)?;
     runs.extend(more);
     Ok(Raised { t, what, runs })
 }

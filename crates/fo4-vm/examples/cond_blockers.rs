@@ -13,6 +13,7 @@
 //!     --item-list-global, --item-list-max-count [--item-list-max-count-open pick-first|cap-after],
 //!     --item-list-fields-no-effect, --item-listed-weapon-ammo, --item-template-own]]
 //!     [--scene-subject-player] [--player-base PLAYER_BASE] [--cond-fn-N]...
+//!     [--damage-alive-at-start]
 //! ```
 //!
 //! `--cond-fn-N` turns on the conditions state step's reading of function N
@@ -20,6 +21,11 @@
 //! player's base for those functions is `--player-base` (as
 //! `PLUGIN:OBJECTID`). `--scene-subject-player` reads a scene phase list's
 //! subject as the player (`cond_scene_subject_player_v1`).
+//!
+//! With `--damage-alive-at-start` (and `--cond-fn-46`), function 46 reads
+//! the damage model's living state at the start of a new game
+//! (`fo4_vm::damage::alive_at_start`, pending): 0 for the player and for a
+//! placed actor whose record lacks header flag 0x200, open with it.
 //!
 //! With `--inventories`, function 47 is read from the inventory model at
 //! the start of a new game (`fo4_vm::invstore`), the levels of leveled
@@ -163,6 +169,10 @@ fn run() -> Result<(), E> {
         s.readings = fo4_vm::invstore::Readings::take(&mut a)?;
         inv_model = Some(s);
     }
+    // The damage model's living state at the start (function 46,
+    // `damage_alive_at_start_v1`).
+    let alive_at_start = a.iter().any(|x| x == "--damage-alive-at-start");
+    a.retain(|x| x != "--damage-alive-at-start");
     let player_word = a.iter().any(|x| x == "--cond-player-word");
     a.retain(|x| x != "--cond-player-word");
     let scene_subject = a.iter().any(|x| x == "--scene-subject-player");
@@ -244,6 +254,9 @@ fn run() -> Result<(), E> {
     }
     if player_word {
         facts = facts.with_player_word();
+    }
+    if alive_at_start {
+        facts = facts.with_alive_at_start();
     }
     if scene_subject {
         facts = facts.with_scene_subject_player();
@@ -529,6 +542,9 @@ fn run() -> Result<(), E> {
         for l in &readings {
             let _ = writeln!(out, "# {l}");
         }
+    }
+    if alive_at_start {
+        out.push_str("# function 46: the player and the placed actors without record flag 0x200 alive at the start, the flag's actors open (--damage-alive-at-start, pending)\n");
     }
     if player_word {
         out.push_str("# the first plugin's id 0x14 as a reference word stands for the player (--cond-player-word)\n");
