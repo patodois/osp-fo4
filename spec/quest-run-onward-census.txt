@@ -69,6 +69,9 @@
 91	4 perk native call sites by the receiver's engine type	addperk	actor
 48	4 perk native call sites by the receiver's engine type	hasperk	actor
 75	4 perk native call sites by the receiver's engine type	removeperk	actor
+2	5 RewardPlayerXP call sites by amount and direct flag	a literal amount	the literal true
+51	5 RewardPlayerXP call sites by amount and direct flag	a variable amount	the literal false
+34	5 scripts calling RewardPlayerXP
 37	5 value call sites by the receiver's engine type	getbasevalue	actor
 69	5 value call sites by the receiver's engine type	getbasevalue	objectreference
 346	5 value call sites by the receiver's engine type	getvalue	actor
