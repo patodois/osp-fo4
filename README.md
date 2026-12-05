@@ -382,8 +382,14 @@ in the window on that machine (960x540) to its end: no device lost, about
 the surface), GPU shared memory at most 2.5 GB; its outputs and those of
 `replay.ps1` are the Mac's byte for byte (the timeline, the track and the
 quest reports, the names once the data folder's path is set aside,
-`play.txt` without its timing lines). A person has not yet played that far
-on Windows.
+`play.txt` without its timing lines). With that line in the switches file a
+person then played it live on that machine from the house to the surface in
+one 23-minute session (the objective shown on waking led out of the pod
+room; ended with Escape, `REPLAY ...: SAME` in both shells; about 52 frames
+a second in the house, 30 outdoors before the lift, 49 in the vault and on
+the surface; the street still has frame gaps of over two seconds, and the
+walker's world is rebuilt for up to 32 seconds on the ride up with the play
+clock standing).
 
 What the repository cannot give you: the record ids your local argument
 file names (the start cell, the named platforms, the doors and the
