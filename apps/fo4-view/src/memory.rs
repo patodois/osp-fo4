@@ -4,7 +4,8 @@
 //! Direct3D 12 and Vulkan; Metal says none), summed by the resources'
 //! labels with the digits of a label taken out (Bevy numbers its slabs),
 //! and the main world's asset counts; then each label whose bytes or count
-//! changed since the last line. Nothing is drawn differently.
+//! changed since the last line; and, from the render world, how many
+//! objects of each kind wgpu holds by id. Nothing is drawn differently.
 use bevy::prelude::*;
 use bevy::render::renderer::RenderDevice;
 use std::collections::BTreeMap;
@@ -224,6 +225,62 @@ pub fn report(world: &mut World) {
         }
     );
     log.before = k;
+}
+
+/// The render world's line, on the same clock as [`report`]: how many
+/// objects of each kind wgpu holds by id for the program (Bevy and the
+/// viewer), so a count that climbs frame after frame shows a leak above
+/// wgpu, and flat counts put it below.
+#[derive(Resource)]
+pub struct ObjectsLog {
+    every: f64,
+    started: std::time::Instant,
+    next: f64,
+}
+
+impl ObjectsLog {
+    pub fn new(every: f64) -> Self {
+        Self {
+            every,
+            started: std::time::Instant::now(),
+            next: 0.0,
+        }
+    }
+}
+
+/// [`ObjectsLog`]'s line, when it is due (a system of the render schedule).
+pub fn objects(
+    mut log: ResMut<ObjectsLog>,
+    instance: Option<Res<bevy::render::renderer::RenderInstance>>,
+) {
+    let now = log.started.elapsed().as_secs_f64();
+    if now < log.next {
+        return;
+    }
+    log.next = now + log.every;
+    let Some(report) = instance.and_then(|i| i.generate_report()) else {
+        return;
+    };
+    let h = report.hub_report();
+    let unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0.0, |d| d.as_secs_f64());
+    println!(
+        "objects at {now:.1} s (unix {unix:.3}): buffers {}, textures {}, texture views {}, samplers {}, bind groups {}, bind group layouts {}, command encoders {}, command buffers {}, query sets {}, render pipelines {}, compute pipelines {}, shader modules {}, surfaces {}",
+        h.buffers.num_allocated,
+        h.textures.num_allocated,
+        h.texture_views.num_allocated,
+        h.samplers.num_allocated,
+        h.bind_groups.num_allocated,
+        h.bind_group_layouts.num_allocated,
+        h.command_encoders.num_allocated,
+        h.command_buffers.num_allocated,
+        h.query_sets.num_allocated,
+        h.render_pipelines.num_allocated,
+        h.compute_pipelines.num_allocated,
+        h.shader_modules.num_allocated,
+        report.surfaces().num_allocated,
+    );
 }
 
 #[cfg(test)]

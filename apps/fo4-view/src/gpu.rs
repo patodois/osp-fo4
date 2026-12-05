@@ -103,6 +103,11 @@ impl Plugin for ViewerPlugin {
         if let Some(s) = crate::memory::every() {
             app.insert_resource(crate::memory::MemoryLog::new(s))
                 .add_systems(Last, crate::memory::report);
+            if let Some(render) = app.get_sub_app_mut(RenderApp) {
+                render
+                    .insert_resource(crate::memory::ObjectsLog::new(s))
+                    .add_systems(bevy::render::Render, crate::memory::objects);
+            }
         }
         if let Some((n, bytes)) = crate::memory::churn() {
             println!("window: {n} queue writes of {bytes} bytes every frame (FO4_VIEW_WRITE_CHURN, measurement only)");
