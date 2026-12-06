@@ -4277,10 +4277,14 @@ edit, and a file of switches would be a hand list that drifts.
   inventory model and its readings, the damage model and its readings, the conditions state step's
   `--cond-fn-N`, C1's readings, the base readings of the run state, AL1's readings of the alias search, AL1's
   quest starts and globals), the rules it turns on and the switches it needs. A switch with a `supported` rule is
-  on, and so is every switch it needs, closed. With today's registry: 38 rules on, by model actor values 7,
-  inventories 9, damage 1, conditions state step 7, C1 readings 4, base readings 5, alias search 3, quest starts
-  and globals 2; 24 pending rules held. The 11 `supported` rules without a switch are the drawing side's 10 (always on in the window) and
-  IT1's sums of a container never opened, which the run does not read yet (`preset::NO_SWITCH`).
+  on, and so is every switch it needs, closed. With today's registry: 46 rules on, by model actor values 9,
+  inventories 9, damage 7, conditions state step 7, C1 readings 4, base readings 5, alias search 3, quest starts
+  and globals 2; 25 pending rules held; 45 switches on. DM1's `--damage-formula-dm1` needs the caller's
+  `--damage-settings` (the four game settings' editor IDs, which name the person's records): without them it
+  stays off and the counts are 45 rules and 44 switches. The 13 `supported` rules without a switch are the
+  drawing side's 10 (always on in the window), IT1's sums of a container never opened, which the run does not
+  read yet, DM1's energy reading (the engine does not know which type is energy) and DM1's death events
+  (`--damage-events` needs the fight step's pending switches) (`preset::NO_SWITCH`).
 - **Held parts.** The models those rules sit in have pending parts: an inventory starts from the records
   (`inventory_start_records_v1`), the store's values start from the records (`av_base_records_v1`) and its
   natives are `av_natives_store_v1`, a hit's loss is taken off the health by `damage_hit_health_damage_v1`, the
@@ -4303,7 +4307,8 @@ edit, and a file of switches would be a hand list that drifts.
   `--perk-*`, `--set-perk`), every rule of which is pending. The run's other switches (the opening's) are the
   caller's, as without the preset.
 - **What only the caller gives.** The models need values naming the person's records: `--player-base`, the
-  store's six `--actor-value-role` lines, the damage model's `--damage-resist-av`. The preset never makes them up:
+  store's six `--actor-value-role` lines, the damage model's `--damage-resist-av` and `--damage-settings`. The
+  preset never makes them up:
   a switch whose values are missing stays off with the switches that need it, and the outputs say so
   (`MEASURED switch off: ...`).
 - **Seen in every output.** The run's outputs start with `MEASURED` lines (the preset, its rules on by model, each

@@ -72,6 +72,26 @@ fixed the decision rules before the runs):
 | `av_value_layers_av1_v1` | value = base + modifier - damage; `SetValue` sets the base (maximum moves, damage kept), `DamageValue` lowers the value, `RestoreValue` raises it at most to no damage, `ModValue` moves the maximum and the value, not the base | 2 actors x 2 values x 8 steps, every step agreeing; whether `ModValue`'s modifier is the permanent or the temporary one cannot be told by these reads, and the store keeps one modifier |
 | `av_level_relative_zero_av1_v1` | a relative level is not raised to 1 | a word of 750 at player level 1 reads 0 |
 
+Measured (`supported`), from the published DM1 (same repository,
+`results/dm1-windows-2026-12-06.json`, commit 5f2c8f7, sha256
+`10288e97f80ea91d086c855a870f62b86535888eccb09ed6803b060c1ec67d7b`; Windows
+10, game 1.10.163.0, F4SE 0.6.23): six placed actors of levels 2 to 14, a
+creature among them, against their records. Off by default
+(`--av-npc-derived-dm1`, which `--measured` turns on):
+
+| Rule | What DM1 measured | Not tested |
+| --- | --- | --- |
+| `av_npc_action_points_dm1_v1` | an actor's action points are its listed sum (race and base PRPS, 0 when none lists it) plus 60 + 10A, A its Agility as read in the run | levels outside 2 to 14; an Agility changed in the run |
+| `av_npc_carry_weight_dm1_v1` | an actor's carry weight is its listed sum plus 200 + 10S, S its Strength | as above |
+
+The store takes A and S from its own value of the actor's attribute: the
+caller's value, or the listed sum plus 4 under the pending
+`--av-npc-attributes-plus-four`; otherwise the derived value stays open, and
+the measured preset holds it. NPC health stays without a rule: E1's player
+formula fails for all six; the listed sum holds for four (levels 5 to 14); two
+(levels 2 and 6, Endurance 4) read listed + 10(L-1), a model found after the
+data, not a rule.
+
 `av_value_base_minus_damage_v1` is `refuted` by the last but one row
 (`ModValue` does not leave the value undetermined).
 
@@ -90,7 +110,7 @@ Pending (`spec/hypotheses.tsv`, with what would settle each):
 | --- | --- |
 | `av_player_derived_outside_e1_v1` | the three formulas outside E1's range (a level above 50, an attribute outside 1 to 10) |
 | `av_base_records_v1` | an actor's base value is the sum of its race's and its untemplated base's PRPS values for that actor value. AV1 agreed on 37 of 75 listed rows; the NPC attributes (below), one creature's heal-rate multiplier (200 for 100 listed) and one player value (1 for 0.5) did not |
-| `av_npc_attributes_plus_four_v1` | an NPC's listed attribute reads the listed sum plus 4 (AV1, 35 rows of 5 actors, observed after the run; the source of the 4 is not identified). Off by default (`--av-npc-attributes-plus-four`): without it an NPC's seven attributes are open. NPC health, action points and carry weight have no rule (2 of 18 AV1 rows agree with the sum) and stay open |
+| `av_npc_attributes_plus_four_v1` | an NPC's listed attribute reads the listed sum plus 4 (AV1, 35 rows of 5 actors, observed after the run; the source of the 4 is not identified). Off by default (`--av-npc-attributes-plus-four`): without it an NPC's seven attributes are open. NPC action points and carry weight are DM1's (above); NPC health has no rule and stays open |
 | `av_base_avif_default_v1` | with no PRPS entry, the AVIF's NAM0. AV1: 43 of 45 unlisted rows, every NPC row among them; two player resistances read 5 and 10 where the default is 0 |
 | `av_level_record_v1` | an actor's level is its base's ACBS u16 at 6 (bit 7 clear); the player's start level is its base's |
 | `av_level_relative_v1` | bit 7 set: the player's level times the word in thousandths, bounded by the u16 at 8 as written and at 10 when not 0; a result that is not whole is left undetermined |
@@ -150,8 +170,8 @@ switches otherwise):
 ## Measurement wanted
 
 AV1 answered the curve, the rewards and the value changes. Still open: the
-source of the NPC attributes' 4; a rule for NPC health, action points and
-carry weight; the two player resistances; the rounding and bounds of
+source of the NPC attributes' 4; a rule for NPC health (DM1: the listed sum
+for four actors, listed + 10(L-1) for two); the two player resistances; the rounding and bounds of
 relative levels judged by a run that fixes them first; whether `ModValue`'s
 modifier is permanent or temporary (a save and reload, or a function that
 reads one modifier); the XP after `setlevel`.

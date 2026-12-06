@@ -3,26 +3,34 @@
 The damage model of the run (`fo4_vm::damage`), off by default, and the
 record fields it reads (`fo4_plugin::damage`). It works on the actor-value
 store (`spec/actor-values.md`) and the inventory model (`spec/items.md`), and
-both must be on. E2 measured one case in the running game (below,
-[E2](#e2-what-the-game-measured)). The rule for that case is `supported`.
-Every other behaviour is either a pending rule in
+both must be on. E2 and DM1 measured cases in the running game (below,
+[E2](#e2-what-the-game-measured) and [DM1](#dm1-hits-counted-deaths-and-npc-values)).
+Their rules are `supported` within the cases they covered, each behind its own
+switch, off by default. Every other behaviour is either a pending rule in
 [hypotheses.tsv](hypotheses.tsv), behind its own switch, or is left open with
-its reason.
+its reason. A model found after the data (the player's factor 2) is a pending,
+labelled switch, never on by default and never turned on by `--measured`.
 
 ## Switches
 
 | Switch | What it does |
 | --- | --- |
 | `--damage-model` | Turns the model on. It needs `--actor-values`, `--inventories` and `--damage-resist-av PLUGIN:OBJECTID`, the damage resistance actor value the caller names. A hit's loss is computed and taken off the target's health as damage (`damage_hit_health_damage_v1`, pending). `IsDead`, condition 46, `Kill` and `Resurrect` go to the model first. |
-| `--assume-attack ATTACKER TARGET KIND AMOUNT[@S]` | A caller's hit (new-game only). KIND and AMOUNT are one of: `physical` with D; a damage type (`PLUGIN:OBJECTID` of a DMGT) with D; `weapon` with the weapon's `PLUGIN:OBJECTID`. D is the loss at resistance 0, as E2 defines it. |
+| `--assume-attack ATTACKER TARGET KIND AMOUNT[@S]` | A caller's hit (new-game only). KIND and AMOUNT are one of: `physical` with D; a damage type (`PLUGIN:OBJECTID` of a DMGT) with D; `weapon` with the weapon's `PLUGIN:OBJECTID` (a ranged hit); `melee` or `melee-power` with the melee weapon's `PLUGIN:OBJECTID`. D is the loss at resistance 0, as E2 defines it. |
 | `--assume-hit REF` | Unchanged. With the model on, the hit gives no damage: the loss is undetermined and the target's health is left open. |
-| `--damage-outside-e2` | Physical damage outside E2's conditions follows E2's formula (`damage_physical_outside_e2_v1`). The bounds are `damage_reduction_bounds_v1`. |
-| `--damage-type DMGT AVIF F E MIN MAX` | Repeated. A damage type the caller names follows the formula with these settings and this resistance actor value (`damage_typed_formula_v1`). |
-| `--damage-armour` | Worn armour adds to the resistance (`damage_resistance_armour_sum_v1`). |
-| `--damage-death-at-zero` | An actor whose health reaches 0 or less dies (`damage_death_at_zero_health_v1`). |
-| `--damage-kill-native` | `Actor.Kill` kills (`damage_kill_native_v1`). |
-| `--damage-alive-at-start` | The living state at the start (`damage_alive_at_start_v1`). `cond_blockers` takes it too, for function 46. |
-| `--damage-events` | The model's hits raise `OnHit` and its deaths raise `OnDying` and `OnDeath` (`damage_model_events_v1`). It needs `--hit-events` and `--death-events`. |
+| `--damage-melee-weapon` | DM1, measured. An actor's melee hit on the player has D = 0.825 x its weapon record's base damage, a power attack 1.5 x that (`damage_melee_weapon_dm1_v1`). |
+| `--damage-formula-dm1` | DM1, measured. An actor's physical hit on the player at DM1's D and R follows the formula with the multiplier bounded, its four settings read from the data (`damage_physical_formula_dm1_v1`). It needs `--damage-settings`. |
+| `--damage-settings F E MIN MAX` | The editor IDs of the four game settings the physical formula reads: factor, exponent, lower and upper bound of the multiplier. They name records of the person's game, so they stay in the caller's own argument file. A setting not found leaves the loss open; settings that are not DM1's (0.15, 0.365, 0.05, 0.99) do not take the measured rule. |
+| `--damage-outside-e2` | Physical damage outside what E2 and DM1 measured follows the formula with E2's settings (`damage_physical_outside_dm1_v1`, pending). The player's hit at a resistance above 0 stays open. The bounds are `damage_reduction_bounds_v1`. |
+| `--damage-type DMGT AVIF F E MIN MAX` | Repeated. A damage type the caller names follows the formula with these settings and this resistance actor value (`damage_typed_formula_v2`, pending). The player's typed hit at a resistance above 0 stays open. |
+| `--damage-armour-rating` | DM1, measured. The player's damage resistance for a physical hit adds the FNAM ratings of the untemplated armours it wears (`damage_armour_rating_dm1_v1`). |
+| `--damage-armour` | Worn armour adds to the resistance of other targets and for typed damage (`damage_resistance_armour_sum_v1`, pending). |
+| `--damage-death-at-zero` | An actor whose health reaches 0 or less dies: an actor other than the player that no alias holds by DM1 (`damage_death_at_zero_dm1_v1`), the player pending (`damage_death_at_zero_health_v1`). |
+| `--damage-kill-native` | DM1, measured. `Actor.Kill` kills an actor no alias holds after the running job, the killer as given (`damage_kill_native_dm1_v1`). |
+| `--damage-dead-at-start-flag` | DM1, measured. A placed actor whose record carries header flag 0x200 is dead at the start (`damage_dead_at_start_flag_dm1_v1`). `cond_blockers` takes it too, for function 46. |
+| `--damage-alive-at-start` | The living state at the start of the others (`damage_alive_at_start_v1`, pending). `cond_blockers` takes it too, for function 46. |
+| `--damage-player-shot-factor-two` | Pending, fitted after DM1's data, labelled. The player's shot loses 2 x B x the multiplier at B (`damage_player_shot_factor_two_v1`). Never on by default; `--measured` refuses it. |
+| `--damage-events` | The model's hits raise `OnHit` (`damage_model_events_v1`, pending) and its deaths raise one `OnDying`, then one `OnDeath` (`damage_death_events_dm1_v1`, DM1). It needs `--hit-events` and `--death-events`, so the measured preset does not turn it on. |
 | `--damage-limb-condition AVIF` | Repeated. Each hit leaves these limb condition actor values open. |
 
 The stage sweep takes every switch above except `--assume-attack` and
@@ -112,12 +120,15 @@ The losses fit `loss = D·clamp((0.15·D/R)^0.365, 0.05, 0.99)` with D = 6.6
 
 The power fit over the three resistances gives an exponent of -0.365.
 
-The result is conditional:
+The result was conditional (DM1 has since counted the hits one by one and
+confirmed the one-hit reading, below):
 - No hit was observed. The smallest repeated loss is taken as one hit, and the
   file says `accepted_measurement: false`.
 - The bounds were never reached.
-- D (6.6) against the record's 8 is unexplained.
-- At R = 0 the losses cluster at multiples of 3.3 (6.6, 9.9, 13.2, 16.5).
+- D (6.6) against the record's 8 was unexplained (DM1: a melee hit is
+  0.825 x the record's base damage).
+- At R = 0 the losses cluster at multiples of 3.3 (6.6, 9.9, 13.2, 16.5)
+  (DM1: 9.9 is a power hit, 13.2 two hits).
 
 The unit tests reproduce the three predictions within 1e-12 and the residuals
 within 1e-12 (`fo4-vm` `tests::damage`).
@@ -128,7 +139,44 @@ within 1e-12 (`fo4-vm` `tests::damage`).
 - D is E2's (within 1e-3 of 6.6);
 - R is 0, or between 10 and 100.
 
-Anywhere else the loss stays open, unless `--damage-outside-e2` is on.
+Elsewhere DM1's `damage_physical_formula_dm1_v1` covers DM1's D and R under
+`--damage-formula-dm1`; anywhere else the loss stays open, unless
+`--damage-outside-e2` is on.
+
+## DM1: hits counted, deaths and NPC values
+
+- Source: `patodois/osp-f4se-measure` at `5f2c8f7`, file
+  `results/dm1-windows-2026-12-06.json` (sha256
+  `10288e97f80ea91d086c855a870f62b86535888eccb09ed6803b060c1ec67d7b`; runs and
+  analysis `2aeb544`), with its rows in `results/README.md` and its method in
+  `docs/dm1.md`.
+- Setup: Windows 10, game 1.10.163.0, F4SE 0.6.23, 2026-12-06. Every hit was
+  counted by hit events (part A: actors on the player; part B: the player's
+  shots, deaths, the start state and NPC values).
+
+| Item | DM1's numbers | Engine |
+| --- | --- | --- |
+| E2's one-hit reading | One hit at R 0, 10, 50, 100: 6.6, 2.8376, 1.5770, 1.2245 (35, 24, 48, 47 single hits); E2's 9.9 and 13.2 clusters were a power hit and two hits | `damage_physical_e2_v1` is no longer conditional |
+| Melee D from the weapon | Bases 8, 14, 23 at R 0: 6.6, 11.55, 18.975; power 9.9, 17.325, 28.4625 (0.825 and 1.2375 x base) | `damage_melee_weapon_dm1_v1`, supported |
+| Formula and bounds | D 6.6 (power 9.9) at R 1, 10, 50, 100, 200, 10000: 6.534, 2.8376, 1.577, 1.2245, 0.9508, 0.33 (9.801, 4.9354, 2.7428, 2.1297, 1.6536, 0.495); the multiplier is bounded, not the reduction | `damage_physical_formula_dm1_v1`, supported, settings read from the data |
+| Armour | Naked 0; worn ratings 10 and 12 raised the resistance to 10 and 12; 2.8376 and 2.6549 (power 4.9353, 4.6176) | `damage_armour_rating_dm1_v1`, supported for the player |
+| The player's shots | Base 13 at R 0, 10, 200: 26, 14.3165, 4.7969 (8 hits each); the formula from 26 predicts 18.438 at R 10 | `damage_physical_outside_e2_v1` refuted; `damage_player_shot_factor_two_v1` pending, fitted after the data |
+| Energy | Typed 24, the player's shots at energy resistance 0, 10, 50, 100: 48, 33.0591, 18.3725, 14.2657; at physical 50 and energy 0: 48 | `damage_typed_energy_dm1_v1`, supported for the shape and the separation; `damage_typed_formula_v1` refuted |
+| Radiation | 64.4391 rads a hit at radiation resistance 50 (typed 10); none at 0 (the attacker punched) | `damage_radiation_rads_v1`, pending, no switch |
+| Death at 0 | DamageValue past 0: a placed actor dead within 3 s, killer none; a plain aliased actor the same; an essential aliased actor bled out at 0 and 1 s, not dead, no event | `damage_death_at_zero_dm1_v1`, supported for actors no alias holds |
+| `Kill` | With the player and with none: dead, the killer as asked on both events; an essential aliased actor bled out at 0, 1 and 3 s, not dead, no event | `damage_kill_native_dm1_v1`, supported; `damage_kill_native_v1` refuted |
+| Death events | Each of the 5 deaths: one OnDying, then one OnDeath 3.18 to 3.23 s later | `damage_death_events_dm1_v1`, supported; the model raises both in one step |
+| Dead at start | Flag 0x200: 7 of 7 dead; without it 5 of 6 alive, 1 dead | `damage_dead_at_start_flag_dm1_v1`, supported; the unflagged case stays `damage_alive_at_start_v1` (pending) |
+| NPC values | Six placed actors, levels 2 to 14, a creature too: AP = listed + 60 + 10A, CW = listed + 200 + 10S; health: the player's formula fails for all, the listed sum holds for 4, two read listed + 10(L-1) | `av_npc_action_points_dm1_v1` and `av_npc_carry_weight_dm1_v1` supported (`spec/actor-values.md`); NPC health stays open |
+| Restores | 5 of 55 restores reached the maximum: 49 were capped by the rads, 1 met a hit | `damage_hit_health_damage_v1` stays pending |
+
+The player's factor 2 is unexplained. With it, 2 x B x clamp((0.15·B/R)^0.365)
+gives all seven of the player's losses within 1e-4 (26, 14.3165 and 4.7969
+for B 13; 48, 33.0591, 18.3725 and 14.2657 for T 24). It was found after the
+data, so it is not a measured rule.
+
+The unit tests reproduce every number above from synthetic records
+(`fo4-vm` `tests::damage`, the `dm1_` tests).
 
 ## The model
 
@@ -137,56 +185,71 @@ Anywhere else the loss stays open, unless `--damage-outside-e2` is on.
   is the actor's death.
 - **Resistance.** The resistance actor value's value from the store is the
   resistance. When the target wears an armour (the inventory model's worn
-  state), the resistance stays open without `--damage-armour`, and with it the
-  armours' ratings (or their `DAMA` amounts of the type) are added. A worn
-  armour with an object template leaves the resistance open. So does a worn
-  state the model leaves open.
-- **Weapon records.** The damage a weapon record gives a hit is not
-  established, so a hit given as `weapon` has an undetermined loss.
+  state), the resistance stays open unless a switch covers it: for the player
+  and a physical hit `--damage-armour-rating` (DM1) adds the ratings; for
+  another target or a typed hit `--damage-armour` (pending) adds the ratings
+  or the `DAMA` amounts of the type. A worn armour with an object template
+  leaves the resistance open. So does a worn state the model leaves open.
+- **Weapon records.** A melee hit's D is DM1's 0.825 x the record's base
+  damage (1.5 x that for a power attack), for an actor's hit on the player with
+  an untemplated weapon that names no ammunition and holds no `DAMA`. A ranged
+  hit given as `weapon` is open, except the player's shot under the pending
+  `--damage-player-shot-factor-two`.
+- **The player as attacker.** The player's hit at a resistance above 0 is open:
+  DM1 showed it does not follow the formula from its loss at 0.
 - **Health.** An actor's health is the store's:
   - The player's comes from E1.
   - Another actor's is open (derived values of actors other than the player are
     not measured) until the caller sets it.
 - **Death.**
   - Under `--damage-death-at-zero`, health at 0 or less after a hit kills the
-    actor, and so does a script's value change (settled after the job).
+    actor, and so does a script's value change (settled after the job): DM1's
+    rule for an actor other than the player, a pending rule for the player.
   - An actor that a running quest's alias holds at that moment is left open:
-    essential and protected actors are not read.
+    DM1's plain aliased actor died and its essential one bled out; the
+    essential and protected flags are not read.
 - **IsDead and condition 46.** With the model on, these answer:
   - true for an actor the model killed, or the caller's death (`--assume-death`);
-  - false, under `--damage-alive-at-start`, for the player and for placed actors
-    without flag 0x200;
+  - true, under `--damage-dead-at-start-flag`, for a placed actor whose record
+    carries flag 0x200 (DM1: 7 of 7);
+  - false, under `--damage-alive-at-start` (pending), for the player and for
+    placed actors without flag 0x200 (DM1: 5 of 6);
   - otherwise they are left open.
-- **Kill and Resurrect.** `Kill` kills under its switch. `Resurrect` is not
-  modelled and leaves the living state open.
+- **Kill and Resurrect.** `Kill` kills under its switch, settled after the
+  running job (an actor an alias holds is left open, as is the player).
+  `Resurrect` is not modelled and leaves the living state open.
+- **Death events.** One `OnDying`, then one `OnDeath`, with the killer. The game
+  raised `OnDeath` about 3.2 s later; the model raises both in the same step.
 - **Limb conditions.** Each limb condition actor value the caller names is left
   open by every hit. Where a hit lands is not read, and no crippling rule is
   assumed.
 - **Not assumed.** Critical hits, sneak multipliers, perks, difficulty, power
-  armour and radiation (rads, not health) are never assumed. A damage type the
+  armour and radiation (rads, not health; DM1's one point is recorded pending)
+  are never assumed. A damage type the
   caller does not name leaves its hit's loss open.
 
 ## Measurement request
 
 The real game's reads are needed per item: the probe's hit events (to count
 hits) or snapshots of health, the resistances and the limb conditions before
-and after.
+and after. DM1 answered E2's one-hit reading, D from the melee weapon record,
+the formula at other R and its bounds, armour on the player, `Kill`, death at
+0, the death events, the dead flag at the start and NPC action points and
+carry weight. What is still open:
 
 | Pending rule or open item | What the game must show | Situation |
 | --- | --- | --- |
-| E2's one-hit reading | The number of hits in each window, through hit events | E2's attacker and weapon at R 0 and 50; every hit logged with its time and the health after it |
-| D from the weapon record | The loss at R 0 for two or three weapons whose records store different base damage, with no perks and the difficulty fixed | One attacker per weapon on the player at R 0, with hit events |
-| `damage_physical_outside_e2_v1` | The loss at other D and R; the player as attacker | The player hits an actor whose health and resistance are set by console, at R 0, 10 and 200; one actor attacker at R 200 |
-| `damage_reduction_bounds_v1` | The loss where 0.15·D/R lies far above or below the bounds | E2's weapon at R 1 and at R 10000 |
-| `damage_typed_formula_v1` | Per damage type (energy, fire, frost, electric, poison): the loss against the type's resistance, and the type's settings read in the run | A weapon with only that type's damage, on the player at the type's resistance 0, 10, 50 and 100 |
-| Radiation | What a radiation hit changes (rads, not health) | A radiation weapon on the player at radiation resistance 0 and 50, with snapshots of rads and health |
-| Melee | Whether a melee hit follows the same formula and settings | A melee weapon on the player at R 0, 10 and 50, with hit events |
-| Limbs | Which limb condition a hit lowers and by how much; when a limb is crippled | Hits on the player with snapshots of the six body conditions; hit events with their location if the probe can read it |
-| Criticals | The loss of a critical hit against an ordinary one | VATS critical hits by the player on an actor whose health is set; snapshots |
-| `damage_resistance_armour_sum_v1` | Whether worn armour adds its rating to the resistance actor value | E2's protocol with the actor value at 0 and one untemplated armour of known rating worn, then two |
-| `damage_death_at_zero_health_v1` | Death at 0 health, and the exception for essential and protected actors | DamageValue of an unaliased actor's health to 0; the same on an actor that a running quest's alias holds |
-| `damage_kill_native_v1` | `Kill`'s effect and its events' killer | Kill an unaliased actor and an aliased one; log IsDead, OnDying and OnDeath |
-| `damage_alive_at_start_v1` | IsDead on placed actors with and without record flag 0x200 after a new game | A sample of each, their cells loaded |
-| `damage_model_events_v1` | The events a killing hit raises, and their order | A script with OnHit, OnDying and OnDeath on an actor killed by hits and by DamageValue |
-| `damage_hit_health_damage_v1` | Whether a hit's loss is damage (restorable) or a change of the base | Snapshot of base, modifier and current health after a hit; RestoreValue of the loss |
-| NPC health | An actor's maximum health from its records | Health read from a sample of placed actors of known level and base |
+| `damage_player_shot_factor_two_v1` (part C) | Where the player's factor 2 comes from | The player's shots with two more weapons of other base damage at R 0, 10 and 200; one melee hit of the player; the difficulty setting and the weapon instance's damage read in the same run |
+| `damage_radiation_rads_v1` (part C) | Rads a radiation hit adds against radiation resistance | The radiation attacker at range on the player at radiation resistance 0, 10, 100 and 200; rads before and after each counted hit |
+| Other damage types (part C) | Fire, frost, electric and poison against their resistances, and an actor's typed hit on the player | One weapon per type, an actor attacker, the type's resistance 0, 10, 50 and 100 |
+| `damage_physical_outside_dm1_v1` | An actor's hit on another actor | A fight between two placed actors with set health and resistance, hits counted |
+| Limbs (part C) | Which limb condition a hit lowers and by how much | Hits on the player with snapshots of the six body conditions; hit events with their location if the probe can read it |
+| Criticals (part C) | The loss of a critical hit against an ordinary one | VATS critical hits by the player on an actor whose health is set |
+| `damage_hit_health_damage_v1` (part C) | Whether a hit's loss is damage (restorable), with the rads cap out of the way | Rads 0; snapshot of base, modifier and current health after a physical hit; RestoreValue of the loss |
+| `damage_resistance_armour_sum_v1` | Armour on an actor other than the player, and an armour's energy amount | An actor wearing one untemplated armour hit by another; the player in an armour with energy resistance hit by an energy weapon |
+| `damage_death_at_zero_health_v1` | The player's death at 0 | The player's health taken to 0 by hits and by DamageValue |
+| Essential and protected | Which record or alias flag keeps an actor from dying | The essential aliased case with its flags read; a protected actor killed by the player and by another actor |
+| The death events' delay | Where the 3.2 s between OnDying and OnDeath comes from | Deaths with the game's time scale changed, and a death by hits |
+| `damage_alive_at_start_v1` | Why one unflagged placed actor read dead | That actor's record and its cell's state read with the same probe; more unflagged actors |
+| `damage_model_events_v1` | OnHit in a script of the target | A script with OnHit on an actor hit by another actor |
+| NPC health | An actor's maximum health from its records | DM1's two actors that read listed + 10(L-1) beside more actors of levels 2 to 6 and Endurance 4 |

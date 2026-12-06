@@ -347,7 +347,7 @@ and for the acts the hand file times; until then the play cannot start from gene
 says so.
 
 The measured preset (`--measured`, `fo4_vm::preset`; spec/play.md, The measured preset): one switch turns on every
-rule the registry marks `supported` that has a switch (38 today: actor values 7, inventories 9, damage 1, the state
+rule the registry marks `supported` that has a switch (46 today: actor values 9, inventories 9, damage 7, the state
 step's functions 7, C1's readings 4, base readings 5, AL1's alias search 3, AL1's quest starts and globals 2) and the models they need with their pending parts held (an
 answer that would rest on one stays undetermined); switches of pending rules beside it are refused, a situation's
 `item`, `av`, `level` and `perk` lines are not applied under it, and every output starts with `MEASURED` lines. With
@@ -439,7 +439,7 @@ measurement batch the spec's last section names.
 
 Damage, health loss and death (spec/damage.md; mechanics step 4): the damage model (`fo4_vm::damage`, `--damage-model`
 with the actor-value store and the inventory model) computes a hit's loss by E2 (the game measured: an actor's physical
-hit on the player, D 6.6, resistance 0 or 10 to 100; conditional on E2's one-hit reading) and takes it off the
+hit on the player, D 6.6, resistance 0 or 10 to 100; the one-hit reading since confirmed by DM1) and takes it off the
 target's health; every other case is a pending rule behind its own switch (physical damage outside E2, the bounds,
 typed damage with the caller's settings, worn armour, death at 0 health, `Kill`, the living state at the start, the
 model's fight events) or is left open (weapon records' damage, unnamed damage types, criticals, limbs, templated bases,
@@ -526,6 +526,20 @@ on) and 13 and 12 (`--measured`); the settlement parents do not move: with the o
 over its collection now stops at `GetAt` (one fragment fewer completes in that run). Next: a searched reference alias
 without the Closest bit and several loaded matches (random, per the wiki), a required alias with the loaded bit, the
 allow-disabled reading in the game.
+
+DM1 into the engine (spec/damage.md, DM1; spec/actor-values.md): `supported` within DM1's cases, each behind its
+own switch, off by default and on under `--measured`: an actor's melee hit on the player has D 0.825 x the weapon
+record's base damage, 1.5 x for a power attack (`--damage-melee-weapon`); the formula with the multiplier bounded at
+DM1's D and R, its four settings read from the data by the editor IDs the caller gives (`--damage-formula-dm1`,
+`--damage-settings`); the player's resistance raised by the worn ratings (`--damage-armour-rating`); death at 0 and
+`Kill` for actors no alias holds (an aliased one stays open: DM1's essential actor bled out); the dead flag at the
+start (`--damage-dead-at-start-flag`, 7 of 7); one OnDying then one OnDeath (the game's 3.2 s between them is not
+kept); NPC action points and carry weight (`--av-npc-derived-dm1`). Refuted: the formula from the loss at 0 for the
+player's shots, for typed damage and `Kill` without the alias exception. Pending, fitted after the data: the player's
+factor 2 (`--damage-player-shot-factor-two`, labelled, never on by default); radiation's one point recorded. The
+preset turns on 46 rules (25 held). The 537 s replay is unchanged with the switches off (timing lines only) and with
+`--measured` changes only its preset and switch lines (no hit, `Kill` or `IsDead` in it). Next: DM1's part C (the
+factor 2, radiation at range, other types, limbs, criticals, restores at rads 0).
 
 Eighteenth-session fixes: the play preset draws the cast with `--actor-template-bits` and `--actor-leveled-seed 1`
 (owner's order; pending, on `docs/unmeasured.md`), and keeps an actor drawn at the walker clear of it
