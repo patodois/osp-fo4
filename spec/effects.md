@@ -28,7 +28,7 @@ off, every output is unchanged.
 | `--effect-order-record` | Two entries of one list on one actor value apply in stored order (`effect_list_record_order_v1`). Without it the actor value is open. | pending (needs a test record) |
 | `--effect-conditions-continuous` | An entry's conditions and its magic effect's own are evaluated as it applies, run-on 0 the target, with the functions the engine answers: an instant applies when they hold and is skipped when false; a rate stays for its duration and runs only while its own conditions hold, read again at each native call the model sees and at each application (`effect_conditions_continuous_ef1_v1`). Undetermined leaves the actor value open with the function and its reason. A rate whose magic effect has conditions of its own and a modifier entry with conditions are open. | EF1 |
 | `--effect-conditions-at-start` | Kept for old runs: conditions read once as the entry applies (`effect_conditions_at_start_v1`). | refuted by EF1 |
-| `--effect-rads-cut-health` | The rads lower the player's maximum health and the damage comes off it: health is base plus modifier less rads less damage (`effect_rads_cut_max_health_v1`). Needs `--actor-value-role rads AVIF`; the preset leaves it off without that role. | EF1 |
+| `--effect-rads-cut-health` | The rads lower the player's maximum health and the damage comes off it: health is base plus modifier less rads less damage (`effect_rads_cut_max_health_v1`), at a maximum of 1000 only; at any other maximum the health is open (PK1 reported a share of the maximum at 10,000, found after its data and not judged). Needs `--actor-value-role rads AVIF`; the preset leaves it off without that role. | EF1 (narrowed after PK1) |
 | `--effect-addiction-odds` | The odds actor value named by `--actor-value-role addiction-odds AVIF` rises by a dose's instant flag 0x4 entry and goes back to its base with an instant entry without the flag whose magnitude is at least the rise (the cure); `HasSpell` of the addiction spell is 0; whether a dose addicts is open: the addiction spell's effects open from the dose, the count actor value (`--actor-value-role addiction-count`) open from the end of the item's effects (`effect_addiction_odds_ef1_v1`). The preset leaves it off without the odds role. | EF1 |
 | `--effect-addiction-odds-fit SEED` | With `--effect-addiction-odds`: a dose addicts with chance odds before the dose / 65, clamped to 0 to 1, drawn by the declared source of the leveled lists (FNV-1a over the seed, the consumer, the ingestible, the draw's number and `addiction-odds`, mixed by SplitMix64's finaliser, modulo 10^6); addicted, the spell's effects are active and the count rises by 1 at the end of the item's effects (`effect_addiction_odds_fit_v1`). The cure's end of the addiction is not modelled. | pending (fitted after EF1's data) |
 | `--effect-addiction-seed SEED` | Kept for old runs: the record's chance (`effect_addiction_chance_v1`). | refuted by EF1 |
@@ -130,8 +130,9 @@ records): the player, health 105 by E1 with 30 damage, takes chem A (Strength
 +2 for 10 s with flag 0x2; health 5 a second for 4 s) at 0, a radiation
 source (rads 10 a second for 3 s) at 2, chem B (Strength +3 for 6 s, addiction
 chance 0.5) at 5, every switch on. Strength reads 7, 10 from 5 s, 8 at 10 s, 5
-at 11 s; health 75, 80, 85, then the rads come off its maximum (EF1's cut):
-80 at 3 s, 75 at 4 s and 65 from 5 s (105 less 10 damage less 30 rads); carry
+at 11 s; health 75, 80, 85, then rads at a maximum of 105: open from 3 s,
+since EF1 read the cut at a maximum of 1000 only (after PK1; see the rads
+row below); carry
 weight is open while Strength carries a modifier (E1 is measured without
 one). Without the stacking rule Strength is open from 5 s. The test turns
 the pending caller-named layers and stacking on to show them; the EF1 tests
@@ -203,7 +204,7 @@ a test save's player and, for the start spells, on placed actors. Each
 | `effect_stack_add_v1` | confirmed: the same item twice 80 (refresh 48.89), the same spell twice +2 | measured for the same source; another source pending |
 | `effect_stack_refresh_v1` | corrected: no refresh | refuted |
 | `effect_conditions_at_start_v1` | corrected: read during the effect (27.006 against 20; 22.992 against 30) | refuted; `effect_conditions_continuous_ef1_v1` |
-| `effect_rads_cut_max_health_v1` | confirmed: 900 at 100 rads, 850 with 50 damage; 500, 450; 1000 at 0 | measured; the engine's smaller-of-two reading (900 with the damage) is corrected to the cut EF1 fitted |
+| `effect_rads_cut_max_health_v1` | confirmed: 900 at 100 rads, 850 with 50 damage; 500, 450; 1000 at 0 | measured at a maximum of 1000; the engine's smaller-of-two reading (900 with the damage) is corrected to the cut EF1 fitted. Narrowed after PK1 (`fbf06f0`): at 1000 "less the rads" and "a share" agree, and PK1 reported 5000 at 10,000 with 500 rads, so other maximums are open |
 | `effect_natives_v1` | confirmed | measured |
 | `effect_addspell_constant_v1` | corrected: a plain spell and an addiction spell apply nothing; part C again with the attributes at 5 (type 10's -1 entries left them at 5, count 0) | refuted; `effect_addspell_plain_addiction_none_ef1_v1`; abilities pending |
 | `effect_start_spell_lists_v1` | confirmed for placed actors and the player | `HasSpell` measured; the effects active at the start pending (`effect_start_effects_v1`) |

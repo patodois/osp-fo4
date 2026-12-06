@@ -619,6 +619,18 @@ measured again at 5 (nothing applies); abilities through `AddSpell` still pendin
 preset turns on 64 rules (29 held), 66 with the rads and odds roles. Next: part D, and a run that names the floor and
 the ability beforehand.
 
+PK1 into the perk model (`results/pk1-windows-2026-12-06.json` at fbf06f0; spec/perks.md, "PK1"): measured within
+PK1's cases and on in the preset with the caller's entry point roles (`--perk-entry-point`): the records and roles,
+requirements not enforced, abilities of archetypes 0 and 34 as modifiers, placed actors' perks, functions 1, 3 and 13,
+damage dealt before the resistance, function 277 on the base. Corrected with new switches, the old ones refuted and
+kept for old runs: XP on a reward that is not direct only (23, 25.3, 26.565; direct 20), descending priority (6 and
+12), damage taken before the resistance (0.6122 and 3.5664 at R 50). Held: order mixes and hits PK1 did not read.
+Pending and refused: rank, functions 2, 5, 12 and 14, magnitude, duration, tabs. EF1's rads cut narrowed to a maximum
+of 1000. The preset turns on 65 rules (29 held) without the roles, 67 with the rads and odds roles, and 80 (31 held)
+with the perk roles too; W2-B's record one fewer each. Both replays and the stage sweep change only switch and preset
+lines (with the perk roles, the model gives three placed actors a perk at the start); no hit or reward met a perk.
+Next: PK1's part D (the item points, rank with its rule named beforehand, rads as a share at two bases).
+
 The declared random source made fair (`seeded-draws`; spec/items.md, Draws): `invstore::draw`, behind
 `--item-leveled-seed` and `--effect-addiction-seed`, now mixes its FNV-1a hash with SplitMix64's 64-bit finaliser
 (`invstore::mix`, now `fo4_core::mix64`). FNV-1a's lowest bit is the parity of the input bytes, so a pick between two entries alternated with
