@@ -265,6 +265,12 @@ pub struct ActorValues {
     /// (`av_npc_attributes_plus_four_v1`; `--av-npc-attributes-plus-four`).
     /// Off by default: such an attribute is not answered.
     pub npc_plus_four: bool,
+    /// An actor's action points and carry weight read DM1's sums: the
+    /// listed sum plus 60 plus 10 times its agility, and the listed sum
+    /// plus 200 plus 10 times its strength (`av_npc_action_points_dm1_v1`,
+    /// `av_npc_carry_weight_dm1_v1`; `--av-npc-derived-dm1`). Off by
+    /// default: they are not answered. An actor's health stays unanswered.
+    pub npc_derived: bool,
     /// A relative level that is not whole is rounded down
     /// (`av_level_relative_floor_v1`; `--av-level-relative-floor`). Off by
     /// default: it is not answered.
@@ -610,7 +616,7 @@ impl ActorValues {
     ) -> Result<f32, &'static str> {
         if let Some((attribute, rule)) = self.role_of(av).and_then(Role::derived) {
             if *who != Holder::Player {
-                return Err(NOT_PLAYER);
+                return self.npc_derived(store, max, who, av, attribute, used);
             }
             let role = self.role_of(av).ok_or(NOT_PLAYER)?;
             let akey = self
@@ -666,6 +672,52 @@ impl ActorValues {
         used.insert(rules::AV_BASE_RECORDS);
         used.insert(rules::AV_BASE_AVIF_DEFAULT);
         Ok(d)
+    }
+
+    /// DM1's action points and carry weight of an actor other than the
+    /// player: the listed sum (0 when no list names it) plus 60 + 10A or
+    /// 200 + 10S, A and S the actor's own values as the store gives them.
+    fn npc_derived(
+        &mut self,
+        store: &Store,
+        max: u64,
+        who: &Holder,
+        av: &str,
+        attribute: Role,
+        used: &mut Used,
+    ) -> Result<f32, &'static str> {
+        let (add, rule) = match self.role_of(av) {
+            Some(Role::ActionPoints) => (60.0, rules::AV_NPC_ACTION_POINTS_DM1),
+            Some(Role::CarryWeight) => (200.0, rules::AV_NPC_CARRY_WEIGHT_DM1),
+            _ => return Err(NOT_PLAYER),
+        };
+        if !self.npc_derived {
+            return Err(NOT_PLAYER);
+        }
+        let akey = self
+            .roles
+            .get(&attribute)
+            .cloned()
+            .ok_or("the attribute's actor value is not named (--actor-value-role)")?;
+        let ah = self.held(who, &akey);
+        if ah.open || ah.damage != 0.0 || ah.modifier != 0.0 {
+            return Err(
+                "an attribute with damage, a modifier or an undetermined change: not measured",
+            );
+        }
+        let x = match ah.base {
+            Some(b) => b,
+            None => self.record_value(store, max, who, &akey, used)?,
+        };
+        let base = match who {
+            Holder::Player => return Err(NOT_PLAYER),
+            Holder::Ref(k) => self.ref_base(store, max, k)?,
+        };
+        let r = self.base_read(store, max, &base)?;
+        let listed = r.props.get(av).copied().unwrap_or(0.0);
+        used.insert(rules::AV_BASE_RECORDS);
+        used.insert(rule);
+        Ok(listed + add + 10.0 * x)
     }
 
     fn ref_base(&mut self, store: &Store, max: u64, k: &FormKey) -> Result<FormKey, &'static str> {

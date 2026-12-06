@@ -6,28 +6,45 @@
 //! Off by default (`quest_run --damage-model`). What is measured and what
 //! is not:
 //!
-//! - **Measured** (E2, `rules::DAMAGE_PHYSICAL_E2`, conditional on its
-//!   one-hit reading): an actor's ordinary hit of physical damage on the
-//!   player loses `D·(0.15·D/R)^0.365` of the player's health, D the loss at
-//!   resistance 0 (6.6 in E2) and R the player's damage resistance, at R 0
-//!   and 10 to 100 ([`Formula::E2`], [`within_e2`]).
+//! - **Measured** (E2, `rules::DAMAGE_PHYSICAL_E2`; its one-hit reading
+//!   confirmed by DM1's hit events): an actor's ordinary hit of physical
+//!   damage on the player loses `D·(0.15·D/R)^0.365` of the player's health,
+//!   D the loss at resistance 0 (6.6 in E2) and R the player's damage
+//!   resistance, at R 0 and 10 to 100 ([`Formula::E2`], [`within_e2`]).
+//! - **Measured** (DM1, each behind its own switch, within DM1's cases):
+//!   an actor's melee hit on the player with a weapon record has
+//!   `D = 0.825 × base`, a power attack 1.5 × that
+//!   (`rules::DAMAGE_MELEE_WEAPON_DM1`); the formula with the multiplier
+//!   held to the settings' bounds, the settings read from the data, at
+//!   DM1's D and R ([`within_dm1`], `rules::DAMAGE_PHYSICAL_FORMULA_DM1`);
+//!   the player's worn armour ratings added to its resistance
+//!   (`rules::DAMAGE_ARMOUR_RATING_DM1`); death at 0 health of an actor
+//!   other than the player that no alias holds
+//!   (`rules::DAMAGE_DEATH_AT_ZERO_DM1`); `Kill` on such an actor
+//!   (`rules::DAMAGE_KILL_DM1`); a placed actor with record flag 0x200
+//!   dead at the start (`rules::DAMAGE_DEAD_AT_START_FLAG_DM1`); a death's
+//!   `OnDying` then `OnDeath` (`rules::DAMAGE_DEATH_EVENTS_DM1`; the
+//!   game's 3.2 s between them is not kept).
 //! - **Pending**, each behind its own switch: the loss as damage on the
 //!   health actor value (`rules::DAMAGE_HIT_HEALTH`, with the model), the
-//!   formula outside E2's conditions and its bounds
-//!   (`rules::DAMAGE_PHYSICAL_OUTSIDE_E2`, `rules::DAMAGE_REDUCTION_BOUNDS`),
+//!   formula outside what E2 and DM1 measured and its bounds
+//!   (`rules::DAMAGE_PHYSICAL_OUTSIDE`, `rules::DAMAGE_REDUCTION_BOUNDS`),
 //!   other damage types with the caller's settings
 //!   (`rules::DAMAGE_TYPED_FORMULA`), worn armour added to the resistance
-//!   (`rules::DAMAGE_ARMOUR_SUM`), death at 0 health
-//!   (`rules::DAMAGE_DEATH_AT_ZERO`), `Kill` (`rules::DAMAGE_KILL_NATIVE`),
-//!   the living state at the start (`rules::DAMAGE_ALIVE_AT_START`) and the
-//!   fight events the model raises (`rules::DAMAGE_MODEL_EVENTS`).
-//! - **Undetermined** (the reason named): the damage a weapon record gives
-//!   a hit (E2 lost 6.6 at resistance 0 from a weapon whose record stores
-//!   8), a damage type the caller does not name (radiation among them),
-//!   critical hits (never assumed), where a hit lands and what it does to
-//!   the limb conditions (each named limb condition is left open by a hit),
-//!   essential and protected actors (not read: an actor an alias holds is
-//!   left open at 0 health), and `Resurrect`.
+//!   of other targets and types (`rules::DAMAGE_ARMOUR_SUM`), the player's
+//!   death at 0 health (`rules::DAMAGE_DEATH_AT_ZERO`), the living state
+//!   at the start without the flag (`rules::DAMAGE_ALIVE_AT_START`), the
+//!   `OnHit` the model's hits raise (`rules::DAMAGE_MODEL_EVENTS`), and the
+//!   player's shots by a model fitted after DM1's data
+//!   (`rules::DAMAGE_PLAYER_SHOT_FACTOR_TWO`).
+//! - **Undetermined** (the reason named): a weapon hit not given as a melee
+//!   hit, the player's hits at a resistance above 0 (DM1: twice the
+//!   record's damage at 0, unexplained), a damage type the caller does not
+//!   name (radiation among them), critical hits (never assumed), where a
+//!   hit lands and what it does to the limb conditions (each named limb
+//!   condition is left open by a hit), essential and protected actors (not
+//!   read: an actor an alias holds is left open at 0 health and by
+//!   `Kill`), and `Resurrect`.
 use crate::{
     avstore::{Holder, Role, Used},
     data::key_record,
@@ -58,6 +75,23 @@ pub const E2_LOW: f64 = 10.0;
 pub const E2_HIGH: f64 = 100.0;
 /// How near a hit's D must be to E2's to be E2's hit.
 pub const E2_D_TOLERANCE: f64 = 1e-3;
+
+/// DM1 (results/dm1-windows-2026-12-06.json, row 2): a melee hit's loss
+/// at resistance 0 over its weapon record's base damage, 0.825 for bases
+/// 8, 14 and 23 (35, 21 and 21 single plain hits).
+pub const DM1_MELEE_FACTOR: f64 = 0.825;
+/// DM1: a power attack's loss over a plain hit's (9.9, 17.325, 28.4625).
+pub const DM1_POWER_FACTOR: f64 = 1.5;
+/// The D DM1 measured at every resistance it set (0, 1, 10, 12, 50, 100,
+/// 200, 10000): E2's weapon's plain hit and its power hit.
+pub const DM1_D_ALL_R: [f64; 2] = [6.6, 9.9];
+/// The D DM1 measured at resistance 0 only: the other two weapons' plain
+/// and power hits.
+pub const DM1_D_ZERO_R: [f64; 4] = [11.55, 17.325, 18.975, 28.4625];
+/// The resistances DM1 covered above 0, from the upper bound (R 1, 0.99 D)
+/// to the lower one (R 10000, 0.05 D).
+pub const DM1_LOW: f64 = 1.0;
+pub const DM1_HIGH: f64 = 10000.0;
 
 /// A loss formula: `D·clamp((factor·D/R)^exponent, min, max)`, D at R 0.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -99,6 +133,46 @@ pub fn e2_loss(d: f64, r: f64) -> Option<f64> {
     Formula::E2.loss(d, r).ok().map(|x| x.0)
 }
 
+/// Whether a physical hit lies within DM1's cases: an actor other than the
+/// player hits the player, and its D and R are among those DM1 measured
+/// ([`DM1_D_ALL_R`] at R 0 or 1 to 10000, [`DM1_D_ZERO_R`] at R 0).
+pub fn within_dm1(
+    attacker_is_player: bool,
+    target_is_player: bool,
+    d: f64,
+    r: f64,
+) -> Result<(), &'static str> {
+    if attacker_is_player {
+        return Err(
+            "the player as the attacker: DM1's formula rows are an actor's hits on the player",
+        );
+    }
+    if !target_is_player {
+        return Err("a target other than the player: DM1 measured the player's loss");
+    }
+    let near = |x: &f64| (d - x).abs() <= E2_D_TOLERANCE;
+    if DM1_D_ALL_R.iter().any(near) {
+        if r == 0.0 || (DM1_LOW..=DM1_HIGH).contains(&r) {
+            return Ok(());
+        }
+        return Err("a resistance outside DM1's (0, and 1 to 10000)");
+    }
+    if DM1_D_ZERO_R.iter().any(near) {
+        if r == 0.0 {
+            return Ok(());
+        }
+        return Err("this D was measured by DM1 at resistance 0 only");
+    }
+    Err("a damage DM1 did not measure (6.6 and 9.9 at every resistance; 11.55, 17.325, 18.975 and 28.4625 at 0)")
+}
+
+/// Whether settings read from the data are the ones DM1 and E2 read in the
+/// running game (f32 0.15, 0.365, 0.05 and 0.99): DM1's rows hold only
+/// with them.
+pub fn dm1_settings(f: &Formula) -> bool {
+    *f == Formula::E2
+}
+
 /// Whether a physical hit lies within E2's conditions: an actor other
 /// than the player hits the player, its D is E2's and R is 0 or 10 to
 /// 100.
@@ -135,6 +209,19 @@ pub struct TypeRule {
 /// The model's switches, each off by default.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Switches {
+    /// `--damage-melee-weapon` (DM1).
+    pub melee_weapon: bool,
+    /// `--damage-formula-dm1` (DM1, with `--damage-settings`).
+    pub formula_dm1: bool,
+    /// `--damage-settings FACTOR EXPONENT MIN MAX`: the game settings of
+    /// the physical formula, by editor ID, named by the caller.
+    pub settings: Option<[String; 4]>,
+    /// `--damage-armour-rating` (DM1).
+    pub armour_rating: bool,
+    /// `--damage-dead-at-start-flag` (DM1).
+    pub dead_at_start_flag: bool,
+    /// `--damage-player-shot-factor-two` (pending, fitted after DM1).
+    pub player_factor_two: bool,
     /// `--damage-model`: hits computed, the loss as health damage.
     pub model: bool,
     /// `--damage-resist-av PLUGIN:OBJECTID`: the damage resistance actor
@@ -159,13 +246,18 @@ pub struct Switches {
     pub events: bool,
 }
 
-pub(crate) const FLAGS: [(&str, &str); 6] = [
-    ("--damage-outside-e2", "physical damage outside E2's conditions follows E2's formula and settings, the reduction held to 0.05 and 0.99 (pending)"),
-    ("--damage-armour", "the worn armours' ratings, or their amounts of the damage type, add to the resistance actor value (pending)"),
-    ("--damage-death-at-zero", "an actor whose health reaches 0 or less dies; one an alias holds is left open (pending)"),
-    ("--damage-kill-native", "Actor.Kill makes its receiver dead, the argument the killer (pending)"),
-    ("--damage-alive-at-start", "the player and the placed actors without record flag 0x200 are alive at the start; the flag's actors are open (pending)"),
-    ("--damage-events", "a hit the model computes raises OnHit, a death it decides OnDying then OnDeath (pending)"),
+pub(crate) const FLAGS: [(&str, &str); 11] = [
+    ("--damage-outside-e2", "physical damage outside what E2 and DM1 measured, by an attacker other than the player, follows the formula, the multiplier held to 0.05 and 0.99 (pending)"),
+    ("--damage-armour", "the worn armours' ratings, or their amounts of the damage type, add to the resistance actor value of a target other than the player and for typed damage (pending)"),
+    ("--damage-death-at-zero", "an actor whose health reaches 0 or less dies (DM1, measured for an actor other than the player; the player's death pending); one an alias holds is left open"),
+    ("--damage-kill-native", "Actor.Kill makes its receiver dead, the argument the killer (DM1, measured); one an alias holds is left open"),
+    ("--damage-alive-at-start", "the player and the placed actors without record flag 0x200 are alive at the start (pending)"),
+    ("--damage-events", "a hit the model computes raises OnHit (pending), a death it decides OnDying then OnDeath (DM1, measured, without the game's 3.2 s between them)"),
+    ("--damage-melee-weapon", "an actor's melee hit on the player has D 0.825 times its weapon record's base damage, a power attack 1.5 times that (DM1, measured)"),
+    ("--damage-formula-dm1", "an actor's physical hit on the player follows the formula with the multiplier held to the settings' bounds, the settings read from the data, at DM1's D and R (DM1, measured)"),
+    ("--damage-armour-rating", "the player's worn untemplated armours' ratings add to its damage resistance for a physical hit (DM1, measured)"),
+    ("--damage-dead-at-start-flag", "a placed actor whose record carries header flag 0x200 is dead at the start (DM1, measured)"),
+    ("--damage-player-shot-factor-two", "the player's shot loses twice its weapon's damage reduced by the formula, a model fitted after DM1's data (pending)"),
 ];
 
 fn key_arg(a: &[String], i: usize, usage: &'static str) -> Result<FormKey, &'static str> {
@@ -198,6 +290,21 @@ impl Switches {
         s.kill_native = flag("--damage-kill-native");
         s.alive_at_start = flag("--damage-alive-at-start");
         s.events = flag("--damage-events");
+        s.melee_weapon = flag("--damage-melee-weapon");
+        s.formula_dm1 = flag("--damage-formula-dm1");
+        s.armour_rating = flag("--damage-armour-rating");
+        s.dead_at_start_flag = flag("--damage-dead-at-start-flag");
+        s.player_factor_two = flag("--damage-player-shot-factor-two");
+        if let Some(i) = a.iter().position(|x| x == "--damage-settings") {
+            let usage =
+                "--damage-settings FACTOR EXPONENT MIN MAX (four game settings by editor ID)";
+            let v: Vec<String> = a.get(i + 1..i + 5).ok_or(usage)?.to_vec();
+            if v.iter().any(|x| x.starts_with("--")) {
+                return Err(usage);
+            }
+            s.settings = Some([v[0].clone(), v[1].clone(), v[2].clone(), v[3].clone()]);
+            a.drain(i..i + 5);
+        }
         if let Some(i) = a.iter().position(|x| x == "--damage-resist-av") {
             s.resist = Some(key_arg(a, i + 1, "--damage-resist-av PLUGIN:OBJECTID")?);
             a.drain(i..i + 2);
@@ -234,6 +341,9 @@ impl Switches {
         if s.model && s.resist.is_none() {
             return Err("--damage-model needs --damage-resist-av PLUGIN:OBJECTID");
         }
+        if s.formula_dm1 && s.settings.is_none() {
+            return Err("--damage-formula-dm1 needs --damage-settings FACTOR EXPONENT MIN MAX");
+        }
         Ok(s)
     }
     /// Whether the model is on.
@@ -250,10 +360,16 @@ impl Switches {
             self.kill_native,
             self.alive_at_start,
             self.events,
+            self.melee_weapon,
+            self.formula_dm1,
+            self.armour_rating,
+            self.dead_at_start_flag,
+            self.player_factor_two,
         ]
         .into_iter()
         .filter(|x| *x)
         .count()
+            + 5 * usize::from(self.settings.is_some())
             + 2 * usize::from(self.resist.is_some())
             + 7 * self.types.len()
             + 2 * self.limbs.len()
@@ -273,10 +389,18 @@ impl Switches {
             self.kill_native,
             self.alive_at_start,
             self.events,
+            self.melee_weapon,
+            self.formula_dm1,
+            self.armour_rating,
+            self.dead_at_start_flag,
+            self.player_factor_two,
         ]) {
             if on {
                 out.push(format!("switch: {what} ({s})"));
             }
+        }
+        if self.settings.is_some() {
+            out.push("assumption from the command line: the four game settings of the physical formula (factor, exponent, lower and upper bound of the multiplier), named by the caller (--damage-settings)".to_string());
         }
         if !self.types.is_empty() {
             out.push(format!(
@@ -305,6 +429,9 @@ pub enum Kind {
     Typed(FormKey, f64),
     /// A weapon record's damage.
     Weapon(FormKey),
+    /// A melee hit with a weapon record, a power attack when `true`
+    /// (`--assume-attack ... melee|melee-power WEAPON`).
+    Melee(FormKey, bool),
 }
 
 impl Kind {
@@ -314,6 +441,8 @@ impl Kind {
             Kind::Physical(d) => format!("physical D {d}"),
             Kind::Typed(_, d) => format!("typed D {d}"),
             Kind::Weapon(_) => "a weapon record".into(),
+            Kind::Melee(_, false) => "a melee hit of a weapon record".into(),
+            Kind::Melee(_, true) => "a melee power attack of a weapon record".into(),
         }
     }
 }
@@ -332,6 +461,12 @@ pub struct Damage {
     /// Actors a script's value change took to 0 health or less, settled
     /// after the job.
     pub zero: Vec<(ObjId, Option<ObjId>)>,
+    /// `Kill` calls (receiver, killer), settled after the job.
+    pub kills: Vec<(ObjId, Option<ObjId>)>,
+    /// The physical formula's settings read from the game settings the
+    /// caller names (`--damage-settings`): `Err` when one could not be
+    /// read.
+    pub settings: Option<Result<Formula, String>>,
     /// (real-time second, the hit's line), in order.
     pub lines: Vec<(f64, String)>,
     pub counts: BTreeMap<String, u64>,
@@ -386,6 +521,20 @@ pub fn alive_at_start(store: &Store, max: u64, k: &FormKey) -> Result<bool, &'st
     Ok(true)
 }
 
+/// Whether a placed actor's record carries header flag 0x200 (DM1: 7 of 7
+/// such actors read dead at the start, `rules::DAMAGE_DEAD_AT_START_FLAG_DM1`).
+pub fn start_flag(store: &Store, max: u64, k: &FormKey) -> Result<bool, &'static str> {
+    if store.signature(k) != Some(*b"ACHR") {
+        return Err("not a placed actor");
+    }
+    let r = store
+        .raw(k, &Budget::new(max))
+        .ok()
+        .flatten()
+        .ok_or("the placed actor's record could not be read")?;
+    Ok(r.flags & 0x200 != 0)
+}
+
 /// Whether the model has the actor dead, and the rule the answer rests on.
 pub fn is_dead(
     store: &Store,
@@ -401,6 +550,14 @@ pub fn is_dead(
     }
     if let Some(why) = w.damage.open.get(&o) {
         return Err(why);
+    }
+    if w.damage.sw.dead_at_start_flag && w.player != Some(o) {
+        let k = w.objects[o].key.as_deref().and_then(key_record);
+        if let Some(k) = k {
+            if start_flag(store, max, &k) == Ok(true) {
+                return Ok((true, rules::DAMAGE_DEAD_AT_START_FLAG_DM1));
+            }
+        }
     }
     if !w.damage.sw.alive_at_start {
         return Err(
@@ -458,16 +615,14 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
                 Some(Val::Object(k)) => Some(*k),
                 _ => None,
             };
-            w.damage.using(rules::DAMAGE_KILL_NATIVE);
-            if let std::collections::btree_map::Entry::Vacant(e) = w.damage.dead.entry(o) {
-                e.insert(rules::DAMAGE_KILL_NATIVE);
-                w.damage.open.remove(&o);
-                w.damage.count("Kill: the actor is dead");
-                if w.damage.sw.events {
-                    w.damage.deaths.push((o, killer));
-                }
-            } else {
+            if w.damage.dead.contains_key(&o) {
                 w.damage.count("Kill on an actor the model has dead");
+            } else {
+                // Settled after the job (`deliver`): whether an alias holds
+                // the actor is read there. Until then its state is open.
+                w.damage.kills.push((o, killer));
+                w.damage.open.insert(o, KILL_SETTLING);
+                w.damage.count("Kill: settled after the job");
             }
             Some(Reply::Value(Val::None))
         }
@@ -482,6 +637,11 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
         _ => None,
     }
 }
+
+/// The living state of an actor a `Kill` of the running job named.
+pub const KILL_SETTLING: &str = "a Kill of the running job is settled after it";
+/// The living state of an actor an alias holds after `Kill` or at 0 health.
+pub const ALIAS_HELD: &str = "an alias holds the actor: DM1's essential aliased actor bled out and did not die, a plain one died; whether it is essential is not read";
 
 /// After a script's actor-value native: a change of an actor's health
 /// that leaves it at 0 or less is settled as a death after the job
@@ -546,7 +706,7 @@ fn settle_zero(
     killer: Option<ObjId>,
     used: &mut Used,
 ) -> bool {
-    if vm.world.player != Some(o) {
+    let rule = if vm.world.player != Some(o) {
         let (aliases, open) = crate::player::holders_of(vm, store, o);
         if !aliases.is_empty() || open > 0 {
             vm.world.damage.open.insert(
@@ -558,9 +718,19 @@ fn settle_zero(
                 .count("deaths\tleft open: an alias holds the actor at 0 health");
             return false;
         }
+        rules::DAMAGE_DEATH_AT_ZERO_DM1
+    } else {
+        rules::DAMAGE_DEATH_AT_ZERO
+    };
+    if vm.world.preset.holds(rule) {
+        vm.world.damage.open.insert(o, crate::preset::HELD);
+        vm.world.damage.count(format!(
+            "deaths\tleft open at 0 health: the measured preset holds {rule}"
+        ));
+        return false;
     }
-    used.insert(rules::DAMAGE_DEATH_AT_ZERO);
-    vm.world.damage.dead.insert(o, rules::DAMAGE_DEATH_AT_ZERO);
+    used.insert(rule);
+    vm.world.damage.dead.insert(o, rule);
     vm.world.damage.open.remove(&o);
     vm.world.damage.count("deaths\tat 0 health");
     if vm.world.damage.sw.events {
@@ -571,13 +741,49 @@ fn settle_zero(
 
 /// Whether the model has work for the step after a job.
 pub fn waiting(w: &World) -> bool {
-    !w.damage.zero.is_empty() || !w.damage.deaths.is_empty()
+    !w.damage.zero.is_empty() || !w.damage.deaths.is_empty() || !w.damage.kills.is_empty()
 }
 
-/// Settles the deaths a script's value change brought and delivers the
-/// model's deaths' events (`rules::DAMAGE_MODEL_EVENTS`).
+/// Decides a `Kill` (`rules::DAMAGE_KILL_DM1`): dead, the killer as given,
+/// or open when an alias holds the actor.
+fn settle_kill(vm: &mut Vm<'_>, store: &Store, o: ObjId, killer: Option<ObjId>, used: &mut Used) {
+    if vm.world.damage.dead.contains_key(&o) {
+        vm.world.damage.count("Kill on an actor the model has dead");
+        return;
+    }
+    if vm.world.player != Some(o) {
+        let (aliases, open) = crate::player::holders_of(vm, store, o);
+        if !aliases.is_empty() || open > 0 {
+            vm.world.damage.open.insert(o, ALIAS_HELD);
+            vm.world
+                .damage
+                .count("Kill: left open, an alias holds the actor");
+            return;
+        }
+    } else {
+        vm.world.damage.open.insert(
+            o,
+            "Kill on the player: DM1 killed placed and aliased actors only",
+        );
+        vm.world.damage.count("Kill: left open, the player");
+        return;
+    }
+    used.insert(rules::DAMAGE_KILL_DM1);
+    vm.world.damage.dead.insert(o, rules::DAMAGE_KILL_DM1);
+    vm.world.damage.open.remove(&o);
+    vm.world.damage.count("Kill: the actor is dead");
+    if vm.world.damage.sw.events {
+        vm.world.damage.deaths.push((o, killer));
+    }
+}
+
+/// Settles the `Kill`s and the deaths a script's value change brought and
+/// delivers the model's deaths' events (`rules::DAMAGE_DEATH_EVENTS_DM1`).
 pub fn deliver(vm: &mut Vm<'_>, store: &Store, b: &Budget) -> Result<Vec<Raised>, E> {
     let mut used = Used::new();
+    for (o, killer) in std::mem::take(&mut vm.world.damage.kills) {
+        settle_kill(vm, store, o, killer, &mut used);
+    }
     for (o, killer) in std::mem::take(&mut vm.world.damage.zero) {
         if !vm.world.damage.dead.contains_key(&o) {
             settle_zero(vm, store, o, killer, &mut used);
@@ -585,7 +791,9 @@ pub fn deliver(vm: &mut Vm<'_>, store: &Store, b: &Budget) -> Result<Vec<Raised>
     }
     let mut out = Vec::new();
     for (o, killer) in std::mem::take(&mut vm.world.damage.deaths) {
-        used.insert(rules::DAMAGE_MODEL_EVENTS);
+        // A death by a script's value change (killer none) or by `Kill`
+        // (the killer as given): DM1's one OnDying, then one OnDeath.
+        used.insert(rules::DAMAGE_DEATH_EVENTS_DM1);
         out.push(fight::death_by(vm, store, o, killer, b)?);
     }
     for u in std::mem::take(&mut vm.world.damage.used) {
@@ -665,7 +873,10 @@ fn resistance(
     if worn.is_empty() {
         return Ok(base);
     }
-    if !w.damage.sw.armour {
+    // DM1: the player's damage resistance rose by the ratings worn (0, 10,
+    // 12) and the loss followed the formula at that sum.
+    let dm1 = w.damage.sw.armour_rating && dmgt.is_none() && *who == Holder::Player;
+    if !dm1 && !w.damage.sw.armour {
         return Err("the target wears armour: how it adds to the resistance is not established (--damage-armour)");
     }
     let b = Budget::new(max);
@@ -693,7 +904,11 @@ fn resistance(
                 .sum(),
         };
     }
-    rules_out.push(rules::DAMAGE_ARMOUR_SUM);
+    rules_out.push(if dm1 {
+        rules::DAMAGE_ARMOUR_RATING_DM1
+    } else {
+        rules::DAMAGE_ARMOUR_SUM
+    });
     Ok(sum)
 }
 
@@ -768,6 +983,84 @@ fn perk_taken(
     Ok(got.value)
 }
 
+/// Why the player's hit at a resistance above 0 is open without the
+/// fitted reading.
+pub const PLAYER_SHOT: &str = "the player's hit at a resistance above 0: DM1's shots lost twice the weapon's damage at 0 (26 for base 13, 48 for typed 24) and did not follow the formula from that loss (14.3165 at 10 against 18.438), unexplained (--damage-player-shot-factor-two, pending, fitted after the data)";
+
+/// The settings the physical formula reads: the game settings the caller
+/// names when read, else E2's (read in E2's run).
+fn settings_of(w: &World) -> Result<Formula, String> {
+    match &w.damage.settings {
+        Some(Ok(f)) => Ok(*f),
+        Some(Err(why)) => Err(why.clone()),
+        None => Ok(Formula::E2),
+    }
+}
+
+/// The loss of a physical hit of D `d` at resistance `r` (the target's),
+/// and the rule it rests on.
+fn physical_loss(
+    w: &World,
+    ap: bool,
+    tp: bool,
+    d: f64,
+    r: f64,
+    rs: &mut Vec<&'static str>,
+) -> Result<f64, String> {
+    let sw = &w.damage.sw;
+    if ap && r > 0.0 {
+        if !sw.player_factor_two {
+            return Err(PLAYER_SHOT.into());
+        }
+        // The model fitted after DM1's data: 2 x B x m(B, R), B the half of
+        // the loss at 0.
+        let f = settings_of(w)?;
+        let (half, _) = f.loss(d / 2.0, r)?;
+        rs.push(rules::DAMAGE_PLAYER_SHOT_FACTOR_TWO);
+        return Ok(2.0 * half);
+    }
+    let (loss, bound) = Formula::E2.loss(d, r)?;
+    match within_e2(ap, tp, d, r) {
+        Ok(()) => {
+            rs.push(rules::DAMAGE_PHYSICAL_E2);
+            Ok(loss)
+        }
+        Err(why) => {
+            if sw.formula_dm1 && within_dm1(ap, tp, d, r).is_ok() {
+                let f = settings_of(w)?;
+                if dm1_settings(&f) {
+                    rs.push(rules::DAMAGE_PHYSICAL_FORMULA_DM1);
+                    return Ok(f.loss(d, r)?.0);
+                }
+                if !sw.outside_e2 {
+                    return Err("the game settings read are not the ones DM1 read (0.15, 0.365, 0.05, 0.99)".into());
+                }
+            }
+            if !sw.outside_e2 {
+                return Err(why.into());
+            }
+            rs.push(rules::DAMAGE_PHYSICAL_OUTSIDE);
+            if bound {
+                rs.push(rules::DAMAGE_REDUCTION_BOUNDS);
+            }
+            Ok(loss)
+        }
+    }
+}
+
+/// A weapon record's fields a hit reads.
+fn weapon(store: &Store, k: &FormKey) -> Result<rec::Weapon, &'static str> {
+    let max = store.limits.max_memory;
+    let b = Budget::new(max);
+    let (r, p) = store
+        .raw_with_plugin(k, &b)
+        .ok()
+        .flatten()
+        .ok_or("the weapon's record could not be read")?;
+    rec::Weapon::decode(&r, store.order(), p, &b)
+        .map_err(|_| "the weapon's record could not be read")
+}
+
 #[allow(clippy::too_many_arguments)]
 fn compute(
     store: &Store,
@@ -779,58 +1072,119 @@ fn compute(
     used: &mut Used,
     eval: &mut Eval<'_>,
 ) -> Result<Calc, String> {
-    let max = store.limits.max_memory;
     let sw = w.damage.sw.clone();
+    let ap = w.player == Some(attacker);
+    let tp = w.player == Some(target);
     let mut rs = Vec::new();
     match kind {
         Kind::Unknown => Err(
             "the caller's hit gives no damage (--assume-hit): the loss is not determined".into(),
         ),
         Kind::Weapon(k) => {
-            let b = Budget::new(max);
-            let (r, p) = store
-                .raw_with_plugin(k, &b)
-                .ok()
-                .flatten()
-                .ok_or("the weapon's record could not be read")?;
-            let wpn = rec::Weapon::decode(&r, store.order(), p, &b)
-                .map_err(|_| "the weapon's record could not be read")?;
-            Err(if wpn.templated {
-                "a weapon with an object template: its instance's damage is not read"
-            } else if !wpn.typed.is_empty() {
-                "a weapon with typed damage (DAMA): how its record's damage becomes a hit's is not established"
-            } else {
-                "how a weapon record's base damage becomes a hit's D is not established (E2 lost 6.6 at resistance 0 from a weapon whose record stores 8)"
-            }
-            .into())
-        }
-        Kind::Physical(d) => {
-            let av = sw.resist.clone().ok_or("no resistance actor value named")?;
-            let d = &perk_dealt(store, w, attacker, *d, &mut rs, eval)?;
-            let r = resistance(store, w, who, &av, None, &mut rs, used)?;
-            let ap = w.player == Some(attacker);
-            let tp = w.player == Some(target);
-            let (loss, bound) = Formula::E2.loss(*d, r)?;
-            match within_e2(ap, tp, *d, r) {
-                Ok(()) => rs.push(rules::DAMAGE_PHYSICAL_E2),
-                Err(why) => {
-                    if !sw.outside_e2 {
-                        return Err(why.into());
-                    }
-                    rs.push(rules::DAMAGE_PHYSICAL_OUTSIDE_E2);
-                    if bound {
-                        rs.push(rules::DAMAGE_REDUCTION_BOUNDS);
-                    }
+            let wpn = weapon(store, k)?;
+            if !ap {
+                return Err(if wpn.templated {
+                    "a weapon with an object template: its instance's damage is not read"
+                } else if !wpn.typed.is_empty() {
+                    "a weapon with typed damage (DAMA): how its record's damage becomes a hit's is not established"
+                } else {
+                    "how a weapon record's base damage becomes a hit's D is not established for a hit not given as melee (DM1 measured an actor's melee hits: --assume-attack ... melee WEAPON)"
                 }
+                .into());
             }
-            let loss = perk_taken(store, w, who, loss, &mut rs, eval)?;
-            Ok(Calc {
-                d: *d,
-                r,
-                loss,
-                rules: rs,
-            })
+            if tp {
+                return Err("the player hitting the player".into());
+            }
+            if !sw.player_factor_two {
+                return Err(PLAYER_SHOT.into());
+            }
+            if wpn.templated {
+                return Err(
+                    "a weapon with an object template: its instance's damage is not read".into(),
+                );
+            }
+            let f = settings_of(w)?;
+            match (wpn.base_damage, wpn.typed.as_slice()) {
+                (b, []) if b > 0 => {
+                    let av = sw.resist.clone().ok_or("no resistance actor value named")?;
+                    let b = f64::from(b);
+                    let r = resistance(store, w, who, &av, None, &mut rs, used)?;
+                    let (half, _) = f.loss(b, r)?;
+                    rs.push(rules::DAMAGE_PLAYER_SHOT_FACTOR_TWO);
+                    Ok(Calc {
+                        d: 2.0 * b,
+                        r,
+                        loss: 2.0 * half,
+                        rules: rs,
+                    })
+                }
+                (0, [t]) => {
+                    let dmgt = t
+                        .damage_type
+                        .clone()
+                        .ok_or("a typed damage naming no type")?;
+                    let rule = sw
+                        .types
+                        .iter()
+                        .find(|x| x.damage_type == dmgt)
+                        .cloned()
+                        .ok_or("a damage type the caller does not name (--damage-type): its resistance and settings are not read")?;
+                    let x = f64::from(t.amount);
+                    let r = resistance(store, w, who, &rule.resist, Some(&dmgt), &mut rs, used)?;
+                    let (half, _) = rule.formula.loss(x, r)?;
+                    rs.push(rules::DAMAGE_PLAYER_SHOT_FACTOR_TWO);
+                    rs.push(rules::DAMAGE_TYPED_FORMULA);
+                    Ok(Calc {
+                        d: 2.0 * x,
+                        r,
+                        loss: 2.0 * half,
+                        rules: rs,
+                    })
+                }
+                _ => Err(
+                    "a weapon with base damage and typed damage, or neither: DM1's shots had one"
+                        .into(),
+                ),
+            }
         }
+        Kind::Melee(k, power) => {
+            if !sw.melee_weapon {
+                return Err("a melee hit's D from its weapon record is DM1's reading (--damage-melee-weapon)".into());
+            }
+            if ap {
+                return Err(
+                    "the player's melee hit: DM1 measured an actor's melee hits on the player"
+                        .into(),
+                );
+            }
+            if !tp {
+                return Err("a melee hit on an actor other than the player: DM1's fight between two actors is reported only".into());
+            }
+            let wpn = weapon(store, k)?;
+            if wpn.templated {
+                return Err(
+                    "a weapon with an object template: its instance's damage is not read".into(),
+                );
+            }
+            if !wpn.typed.is_empty() {
+                return Err(
+                    "a melee weapon with typed damage (DAMA): DM1's melee weapons had none".into(),
+                );
+            }
+            if wpn.ammo.is_some() {
+                return Err("a weapon naming ammunition: DM1's melee weapons named none".into());
+            }
+            if wpn.base_damage == 0 {
+                return Err("a weapon of base damage 0: DM1's bases were 8, 14 and 23".into());
+            }
+            let mut d = DM1_MELEE_FACTOR * f64::from(wpn.base_damage);
+            if *power {
+                d *= DM1_POWER_FACTOR;
+            }
+            rs.push(rules::DAMAGE_MELEE_WEAPON_DM1);
+            physical(store, w, attacker, who, d, ap, tp, rs, used, eval)
+        }
+        Kind::Physical(d) => physical(store, w, attacker, who, *d, ap, tp, rs, used, eval),
         Kind::Typed(t, d) => {
             let rule = sw
                 .types
@@ -840,7 +1194,16 @@ fn compute(
                 .ok_or("a damage type the caller does not name (--damage-type): its resistance and settings are not read")?;
             let d = &perk_dealt(store, w, attacker, *d, &mut rs, eval)?;
             let r = resistance(store, w, who, &rule.resist, Some(t), &mut rs, used)?;
-            let (loss, _) = rule.formula.loss(*d, r)?;
+            let loss = if ap && r > 0.0 {
+                if !sw.player_factor_two {
+                    return Err(PLAYER_SHOT.into());
+                }
+                let (half, _) = rule.formula.loss(*d / 2.0, r)?;
+                rs.push(rules::DAMAGE_PLAYER_SHOT_FACTOR_TWO);
+                2.0 * half
+            } else {
+                rule.formula.loss(*d, r)?.0
+            };
             rs.push(rules::DAMAGE_TYPED_FORMULA);
             let loss = perk_taken(store, w, who, loss, &mut rs, eval)?;
             Ok(Calc {
@@ -851,6 +1214,39 @@ fn compute(
             })
         }
     }
+}
+
+/// A physical hit of D `d`: the perks' entry points, the resistance and the
+/// loss.
+#[allow(clippy::too_many_arguments)]
+fn physical(
+    store: &Store,
+    w: &mut World,
+    attacker: ObjId,
+    who: &Holder,
+    d: f64,
+    ap: bool,
+    tp: bool,
+    mut rs: Vec<&'static str>,
+    used: &mut Used,
+    eval: &mut Eval<'_>,
+) -> Result<Calc, String> {
+    let av = w
+        .damage
+        .sw
+        .resist
+        .clone()
+        .ok_or("no resistance actor value named")?;
+    let d = perk_dealt(store, w, attacker, d, &mut rs, eval)?;
+    let r = resistance(store, w, who, &av, None, &mut rs, used)?;
+    let loss = physical_loss(w, ap, tp, d, r, &mut rs)?;
+    let loss = perk_taken(store, w, who, loss, &mut rs, eval)?;
+    Ok(Calc {
+        d,
+        r,
+        loss,
+        rules: rs,
+    })
 }
 
 /// A hit of `attacker` on `target` under the model: the loss computed,
@@ -966,6 +1362,9 @@ pub fn attack(
             Ok(c) if c.rules.contains(&rules::DAMAGE_PHYSICAL_E2) => {
                 "hits\tloss by E2 (measured)".to_string()
             }
+            Ok(c) if c.rules.iter().all(|r| crate::preset::supported(r)) => {
+                "hits\tloss by DM1 (measured)".to_string()
+            }
             Ok(_) => "hits\tloss by pending rules".to_string(),
             Err(why) => format!("hits\tloss undetermined: {why}"),
         });
@@ -985,10 +1384,20 @@ pub fn attack(
             }
         };
         if events && vm.world.damage.sw.events {
-            used.insert(rules::DAMAGE_MODEL_EVENTS);
-            runs.extend(fight::hit(vm, store, target, attacker, b)?.runs);
-            // The death settle_zero queued is delivered here, after OnHit.
+            // `OnHit` is the pending `rules::DAMAGE_MODEL_EVENTS`: the
+            // measured preset holds it.
+            if vm.world.preset.holds(rules::DAMAGE_MODEL_EVENTS) {
+                vm.world
+                    .damage
+                    .count("hits	OnHit not raised: the measured preset holds it");
+            } else {
+                used.insert(rules::DAMAGE_MODEL_EVENTS);
+                runs.extend(fight::hit(vm, store, target, attacker, b)?.runs);
+            }
+            // The death settle_zero queued is delivered here, after OnHit:
+            // DM1's one OnDying, then one OnDeath.
             for (o, killer) in std::mem::take(&mut vm.world.damage.deaths) {
+                used.insert(rules::DAMAGE_DEATH_EVENTS_DM1);
                 runs.extend(fight::death_by(vm, store, o, killer, b)?.runs);
             }
         }

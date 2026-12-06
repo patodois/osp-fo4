@@ -203,6 +203,7 @@ pub(super) fn stages(
                 vm.rules.extend(used.iter().copied());
             }
             vm.world.damage.sw = then.damage.clone();
+            vm.world.damage.settings = super::game::damage_settings(store, &b, &then.damage);
             vm.world.effects.sw = then.effects.clone();
             vm.world.runstate.avs.rads_cut = then.effects.rads_cut;
             super::game::sweep_state_readings(&mut vm, then, base_object.clone());

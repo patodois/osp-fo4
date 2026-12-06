@@ -47,6 +47,24 @@ const CELL: u32 = 0x950;
 const A1: u32 = 0x960;
 /// A placed actor whose record carries header flag 0x200.
 const A2: u32 = 0x961;
+/// A placed actor of `NPC2`, and one a quest alias holds.
+const A3: u32 = 0x962;
+const A4: u32 = 0x963;
+/// An actor listing action points 50, carry weight none, agility 5,
+/// strength 3.
+const NPC2: u32 = 0x922;
+/// DM1's melee weapons of base 14 and 23, the player's of base 13, an
+/// energy weapon of typed damage 24, and a weapon naming ammunition.
+const WPN14: u32 = 0x942;
+const WPN23: u32 = 0x943;
+const WPN13: u32 = 0x944;
+const WPNE24: u32 = 0x945;
+const WPNA: u32 = 0x946;
+/// Untemplated armours of rating 10 (slot 1) and 2 (slot 2).
+const ARM10: u32 = 0x932;
+const ARM2: u32 = 0x933;
+/// A quest whose alias 0 the run fills with `A4`.
+const QS: u32 = 0x970;
 
 fn w(v: u32) -> Vec<u8> {
     v.to_le_bytes().to_vec()
@@ -94,14 +112,17 @@ fn weapon_dnam(ammo: u32, base: u16) -> Vec<u8> {
     sub(b"DNAM", &d)
 }
 fn armour(id: u32, templated: bool) -> Vec<u8> {
-    let mut fnam = 20u16.to_le_bytes().to_vec();
+    armour_rated(id, 20, 1, templated)
+}
+fn armour_rated(id: u32, rating: u16, slot: u32, templated: bool) -> Vec<u8> {
+    let mut fnam = rating.to_le_bytes().to_vec();
     fnam.extend([0u8; 6]);
     let mut data = 10i32.to_le_bytes().to_vec();
     data.extend(3.0f32.to_le_bytes());
     data.extend([0u8; 4]);
     let mut d = vec![
         sub(b"EDID", b"A\0"),
-        sub(b"BOD2", &w(1)),
+        sub(b"BOD2", &w(slot)),
         sub(b"DATA", &data),
         sub(b"FNAM", &fnam),
         dama(&[(EN, 15)]),
@@ -150,9 +171,26 @@ fn store() -> Store {
             NPC,
             &[sub(b"EDID", b"N\0"), acbs(1), sub(b"RNAM", &w(RACE))].concat(),
         ),
+        record(
+            b"NPC_",
+            NPC2,
+            &[
+                sub(b"EDID", b"M\0"),
+                acbs(4),
+                sub(b"RNAM", &w(RACE)),
+                prps(&[(AP, 50.0), (AGI, 5.0), (STR, 3.0)]),
+            ]
+            .concat(),
+        ),
     ]
     .concat();
-    let armo = [armour(ARM, false), armour(ARMT, true)].concat();
+    let armo = [
+        armour(ARM, false),
+        armour(ARMT, true),
+        armour_rated(ARM10, 10, 1, false),
+        armour_rated(ARM2, 2, 2, false),
+    ]
+    .concat();
     let crdt = {
         let mut c = 2.0f32.to_le_bytes().to_vec();
         c.extend(1.0f32.to_le_bytes());
@@ -170,11 +208,50 @@ fn store() -> Store {
             WPNE,
             &[sub(b"EDID", b"X\0"), weapon_dnam(0, 0), dama(&[(EN, 30)])].concat(),
         ),
+        record(
+            b"WEAP",
+            WPN14,
+            &[sub(b"EDID", b"Y\0"), weapon_dnam(0, 14)].concat(),
+        ),
+        record(
+            b"WEAP",
+            WPN23,
+            &[sub(b"EDID", b"Z\0"), weapon_dnam(0, 23)].concat(),
+        ),
+        record(
+            b"WEAP",
+            WPN13,
+            &[sub(b"EDID", b"G\0"), weapon_dnam(0, 13)].concat(),
+        ),
+        record(
+            b"WEAP",
+            WPNE24,
+            &[sub(b"EDID", b"H\0"), weapon_dnam(0, 0), dama(&[(EN, 24)])].concat(),
+        ),
+        record(
+            b"WEAP",
+            WPNA,
+            &[sub(b"EDID", b"I\0"), weapon_dnam(DR, 8)].concat(),
+        ),
+    ]
+    .concat();
+    let qs = [
+        sub(b"EDID", b"Q\0"),
+        sub(b"ALST", &w(0)),
+        sub(b"ALID", b"A\0"),
+        sub(b"FNAM", &w(0)),
+        sub(b"ALED", &[]),
     ]
     .concat();
     let mut flagged = record(b"ACHR", A2, &sub(b"NAME", &w(NPC)));
     flagged[8..12].copy_from_slice(&0x200u32.to_le_bytes());
-    let refs = [record(b"ACHR", A1, &sub(b"NAME", &w(NPC))), flagged].concat();
+    let refs = [
+        record(b"ACHR", A1, &sub(b"NAME", &w(NPC))),
+        flagged,
+        record(b"ACHR", A3, &sub(b"NAME", &w(NPC2))),
+        record(b"ACHR", A4, &sub(b"NAME", &w(NPC))),
+    ]
+    .concat();
     let cell = record(b"CELL", CELL, &sub(b"EDID", b"Room\0"));
     let cells = group(
         2,
@@ -200,6 +277,7 @@ fn store() -> Store {
         (*b"NPC_", npcs),
         (*b"ARMO", armo),
         (*b"WEAP", weap),
+        (*b"QUST", record(b"QUST", QS, &qs)),
     ] {
         plugin.extend(group(0, sig, &data));
     }
@@ -455,7 +533,7 @@ fn the_headless_fight_an_actor_kills_the_player_by_e2_hit_by_hit() {
     ] {
         assert!(vm.rules.contains(rule), "{rule}");
     }
-    assert!(!vm.rules.contains(rules::DAMAGE_PHYSICAL_OUTSIDE_E2));
+    assert!(!vm.rules.contains(rules::DAMAGE_PHYSICAL_OUTSIDE));
 }
 
 #[test]
@@ -499,7 +577,7 @@ fn the_headless_fight_the_player_kills_an_actor_only_under_pending_rules() {
         n += 1;
         let r = damage::attack(&mut vm, &s, p, a, &Kind::Physical(8.0), true, &b).unwrap();
         println!("  hit {n}: {}", r.what);
-        assert!(r.what.contains(rules::DAMAGE_PHYSICAL_OUTSIDE_E2));
+        assert!(r.what.contains(rules::DAMAGE_PHYSICAL_OUTSIDE));
         assert!(r.what.contains("loss 8.000000"), "{}", r.what);
         if r.what.ends_with("dies") {
             break;
@@ -515,6 +593,10 @@ fn the_headless_fight_the_player_kills_an_actor_only_under_pending_rules() {
     assert_eq!(var(&vm, me, "deaths"), Val::Int(1));
     assert!(vm.world.fights.dead.contains(&a));
     assert!(vm.rules.contains(rules::DAMAGE_MODEL_EVENTS));
+    // The actor's death at 0 health: DM1's reading for an actor no alias
+    // holds, its events DM1's.
+    assert!(vm.rules.contains(rules::DAMAGE_DEATH_AT_ZERO_DM1));
+    assert!(vm.rules.contains(rules::DAMAGE_DEATH_EVENTS_DM1));
 }
 
 #[test]
@@ -525,6 +607,9 @@ fn armour_typed_damage_weapon_records_and_limbs_each_stay_open_unless_named() {
     let mut host = QuestHost::new(&s, MAX);
     let mut vm = Vm::new(&mut l, &mut host);
     let a = crate::data::record_object(&mut vm.world, &s, &key(A1), "actor", &b).unwrap();
+    // The attacker: an actor other than the player (the player's hit at a
+    // resistance above 0 is DM1's open factor 2).
+    let x = crate::data::record_object(&mut vm.world, &s, &key(A2), "actor", &b).unwrap();
     let p = vm.world.player("actor");
     vm.world.runstate.avs = avs(&s);
     vm.world.runstate.items = items();
@@ -547,12 +632,12 @@ fn armour_typed_damage_weapon_records_and_limbs_each_stay_open_unless_named() {
             &mut Used::new(),
         );
     }
-    let r = damage::attack(&mut vm, &s, p, a, &Kind::Physical(8.0), true, &b).unwrap();
+    let r = damage::attack(&mut vm, &s, x, a, &Kind::Physical(8.0), true, &b).unwrap();
     assert!(r.what.contains("wears armour"), "{}", r.what);
     // With it: 0 + 20; 8(0.15*8/20)^0.365.
     vm.world.runstate.avs.set_base(&who, &rk(HP), 100.0);
     vm.world.damage.sw.armour = true;
-    let r = damage::attack(&mut vm, &s, p, a, &Kind::Physical(8.0), true, &b).unwrap();
+    let r = damage::attack(&mut vm, &s, x, a, &Kind::Physical(8.0), true, &b).unwrap();
     println!("  armour: {}", r.what);
     let want = 8.0 * (damage::E2_FACTOR * 8.0 / 20.0).powf(damage::E2_EXPONENT);
     assert!(r.what.contains(&format!("loss {want:.6}")), "{}", r.what);
@@ -567,7 +652,7 @@ fn armour_typed_damage_weapon_records_and_limbs_each_stay_open_unless_named() {
         .is_err());
     // A damage type the caller does not name: open; named, its formula
     // over the type's resistance plus the armour's amount of it (15).
-    let r = damage::attack(&mut vm, &s, p, a, &Kind::Typed(key(EN), 10.0), true, &b).unwrap();
+    let r = damage::attack(&mut vm, &s, x, a, &Kind::Typed(key(EN), 10.0), true, &b).unwrap();
     assert!(r.what.contains("does not name"), "{}", r.what);
     vm.world.runstate.avs.set_base(&who, &rk(HP), 100.0);
     vm.world.damage.sw.types.push(TypeRule {
@@ -575,12 +660,12 @@ fn armour_typed_damage_weapon_records_and_limbs_each_stay_open_unless_named() {
         resist: key(ER),
         formula: Formula::E2,
     });
-    let r = damage::attack(&mut vm, &s, p, a, &Kind::Typed(key(EN), 10.0), true, &b).unwrap();
+    let r = damage::attack(&mut vm, &s, x, a, &Kind::Typed(key(EN), 10.0), true, &b).unwrap();
     println!("  typed: {}", r.what);
     assert!(r.what.contains("resistance 15"), "{}", r.what);
     assert!(r.what.contains(rules::DAMAGE_TYPED_FORMULA));
     // A weapon record: D is not established.
-    let r = damage::attack(&mut vm, &s, p, a, &Kind::Weapon(key(WPN)), true, &b).unwrap();
+    let r = damage::attack(&mut vm, &s, x, a, &Kind::Weapon(key(WPN)), true, &b).unwrap();
     println!("  weapon record: {}", r.what);
     assert!(r.what.contains("not established"), "{}", r.what);
     // A templated armour leaves the resistance open.
@@ -630,11 +715,15 @@ fn is_dead_condition_46_and_kill_from_the_model_each_under_its_switch() {
     assert!(damage::native(&s, MAX, &kill, &mut vm.world).is_none());
     vm.world.damage.sw.kill_native = true;
     assert!(damage::native(&s, MAX, &kill, &mut vm.world).is_some());
+    // Settled after the job: open until then.
+    assert!(damage::native(&s, MAX, &isdead(a1), &mut vm.world).is_none());
+    assert!(damage::waiting(&vm.world));
+    damage::deliver(&mut vm, &s, &b).unwrap();
     assert!(matches!(
         damage::native(&s, MAX, &isdead(a1), &mut vm.world),
         Some(Reply::Value(Val::Bool(true)))
     ));
-    assert!(vm.world.damage.used.contains(&rules::DAMAGE_KILL_NATIVE));
+    assert!(vm.rules.contains(rules::DAMAGE_KILL_DM1));
     // Condition 46 in the new-game facts: only with the reading.
     let mut off = StaticFacts::new_game(&s, MAX);
     assert!(off.state_dead(&Party::Record(key(A1))).is_err());
@@ -684,13 +773,14 @@ fn the_switches_parse_count_their_words_and_need_the_model() {
 fn every_rule_of_the_damage_step_is_registered() {
     for r in [
         rules::DAMAGE_HIT_HEALTH,
-        rules::DAMAGE_PHYSICAL_OUTSIDE_E2,
+        rules::DAMAGE_PHYSICAL_OUTSIDE,
         rules::DAMAGE_REDUCTION_BOUNDS,
         rules::DAMAGE_TYPED_FORMULA,
         rules::DAMAGE_ARMOUR_SUM,
         rules::DAMAGE_DEATH_AT_ZERO,
-        rules::DAMAGE_KILL_NATIVE,
         rules::DAMAGE_ALIVE_AT_START,
+        rules::DAMAGE_PLAYER_SHOT_FACTOR_TWO,
+        rules::DAMAGE_RADIATION_RADS,
         rules::DAMAGE_MODEL_EVENTS,
     ] {
         assert_eq!(rules::status(r), Some("pending"), "{r}");
@@ -709,5 +799,478 @@ fn every_rule_of_the_damage_step_is_registered() {
         "4.2e-6",
     ] {
         assert!(row.contains(part), "{part}");
+    }
+}
+
+// DM1 (results/dm1-windows-2026-12-06.json of the measuring repository at
+// 5f2c8f7): the numbers below are the file's.
+
+/// The loss a hit's line prints, or `None` when it is undetermined.
+fn loss_of(line: &str) -> Option<f64> {
+    let i = line.find(": loss ")? + 7;
+    line[i..].split_whitespace().next()?.parse().ok()
+}
+
+/// A world with the models on, an actor `A1`, and the switches given.
+fn dm1_vm<'v, 's: 'v>(
+    s: &'s Store,
+    l: &'v mut crate::MapLibrary,
+    host: &'v mut QuestHost<'s>,
+    sw: Switches,
+) -> (Vm<'v>, usize, usize) {
+    let b = Budget::new(MAX);
+    let mut vm = Vm::new(l, host);
+    let a = crate::data::record_object(&mut vm.world, s, &key(A1), "actor", &b).unwrap();
+    let p = vm.world.player("actor");
+    vm.world.runstate.avs = avs(s);
+    vm.world.runstate.items = items();
+    vm.world.damage.sw = sw;
+    // The settings read from the data: DM1's (the run reads them by the
+    // caller's editor IDs, `--damage-settings`).
+    vm.world.damage.settings = Some(Ok(Formula::E2));
+    (vm, a, p)
+}
+
+#[test]
+fn dm1_melee_hits_take_0_825_of_the_weapon_record_and_a_power_hit_1_5_times() {
+    let s = store();
+    let b = Budget::new(MAX);
+    let mut l = lib();
+    let mut host = QuestHost::new(&s, MAX);
+    let sw = Switches {
+        melee_weapon: true,
+        formula_dm1: true,
+        ..switches()
+    };
+    let (mut vm, a, p) = dm1_vm(&s, &mut l, &mut host, sw);
+    // DM1 part A at R 0: base 8, 14, 23; plain and power.
+    for (wpn, plain, power) in [
+        (WPN, 6.6, 9.9),
+        (WPN14, 11.55, 17.325),
+        (WPN23, 18.975, 28.4625),
+    ] {
+        for (pw, want) in [(false, plain), (true, power)] {
+            let r =
+                damage::attack(&mut vm, &s, a, p, &Kind::Melee(key(wpn), pw), false, &b).unwrap();
+            println!("  DM1 melee: {}", r.what);
+            let got = loss_of(&r.what).unwrap_or_else(|| panic!("{}", r.what));
+            assert!((got - want).abs() < 1e-6, "{}", r.what);
+            assert!(
+                r.what.contains(rules::DAMAGE_MELEE_WEAPON_DM1),
+                "{}",
+                r.what
+            );
+        }
+    }
+    // Off: the weapon record's D is not established.
+    vm.world.damage.sw.melee_weapon = false;
+    let r = damage::attack(&mut vm, &s, a, p, &Kind::Melee(key(WPN), false), false, &b).unwrap();
+    assert!(loss_of(&r.what).is_none(), "{}", r.what);
+    vm.world.damage.sw.melee_weapon = true;
+    // Outside DM1's cases: a weapon naming ammunition, typed damage, the
+    // player's melee hit, a target other than the player.
+    for (x, y, wpn) in [(a, p, WPNA), (a, p, WPNE), (p, a, WPN)] {
+        let r =
+            damage::attack(&mut vm, &s, x, y, &Kind::Melee(key(wpn), false), false, &b).unwrap();
+        assert!(loss_of(&r.what).is_none(), "{}", r.what);
+    }
+}
+
+#[test]
+fn dm1_the_formula_with_the_multiplier_bounded_reproduces_part_a() {
+    let s = store();
+    let b = Budget::new(MAX);
+    let mut l = lib();
+    let mut host = QuestHost::new(&s, MAX);
+    let sw = Switches {
+        melee_weapon: true,
+        formula_dm1: true,
+        ..switches()
+    };
+    let (mut vm, a, p) = dm1_vm(&s, &mut l, &mut host, sw);
+    // (R, plain, power) as DM1 printed them (4 decimals).
+    let rows = [
+        (1.0, 6.534, 9.801),
+        (10.0, 2.8376, 4.9354),
+        (50.0, 1.577, 2.7428),
+        (100.0, 1.2245, 2.1297),
+        (200.0, 0.9508, 1.6536),
+        (10000.0, 0.33, 0.495),
+    ];
+    for (r, plain, power) in rows {
+        vm.world
+            .runstate
+            .avs
+            .set_base(&Holder::Player, &rk(DR), r as f32);
+        for (pw, want) in [(false, plain), (true, power)] {
+            let h =
+                damage::attack(&mut vm, &s, a, p, &Kind::Melee(key(WPN), pw), false, &b).unwrap();
+            println!("  DM1 R {r}: {}", h.what);
+            let got = loss_of(&h.what).unwrap_or_else(|| panic!("{}", h.what));
+            assert!((got - want).abs() < 1e-3, "R {r}: {got} against {want}");
+            // E2's rule where E2 measured (D 6.6, R 10 to 100), DM1's
+            // elsewhere.
+            let e2 = !pw && (10.0..=100.0).contains(&r);
+            let rule = if e2 {
+                rules::DAMAGE_PHYSICAL_E2
+            } else {
+                rules::DAMAGE_PHYSICAL_FORMULA_DM1
+            };
+            assert!(h.what.contains(rule), "{}", h.what);
+            assert!(
+                !h.what.contains(rules::DAMAGE_PHYSICAL_OUTSIDE),
+                "{}",
+                h.what
+            );
+        }
+    }
+    // The multiplier is bounded, not the reduction: at R 1 0.99 x D, at R
+    // 10000 0.05 x D.
+    let (l1, bound1) = Formula::E2.loss(6.6, 1.0).unwrap();
+    let (l2, bound2) = Formula::E2.loss(6.6, 10000.0).unwrap();
+    assert!(bound1 && bound2);
+    assert!((l1 - 6.6 * damage::E2_MAX).abs() < 1e-12);
+    assert!((l2 - 6.6 * damage::E2_MIN).abs() < 1e-12);
+    // DM1's cases only.
+    assert!(damage::within_dm1(false, true, 6.6, 0.5).is_err());
+    assert!(damage::within_dm1(false, true, 11.55, 10.0).is_err());
+    assert!(damage::within_dm1(true, false, 6.6, 10.0).is_err());
+    assert!(damage::within_dm1(false, true, 8.0, 0.0).is_err());
+    // Settings read that are not DM1's: not the measured rule.
+    vm.world.damage.settings = Some(Ok(Formula {
+        factor: 0.25,
+        ..Formula::E2
+    }));
+    vm.world
+        .runstate
+        .avs
+        .set_base(&Holder::Player, &rk(DR), 200.0);
+    let h = damage::attack(&mut vm, &s, a, p, &Kind::Melee(key(WPN), false), false, &b).unwrap();
+    assert!(loss_of(&h.what).is_none(), "{}", h.what);
+    // Unread settings: open.
+    vm.world.damage.settings = Some(Err("no game setting".into()));
+    let h = damage::attack(&mut vm, &s, a, p, &Kind::Melee(key(WPN), false), false, &b).unwrap();
+    assert!(loss_of(&h.what).is_none(), "{}", h.what);
+}
+
+#[test]
+fn dm1_worn_armour_raises_the_players_resistance_by_its_ratings() {
+    let s = store();
+    let b = Budget::new(MAX);
+    let mut l = lib();
+    let mut host = QuestHost::new(&s, MAX);
+    let sw = Switches {
+        melee_weapon: true,
+        formula_dm1: true,
+        armour_rating: true,
+        ..switches()
+    };
+    let (mut vm, a, p) = dm1_vm(&s, &mut l, &mut host, sw);
+    let wear = |vm: &mut Vm<'_>, k: u32| {
+        let rs = &mut vm.world.runstate;
+        rs.items.equip(
+            &s,
+            MAX,
+            &Holder::Player,
+            &key(k),
+            Some(&mut rs.avs),
+            &mut Used::new(),
+        );
+    };
+    // (armour, sum, plain, power) as DM1 printed them.
+    wear(&mut vm, ARM10);
+    let h = damage::attack(&mut vm, &s, a, p, &Kind::Melee(key(WPN), false), false, &b).unwrap();
+    println!("  DM1 armour 10: {}", h.what);
+    assert!(h.what.contains("resistance 10"), "{}", h.what);
+    assert!((loss_of(&h.what).unwrap() - 2.8376).abs() < 1e-3);
+    assert!(h.what.contains(rules::DAMAGE_ARMOUR_RATING_DM1));
+    let h = damage::attack(&mut vm, &s, a, p, &Kind::Melee(key(WPN), true), false, &b).unwrap();
+    assert!((loss_of(&h.what).unwrap() - 4.9353).abs() < 1e-3);
+    wear(&mut vm, ARM2);
+    for (pw, want) in [(false, 2.6549), (true, 4.6176)] {
+        let h = damage::attack(&mut vm, &s, a, p, &Kind::Melee(key(WPN), pw), false, &b).unwrap();
+        println!("  DM1 armour 12: {}", h.what);
+        assert!(h.what.contains("resistance 12"), "{}", h.what);
+        assert!(
+            (loss_of(&h.what).unwrap() - want).abs() < 1e-3,
+            "{}",
+            h.what
+        );
+        // D 6.6 at R 12 lies in E2's range: E2's rule; the power hit DM1's.
+        let rule = if pw {
+            rules::DAMAGE_PHYSICAL_FORMULA_DM1
+        } else {
+            rules::DAMAGE_PHYSICAL_E2
+        };
+        assert!(h.what.contains(rule), "{}", h.what);
+    }
+    // An actor other than the player wearing armour: the pending sum's.
+    let who = Holder::Ref(key(A1));
+    {
+        let rs = &mut vm.world.runstate;
+        rs.items.equip(
+            &s,
+            MAX,
+            &who,
+            &key(ARM10),
+            Some(&mut rs.avs),
+            &mut Used::new(),
+        );
+    }
+    let x = crate::data::record_object(&mut vm.world, &s, &key(A2), "actor", &b).unwrap();
+    vm.world.runstate.avs.set_base(&who, &rk(HP), 100.0);
+    let h = damage::attack(&mut vm, &s, x, a, &Kind::Physical(8.0), false, &b).unwrap();
+    assert!(h.what.contains("wears armour"), "{}", h.what);
+}
+
+#[test]
+fn dm1_the_players_shots_lose_twice_the_weapon_only_under_the_fitted_switch() {
+    let s = store();
+    let b = Budget::new(MAX);
+    let mut l = lib();
+    let mut host = QuestHost::new(&s, MAX);
+    let (mut vm, a, p) = dm1_vm(&s, &mut l, &mut host, switches());
+    let who = Holder::Ref(key(A1));
+    vm.world.runstate.avs.set_base(&who, &rk(HP), 1000.0);
+    // Off by default: the player's shot is open, and so is a D the caller
+    // gives at a resistance above 0.
+    vm.world.runstate.avs.set_base(&who, &rk(DR), 10.0);
+    let h = damage::attack(&mut vm, &s, p, a, &Kind::Weapon(key(WPN13)), false, &b).unwrap();
+    assert!(h.what.contains("factor-two"), "{}", h.what);
+    vm.world.damage.sw.outside_e2 = true;
+    let h = damage::attack(&mut vm, &s, p, a, &Kind::Physical(26.0), false, &b).unwrap();
+    assert!(loss_of(&h.what).is_none(), "{}", h.what);
+    // On (pending, fitted after the data): base 13 at R 0, 10, 200.
+    vm.world.damage.sw.player_factor_two = true;
+    for (r, want) in [(0.0, 26.0), (10.0, 14.3165), (200.0, 4.7969)] {
+        vm.world.runstate.avs.set_base(&who, &rk(DR), r as f32);
+        let h = damage::attack(&mut vm, &s, p, a, &Kind::Weapon(key(WPN13)), false, &b).unwrap();
+        println!("  DM1 player R {r}: {}", h.what);
+        assert!(
+            (loss_of(&h.what).unwrap() - want).abs() < 1e-3,
+            "{}",
+            h.what
+        );
+        assert!(h.what.contains(rules::DAMAGE_PLAYER_SHOT_FACTOR_TWO));
+    }
+    // Energy (typed 24): energy resistance 0, 10, 50, 100; physical 50
+    // does not reduce it.
+    vm.world.damage.sw.types.push(TypeRule {
+        damage_type: key(EN),
+        resist: key(ER),
+        formula: Formula::E2,
+    });
+    vm.world.runstate.avs.set_base(&who, &rk(DR), 0.0);
+    for (r, want) in [
+        (0.0, 48.0),
+        (10.0, 33.0591),
+        (50.0, 18.3725),
+        (100.0, 14.2657),
+    ] {
+        vm.world.runstate.avs.set_base(&who, &rk(ER), r as f32);
+        let h = damage::attack(&mut vm, &s, p, a, &Kind::Weapon(key(WPNE24)), false, &b).unwrap();
+        println!("  DM1 energy R {r}: {}", h.what);
+        assert!(
+            (loss_of(&h.what).unwrap() - want).abs() < 1e-3,
+            "{}",
+            h.what
+        );
+    }
+    vm.world.runstate.avs.set_base(&who, &rk(ER), 0.0);
+    vm.world.runstate.avs.set_base(&who, &rk(DR), 50.0);
+    let h = damage::attack(&mut vm, &s, p, a, &Kind::Weapon(key(WPNE24)), false, &b).unwrap();
+    assert!(
+        (loss_of(&h.what).unwrap() - 48.0).abs() < 1e-9,
+        "{}",
+        h.what
+    );
+    // The shape: the loss over the loss at 0 is the multiplier at T 24.
+    let m = |r: f64| Formula::E2.loss(24.0, r).unwrap().0 / 24.0;
+    for (r, got) in [(10.0, 33.0591), (50.0, 18.3725), (100.0, 14.2657)] {
+        assert!((got / 48.0 - m(r)).abs() < 1e-5, "{r}");
+    }
+}
+
+#[test]
+fn dm1_deaths_kill_and_their_events_and_the_aliased_actor_left_open() {
+    let s = store();
+    let b = Budget::new(MAX);
+    let mut l = lib();
+    let mut host = QuestHost::new(&s, MAX);
+    let sw = Switches {
+        death_at_zero: true,
+        kill_native: true,
+        events: true,
+        ..switches()
+    };
+    let (mut vm, a, p) = dm1_vm(&s, &mut l, &mut host, sw);
+    vm.world.objects[a].attached = true;
+    let me = vm.instantiate(Some(a), "watcher").unwrap();
+    let a4 = crate::data::record_object(&mut vm.world, &s, &key(A4), "actor", &b).unwrap();
+    vm.world.fights.hits = true;
+    vm.world.fights.death_events = true;
+    // A quest running whose alias 0 the run filled with A4.
+    let mut q = crate::quest::QuestState {
+        running: Some(true),
+        ..Default::default()
+    };
+    q.fills.insert(0, Val::Object(a4));
+    vm.world.quests.states.insert(rk(QS), q);
+    // Kill with the player: dead after the job, one OnDying and one
+    // OnDeath, the killer as asked.
+    let kill = |o, k: Val| call("kill", o, vec![k]);
+    damage::native(&s, MAX, &kill(a, Val::Object(p)), &mut vm.world);
+    let raised = damage::deliver(&mut vm, &s, &b).unwrap();
+    assert_eq!(raised.len(), 1);
+    assert!(raised[0].what.contains("killed by"), "{}", raised[0].what);
+    assert_eq!(var(&vm, me, "dying"), Val::Int(1));
+    assert_eq!(var(&vm, me, "deaths"), Val::Int(1));
+    assert!(vm.rules.contains(rules::DAMAGE_KILL_DM1));
+    assert!(vm.rules.contains(rules::DAMAGE_DEATH_EVENTS_DM1));
+    assert_eq!(
+        damage::is_dead(&s, MAX, &vm.world, a),
+        Ok((true, rules::DAMAGE_KILL_DM1))
+    );
+    // Kill with none on the aliased actor: open (DM1's essential one did
+    // not die; the flag is not read), no event.
+    damage::native(&s, MAX, &kill(a4, Val::None), &mut vm.world);
+    let raised = damage::deliver(&mut vm, &s, &b).unwrap();
+    assert!(raised.is_empty());
+    assert_eq!(
+        damage::is_dead(&s, MAX, &vm.world, a4),
+        Err(damage::ALIAS_HELD)
+    );
+    // Health to 0 by a script on an actor no alias holds: dead, killer none.
+    let a3 = crate::data::record_object(&mut vm.world, &s, &key(A3), "actor", &b).unwrap();
+    let who = Holder::Ref(key(A3));
+    vm.world.runstate.avs.set_base(&who, &rk(HP), 0.0);
+    vm.world.damage.zero.push((a3, None));
+    let raised = damage::deliver(&mut vm, &s, &b).unwrap();
+    assert_eq!(raised.len(), 1);
+    assert!(raised[0].what.contains("no killer"), "{}", raised[0].what);
+    assert_eq!(
+        damage::is_dead(&s, MAX, &vm.world, a3),
+        Ok((true, rules::DAMAGE_DEATH_AT_ZERO_DM1))
+    );
+    // The player at 0: the pending rule's.
+    vm.world.damage.zero.push((p, None));
+    damage::deliver(&mut vm, &s, &b).unwrap();
+    assert_eq!(
+        damage::is_dead(&s, MAX, &vm.world, p),
+        Ok((true, rules::DAMAGE_DEATH_AT_ZERO))
+    );
+}
+
+#[test]
+fn dm1_the_dead_flag_at_the_start_and_npc_action_points_and_carry_weight() {
+    let s = store();
+    let b = Budget::new(MAX);
+    let mut l = lib();
+    let mut host = QuestHost::new(&s, MAX);
+    let (mut vm, _, _) = dm1_vm(&s, &mut l, &mut host, switches());
+    let a2 = crate::data::record_object(&mut vm.world, &s, &key(A2), "actor", &b).unwrap();
+    let a1 = vm
+        .world
+        .objects
+        .iter()
+        .position(|o| o.key.as_deref() == Some(rk(A1).as_str()))
+        .unwrap();
+    // Off: the flagged actor is open.
+    assert!(damage::is_dead(&s, MAX, &vm.world, a2).is_err());
+    vm.world.damage.sw.dead_at_start_flag = true;
+    assert_eq!(
+        damage::is_dead(&s, MAX, &vm.world, a2),
+        Ok((true, rules::DAMAGE_DEAD_AT_START_FLAG_DM1))
+    );
+    // The unflagged actor stays as before: open without the pending rule.
+    assert!(damage::is_dead(&s, MAX, &vm.world, a1).is_err());
+    // Condition 46 in the new-game facts.
+    let mut f = StaticFacts::new_game(&s, MAX).with_dead_at_start_flag();
+    assert_eq!(f.state_dead(&Party::Record(key(A2))), Ok(true));
+    assert!(f.state_dead(&Party::Record(key(A1))).is_err());
+    // An actor's action points and carry weight: listed + 60 + 10A and
+    // listed + 200 + 10S, A and S the store's (here set by the caller: the
+    // listed attribute is the pending plus-four reading's).
+    let who = Holder::Ref(key(A3));
+    let mut a = avs(&s);
+    let mut used = Used::new();
+    assert_eq!(
+        a.value(&s, MAX, &who, &rk(AP), &mut used),
+        Err(crate::avstore::NOT_PLAYER)
+    );
+    a.npc_derived = true;
+    assert_eq!(
+        a.value(&s, MAX, &who, &rk(AP), &mut used),
+        Err(crate::avstore::NPC_ATTRIBUTE)
+    );
+    a.npc_plus_four = true;
+    // Agility 5 + 4, strength 3 + 4.
+    assert_eq!(
+        a.value(&s, MAX, &who, &rk(AP), &mut used),
+        Ok(50.0 + 60.0 + 90.0)
+    );
+    assert_eq!(
+        a.value(&s, MAX, &who, &rk(CW), &mut used),
+        Ok(0.0 + 200.0 + 70.0)
+    );
+    assert!(used.contains(&rules::AV_NPC_ACTION_POINTS_DM1));
+    assert!(used.contains(&rules::AV_NPC_CARRY_WEIGHT_DM1));
+    a.npc_plus_four = false;
+    a.set_base(&who, &rk(AGI), 6.0);
+    assert_eq!(
+        a.value(&s, MAX, &who, &rk(AP), &mut used),
+        Ok(50.0 + 60.0 + 60.0)
+    );
+    // Health stays unanswered.
+    assert_eq!(
+        a.value(&s, MAX, &who, &rk(HP), &mut used),
+        Err(crate::avstore::NOT_PLAYER)
+    );
+}
+
+#[test]
+fn dm1_rules_are_registered_measured_or_pending_as_the_data_allows() {
+    for r in rules::MEASURED_DM1 {
+        assert_eq!(rules::status(r), Some("supported"), "{r}");
+        assert!(
+            rules::MEASURED.contains(&r) && !rules::ALL.contains(&r),
+            "{r}"
+        );
+        let row = rules::REGISTRY
+            .lines()
+            .find(|l| l.split('\t').next() == Some(r))
+            .unwrap();
+        assert!(row.contains("dm1-windows-2026-12-06.json"), "{r}");
+        assert!(
+            row.contains("10288e97f80ea91d086c855a870f62b86535888eccb09ed6803b060c1ec67d7b"),
+            "{r}"
+        );
+        assert!(
+            row.contains("Not tested") || row.contains("No switch"),
+            "{r}"
+        );
+    }
+    // Fitted after the data or one point: pending.
+    for r in [
+        rules::DAMAGE_PLAYER_SHOT_FACTOR_TWO,
+        rules::DAMAGE_RADIATION_RADS,
+        rules::DAMAGE_PHYSICAL_OUTSIDE,
+        rules::DAMAGE_TYPED_FORMULA,
+        rules::AV_NPC_ATTRIBUTES_PLUS_FOUR,
+    ] {
+        assert_eq!(rules::status(r), Some("pending"), "{r}");
+    }
+    let row = rules::REGISTRY
+        .lines()
+        .find(|l| l.split('\t').next() == Some(rules::DAMAGE_PLAYER_SHOT_FACTOR_TWO))
+        .unwrap();
+    assert!(row.contains("Fitted after DM1's data"));
+    // DM1 refuted three of the damage step's pending rules.
+    for r in [
+        "damage_physical_outside_e2_v1",
+        "damage_typed_formula_v1",
+        "damage_kill_native_v1",
+    ] {
+        assert_eq!(rules::status(r), Some("refuted"), "{r}");
     }
 }

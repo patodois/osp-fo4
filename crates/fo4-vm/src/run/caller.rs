@@ -754,8 +754,9 @@ pub(super) fn alias_target(
 }
 
 /// The hit `--assume-attack`'s KIND and AMOUNT give: `physical` and a D,
-/// a damage type's `PLUGIN:OBJECTID` and a D, or `weapon` and the weapon's
-/// `PLUGIN:OBJECTID`.
+/// a damage type's `PLUGIN:OBJECTID` and a D, `weapon` and the weapon's
+/// `PLUGIN:OBJECTID`, or `melee` or `melee-power` and the melee weapon's
+/// `PLUGIN:OBJECTID` (DM1's actor hits on the player).
 pub(super) fn attack_kind(kind: &str, amount: &str) -> Result<crate::damage::Kind, E> {
     let d = || -> Result<f64, E> {
         let x: f64 = amount.parse()?;
@@ -769,6 +770,10 @@ pub(super) fn attack_kind(kind: &str, amount: &str) -> Result<crate::damage::Kin
         "physical" => crate::damage::Kind::Physical(d()?),
         "weapon" => crate::damage::Kind::Weapon(
             crate::player::parse_key(amount).ok_or("a weapon as PLUGIN:OBJECTID")?,
+        ),
+        "melee" | "melee-power" => crate::damage::Kind::Melee(
+            crate::player::parse_key(amount).ok_or("a weapon as PLUGIN:OBJECTID")?,
+            kind == "melee-power",
         ),
         _ => crate::damage::Kind::Typed(
             crate::player::parse_key(kind).ok_or("a damage type as PLUGIN:OBJECTID")?,

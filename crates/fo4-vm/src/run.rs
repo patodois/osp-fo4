@@ -411,6 +411,10 @@ pub struct Then {
     /// An actor's listed attribute reads the listed sum plus 4
     /// (`av_npc_attributes_plus_four_v1`; `--av-npc-attributes-plus-four`).
     pub av_npc_plus_four: bool,
+    /// An actor's action points and carry weight read DM1's sums
+    /// (`av_npc_action_points_dm1_v1`, `av_npc_carry_weight_dm1_v1`;
+    /// `--av-npc-derived-dm1`).
+    pub av_npc_derived: bool,
     /// A relative level that is not whole is rounded down
     /// (`av_level_relative_floor_v1`; `--av-level-relative-floor`).
     pub av_relative_floor: bool,

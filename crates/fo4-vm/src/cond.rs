@@ -1557,6 +1557,9 @@ pub struct StaticFacts<'s> {
     candidate: Option<FormKey>,
     /// `damage_alive_at_start_v1` (function 46), when a caller turns it on.
     alive_at_start: bool,
+    /// `damage_dead_at_start_flag_dm1_v1` (function 46), when a caller turns
+    /// it on.
+    dead_at_start_flag: bool,
     /// `effect_start_spell_lists_v1` (functions 214 and 264), when a caller
     /// turns it on, with the start states read so far by holder key.
     effect_start: Option<BTreeMap<String, Result<crate::effects::StartState, &'static str>>>,
@@ -1579,6 +1582,7 @@ impl<'s> StaticFacts<'s> {
             matcher: None,
             candidate: None,
             alive_at_start: false,
+            dead_at_start_flag: false,
             effect_start: None,
         }
     }
@@ -1587,6 +1591,13 @@ impl<'s> StaticFacts<'s> {
     /// and a placed actor without record flag 0x200, open with it.
     pub fn with_alive_at_start(mut self) -> Self {
         self.alive_at_start = true;
+        self
+    }
+    /// The same facts answering function 46 with 1 for a placed actor whose
+    /// record carries header flag 0x200 (`damage_dead_at_start_flag_dm1_v1`:
+    /// DM1 read 7 of 7 such actors dead).
+    pub fn with_dead_at_start_flag(mut self) -> Self {
+        self.dead_at_start_flag = true;
         self
     }
     /// The same facts answering functions 214 and 264 from the spells at
@@ -1803,6 +1814,11 @@ impl Facts for StaticFacts<'_> {
     /// No run has raised a death: whether an actor is alive is not in the
     /// state (`cond_fn_46_run_dead_v1` answers only the run's deaths).
     fn state_dead(&mut self, who: &Party) -> Result<bool, &'static str> {
+        if let (true, Party::Record(k)) = (self.dead_at_start_flag, who) {
+            if crate::damage::start_flag(self.store, self.max_memory, k) == Ok(true) {
+                return Ok(true);
+            }
+        }
         if !self.alive_at_start {
             return Err(
                 "the run raised no death of the actor: whether it lives is not in the state",

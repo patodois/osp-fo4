@@ -25,7 +25,9 @@
 //! With `--damage-alive-at-start` (and `--cond-fn-46`), function 46 reads
 //! the damage model's living state at the start of a new game
 //! (`fo4_vm::damage::alive_at_start`, pending): 0 for the player and for a
-//! placed actor whose record lacks header flag 0x200, open with it.
+//! placed actor whose record lacks header flag 0x200, open with it. With
+//! `--damage-dead-at-start-flag` it reads 1 for a placed actor whose record
+//! carries the flag (`fo4_vm::damage::start_flag`, DM1's 7 of 7).
 //!
 //! With `--effect-start-spell-lists` (and `--cond-fn-214`, `--cond-fn-264`),
 //! functions 214 and 264 read the spells an actor has at the start of a new
@@ -178,6 +180,8 @@ fn run() -> Result<(), E> {
     // `damage_alive_at_start_v1`).
     let alive_at_start = a.iter().any(|x| x == "--damage-alive-at-start");
     a.retain(|x| x != "--damage-alive-at-start");
+    let dead_at_start_flag = a.iter().any(|x| x == "--damage-dead-at-start-flag");
+    a.retain(|x| x != "--damage-dead-at-start-flag");
     // The effect model's spells at the start (functions 214 and 264,
     // `effect_start_spell_lists_v1`).
     let effect_start = a.iter().any(|x| x == "--effect-start-spell-lists");
@@ -271,6 +275,9 @@ fn run() -> Result<(), E> {
     }
     if alive_at_start {
         facts = facts.with_alive_at_start();
+    }
+    if dead_at_start_flag {
+        facts = facts.with_dead_at_start_flag();
     }
     if effect_start {
         facts = facts.with_effect_start();
@@ -562,6 +569,9 @@ fn run() -> Result<(), E> {
     }
     if effect_start {
         out.push_str("# functions 214 and 264: the spells of the base's and the race's SPLO lists at the start, no other effect active (--effect-start-spell-lists, pending)\n");
+    }
+    if dead_at_start_flag {
+        out.push_str("# function 46: a placed actor with record flag 0x200 dead at the start (--damage-dead-at-start-flag, DM1)\n");
     }
     if alive_at_start {
         out.push_str("# function 46: the player and the placed actors without record flag 0x200 alive at the start, the flag's actors open (--damage-alive-at-start, pending)\n");

@@ -169,7 +169,7 @@ pub const XESP_BIT1: &str = "xesp_flag_bit1_not_presence_v1";
 pub const XESP_PROPAGATES: &str = "xesp_script_change_propagates_v1";
 
 /// Every rule above.
-pub const ALL: [&str; 301] = [
+pub const ALL: [&str; 302] = [
     ARITHMETIC,
     COMPARE,
     NOT_COPY_CAST,
@@ -419,14 +419,15 @@ pub const ALL: [&str; 301] = [
     COND_FN_67_CELL,
     COND_FN_359_LOCATION,
     DAMAGE_HIT_HEALTH,
-    DAMAGE_PHYSICAL_OUTSIDE_E2,
+    DAMAGE_PHYSICAL_OUTSIDE,
     DAMAGE_REDUCTION_BOUNDS,
     DAMAGE_TYPED_FORMULA,
     DAMAGE_ARMOUR_SUM,
     DAMAGE_DEATH_AT_ZERO,
-    DAMAGE_KILL_NATIVE,
     DAMAGE_ALIVE_AT_START,
     DAMAGE_MODEL_EVENTS,
+    DAMAGE_PLAYER_SHOT_FACTOR_TWO,
+    DAMAGE_RADIATION_RADS,
     EFFECT_MODEL,
     EFFECT_DURATION_REAL,
     EFFECT_RECOVER_MODIFIER,
@@ -476,10 +477,10 @@ pub const ALL: [&str; 301] = [
 /// The rules of E1 and AV1 (`supported`: measured in the running game and
 /// published by the measuring repository, results/e1-windows-2026-12-05.json
 /// at commit 99a1348 and results/av1-windows-2026-12-05.json at commit
-/// a156b5d), of IT1, E2, C1 and AL1 (`MEASURED_IT1`, `MEASURED_E2`,
-/// `MEASURED_C1`, `MEASURED_AL1`), kept apart
+/// a156b5d), of IT1, E2, C1, AL1 and DM1 (`MEASURED_IT1`, `MEASURED_E2`,
+/// `MEASURED_C1`, `MEASURED_AL1`, `MEASURED_DM1`), kept apart
 /// from [`ALL`], whose rules are pending.
-pub const MEASURED: [&str; 39] = [
+pub const MEASURED: [&str; 49] = [
     AV_PLAYER_HEALTH_E1,
     AV_PLAYER_ACTION_POINTS_E1,
     AV_PLAYER_CARRY_WEIGHT_E1,
@@ -519,6 +520,33 @@ pub const MEASURED: [&str; 39] = [
     COLLECTION_SEARCH_ORDER_AL1,
     QUEST_START_EVENT_REFUSED_AL1,
     GLOBAL_CONSTANT_REFUSED_AL1,
+    DAMAGE_MELEE_WEAPON_DM1,
+    DAMAGE_PHYSICAL_FORMULA_DM1,
+    DAMAGE_ARMOUR_RATING_DM1,
+    DAMAGE_DEATH_AT_ZERO_DM1,
+    DAMAGE_KILL_DM1,
+    DAMAGE_DEAD_AT_START_FLAG_DM1,
+    DAMAGE_DEATH_EVENTS_DM1,
+    DAMAGE_TYPED_ENERGY_DM1,
+    AV_NPC_ACTION_POINTS_DM1,
+    AV_NPC_CARRY_WEIGHT_DM1,
+];
+
+/// The rules of [`MEASURED`] that DM1 measured
+/// (results/dm1-windows-2026-12-06.json of the measuring repository at
+/// commit 5f2c8f7), each within the cases it covered (`spec/hypotheses.tsv`
+/// names them).
+pub const MEASURED_DM1: [&str; 10] = [
+    DAMAGE_MELEE_WEAPON_DM1,
+    DAMAGE_PHYSICAL_FORMULA_DM1,
+    DAMAGE_ARMOUR_RATING_DM1,
+    DAMAGE_DEATH_AT_ZERO_DM1,
+    DAMAGE_KILL_DM1,
+    DAMAGE_DEAD_AT_START_FLAG_DM1,
+    DAMAGE_DEATH_EVENTS_DM1,
+    DAMAGE_TYPED_ENERGY_DM1,
+    AV_NPC_ACTION_POINTS_DM1,
+    AV_NPC_CARRY_WEIGHT_DM1,
 ];
 
 /// The rules of [`MEASURED`] that AL1 measured (results/al1-windows-2026-12-05.json
@@ -1389,40 +1417,94 @@ pub const PERK_ACTOR_BASE_LIST: &str = "actor_perk_actor_base_list_v1";
 /// E2 (`quest_run --damage-model`): an actor's ordinary hit of physical
 /// damage on the player loses D(0.15 D / R)^0.365 of the player's health,
 /// D the loss at resistance 0 (6.6 in E2) and R the player's damage
-/// resistance, at R 0 and 10 to 100. Conditional in E2: hits were not
-/// observed, the smallest repeated loss taken as one hit.
+/// resistance, at R 0 and 10 to 100. E2's one-hit reading (the smallest
+/// repeated loss taken as one hit) was confirmed by DM1, which counted the
+/// hits by hit events.
 pub const DAMAGE_PHYSICAL_E2: &str = "damage_physical_e2_v1";
 /// Pending (`--damage-model`): a hit's loss the model computes is damage
 /// on the target's health actor value (the `DamageValue` layer).
 pub const DAMAGE_HIT_HEALTH: &str = "damage_hit_health_damage_v1";
-/// Pending (`--damage-outside-e2`): E2's formula and settings hold for
-/// physical damage outside E2's conditions (another D, R between 0 and 10
-/// or above 100, another attacker or target).
-pub const DAMAGE_PHYSICAL_OUTSIDE_E2: &str = "damage_physical_outside_e2_v1";
-/// Pending (with `--damage-outside-e2`): the reduction factor is held to
-/// E2's settings 0.05 and 0.99 (not exercised by E2).
+/// Pending (`--damage-outside-e2`): the formula holds for physical damage
+/// outside what E2 and DM1 measured, by an attacker other than the player
+/// (another D at a resistance above 0, a target other than the player), and
+/// for the player's hits at resistance 0. Replaces the refuted
+/// `damage_physical_outside_e2_v1` (DM1: the player's shots do not follow
+/// the formula from their loss at 0).
+pub const DAMAGE_PHYSICAL_OUTSIDE: &str = "damage_physical_outside_dm1_v1";
+/// Pending (with `--damage-outside-e2`): the multiplier is held to 0.05 and
+/// 0.99 for a D DM1 did not take to the bounds.
 pub const DAMAGE_REDUCTION_BOUNDS: &str = "damage_reduction_bounds_v1";
-/// Pending (`--damage-type`): a hit of another damage type follows E2's
-/// formula with the caller's settings and the resistance actor value the
-/// caller names for the type.
-pub const DAMAGE_TYPED_FORMULA: &str = "damage_typed_formula_v1";
+/// Pending (`--damage-type`): a hit of another damage type by an attacker
+/// other than the player follows the formula with the caller's settings and
+/// the resistance actor value the caller names for the type; the player's
+/// typed hits only at the type's resistance 0. Replaces the refuted
+/// `damage_typed_formula_v1` (DM1: the player's energy shots do not follow
+/// it from their loss at 0).
+pub const DAMAGE_TYPED_FORMULA: &str = "damage_typed_formula_v2";
 /// Pending (`--damage-armour`): the resistance is the resistance actor
-/// value plus the worn armours' ratings (ARMO `FNAM`) for physical damage,
-/// their `DAMA` amounts of the type for another type.
+/// value plus the worn armours' ratings (ARMO `FNAM`) for physical damage
+/// of a target other than the player, their `DAMA` amounts of the type for
+/// another type (the player's physical case is DM1's,
+/// [`DAMAGE_ARMOUR_RATING_DM1`]).
 pub const DAMAGE_ARMOUR_SUM: &str = "damage_resistance_armour_sum_v1";
-/// Pending (`--damage-death-at-zero`): an actor whose health reaches 0 or
-/// less dies (an actor an alias holds is left open).
+/// Pending (`--damage-death-at-zero`): the player dies at 0 health or less
+/// (DM1 measured actors other than the player, [`DAMAGE_DEATH_AT_ZERO_DM1`]).
 pub const DAMAGE_DEATH_AT_ZERO: &str = "damage_death_at_zero_health_v1";
-/// Pending (`--damage-kill-native`): `Actor.Kill` makes its receiver dead,
-/// with the argument as the killer.
-pub const DAMAGE_KILL_NATIVE: &str = "damage_kill_native_v1";
 /// Pending (`--damage-alive-at-start`): at the start of a new game the
 /// player and every placed actor whose record lacks header flag 0x200 is
-/// alive (`IsDead` false, condition 46 0); the flag's actors stay open.
+/// alive (`IsDead` false, condition 46 0). DM1: 5 of 6 such actors read
+/// alive, the sixth dead for a reason not known.
 pub const DAMAGE_ALIVE_AT_START: &str = "damage_alive_at_start_v1";
-/// Pending (`--damage-events`): a hit the model computes raises `OnHit` and
-/// a death it decides `OnDying` then `OnDeath`, as the caller's events do.
+/// Pending (`--damage-events`): a hit the model computes raises `OnHit` as
+/// the caller's hits do.
 pub const DAMAGE_MODEL_EVENTS: &str = "damage_model_events_v1";
+/// DM1 (`--damage-melee-weapon`): an actor's melee hit on the player with a
+/// weapon record naming no ammunition, no typed damage and no object
+/// template has D = 0.825 x the record's base damage (DNAM u16 at 67), a
+/// power attack 1.5 x that. Bases 8, 14 and 23.
+pub const DAMAGE_MELEE_WEAPON_DM1: &str = "damage_melee_weapon_dm1_v1";
+/// DM1 (`--damage-formula-dm1` with `--damage-settings`): an actor's
+/// physical hit on the player loses D x clamp((f D / R)^e, min, max), the
+/// multiplier held to the settings' bounds, f, e, min and max read from the
+/// game settings the caller names, for DM1's D and R.
+pub const DAMAGE_PHYSICAL_FORMULA_DM1: &str = "damage_physical_formula_dm1_v1";
+/// DM1 (`--damage-armour-rating`): the player's damage resistance for a
+/// physical hit is its resistance actor value plus the FNAM ratings of the
+/// untemplated armours it wears (0, 10, 12).
+pub const DAMAGE_ARMOUR_RATING_DM1: &str = "damage_armour_rating_dm1_v1";
+/// DM1 (`--damage-death-at-zero`): an actor other than the player that no
+/// alias holds dies when its health is taken to 0 or less.
+pub const DAMAGE_DEATH_AT_ZERO_DM1: &str = "damage_death_at_zero_dm1_v1";
+/// DM1 (`--damage-kill-native`): `Actor.Kill` on an actor that no alias
+/// holds makes it dead, the argument the killer; one an alias holds is open
+/// (DM1's essential aliased actor bled out and did not die). Replaces the
+/// refuted `damage_kill_native_v1`.
+pub const DAMAGE_KILL_DM1: &str = "damage_kill_native_dm1_v1";
+/// DM1 (`--damage-dead-at-start-flag`): a placed actor whose record carries
+/// header flag 0x200 is dead at the start of a new game (7 of 7).
+pub const DAMAGE_DEAD_AT_START_FLAG_DM1: &str = "damage_dead_at_start_flag_dm1_v1";
+/// DM1 (with `--damage-events`, which the preset does not turn on: it needs
+/// the pending fight switches): a death raises one
+/// `OnDying`, then one `OnDeath`, the killer as asked; the game raised
+/// `OnDeath` about 3.2 s later, which the model does not keep.
+pub const DAMAGE_DEATH_EVENTS_DM1: &str = "damage_death_events_dm1_v1";
+/// DM1 (no switch): typed energy damage is reduced by the energy resistance
+/// alone, and falls as R^-e between energy resistance 10 and 100; its level
+/// at 0 carries an unexplained factor 2.
+pub const DAMAGE_TYPED_ENERGY_DM1: &str = "damage_typed_energy_dm1_v1";
+/// Pending, fitted after DM1's data (`--damage-player-shot-factor-two`):
+/// the player's shot with a weapon of base damage B (or typed damage T)
+/// loses 2 x B x clamp((f B / R)^e, min, max).
+pub const DAMAGE_PLAYER_SHOT_FACTOR_TWO: &str = "damage_player_shot_factor_two_v1";
+/// Pending, no switch (recorded from DM1, one point): a radiation hit adds
+/// X x clamp((f X / R)^e, min, max) rads, X its rads at resistance 0.
+pub const DAMAGE_RADIATION_RADS: &str = "damage_radiation_rads_v1";
+/// DM1 (`--av-npc-derived-dm1`): an actor's (not the player's) action
+/// points are its listed sum plus 60 plus 10 x its Agility.
+pub const AV_NPC_ACTION_POINTS_DM1: &str = "av_npc_action_points_dm1_v1";
+/// DM1 (`--av-npc-derived-dm1`): an actor's (not the player's) carry weight
+/// is its listed sum plus 200 plus 10 x its Strength.
+pub const AV_NPC_CARRY_WEIGHT_DM1: &str = "av_npc_carry_weight_dm1_v1";
 /// Pending (`--effects`): consuming an ingestible (`Actor.EquipItem` of an
 /// ALCH) or casting a spell at a target (`Spell.Cast`, `RemoteCast`)
 /// applies its effect list (`EFID`, `EFIT`) to the target in the model,

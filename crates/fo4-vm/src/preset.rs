@@ -118,6 +118,15 @@ pub const ENTRIES: &[Entry] = &[
         &["--actor-values"],
     ),
     e(
+        "--av-npc-derived-dm1",
+        AV,
+        &[
+            rules::AV_NPC_ACTION_POINTS_DM1,
+            rules::AV_NPC_CARRY_WEIGHT_DM1,
+        ],
+        &["--actor-values"],
+    ),
+    e(
         "--av-level-relative-floor",
         AV,
         &[rules::AV_LEVEL_RELATIVE_FLOOR],
@@ -265,9 +274,30 @@ pub const ENTRIES: &[Entry] = &[
         "--damage-outside-e2",
         DAMAGE,
         &[
-            rules::DAMAGE_PHYSICAL_OUTSIDE_E2,
+            rules::DAMAGE_PHYSICAL_OUTSIDE,
             rules::DAMAGE_REDUCTION_BOUNDS,
         ],
+        &["--damage-model"],
+    ),
+    e(
+        "--damage-melee-weapon",
+        DAMAGE,
+        &[rules::DAMAGE_MELEE_WEAPON_DM1],
+        &["--damage-model"],
+    ),
+    Entry {
+        local: &["--damage-settings"],
+        ..e(
+            "--damage-formula-dm1",
+            DAMAGE,
+            &[rules::DAMAGE_PHYSICAL_FORMULA_DM1],
+            &["--damage-model"],
+        )
+    },
+    e(
+        "--damage-armour-rating",
+        DAMAGE,
+        &[rules::DAMAGE_ARMOUR_RATING_DM1],
         &["--damage-model"],
     ),
     e(
@@ -279,13 +309,25 @@ pub const ENTRIES: &[Entry] = &[
     e(
         "--damage-death-at-zero",
         DAMAGE,
-        &[rules::DAMAGE_DEATH_AT_ZERO],
+        &[rules::DAMAGE_DEATH_AT_ZERO, rules::DAMAGE_DEATH_AT_ZERO_DM1],
         &["--damage-model"],
     ),
     e(
         "--damage-kill-native",
         DAMAGE,
-        &[rules::DAMAGE_KILL_NATIVE],
+        &[rules::DAMAGE_KILL_DM1],
+        &["--damage-model"],
+    ),
+    e(
+        "--damage-dead-at-start-flag",
+        DAMAGE,
+        &[rules::DAMAGE_DEAD_AT_START_FLAG_DM1],
+        &["--damage-model"],
+    ),
+    e(
+        "--damage-player-shot-factor-two",
+        DAMAGE,
+        &[rules::DAMAGE_PLAYER_SHOT_FACTOR_TWO],
         &["--damage-model"],
     ),
     e(
@@ -493,11 +535,15 @@ pub const ENTRIES: &[Entry] = &[
 pub const PENDING_FAMILIES: [&str; 4] = ["--effect", "--perk-", "--perks", "--set-perk"];
 
 /// The registry's `supported` rules no switch turns on: the drawing side's
-/// rules (always on in the window) and IT1's sums of a container never
-/// opened (a documented fact of the model the run does not read yet). A
-/// test fails when the registry gains a `supported` rule that is neither
-/// here nor in [`ENTRIES`].
-pub const NO_SWITCH: [&str; 11] = [
+/// rules (always on in the window), IT1's sums of a container never opened
+/// (a documented fact of the model the run does not read yet), DM1's
+/// energy reading (the engine does not know which damage type is energy:
+/// the caller's `--damage-type` names it, and its level rests on the
+/// pending typed formula) and DM1's death events (`--damage-events` needs
+/// the fight step's `--hit-events` and `--death-events`, whose rules are
+/// pending, and carries the pending `OnHit`). A test fails when the registry gains a
+/// `supported` rule that is neither here nor in [`ENTRIES`].
+pub const NO_SWITCH: [&str; 13] = [
     "modt_not_in_frame_v1",
     "editor_marker_hidden_v1",
     "refr_absent_xscl_identity_v1",
@@ -509,6 +555,8 @@ pub const NO_SWITCH: [&str; 11] = [
     "nif_editor_marker_named_hidden_v1",
     "nif_visibility_editor_marker_hidden_v1",
     rules::INVENTORY_UNOPENED_SUMS,
+    rules::DAMAGE_TYPED_ENERGY_DM1,
+    rules::DAMAGE_DEATH_EVENTS_DM1,
 ];
 
 /// Whether the registry marks a rule measured.
@@ -867,7 +915,8 @@ mod tests {
     }
 
     /// The caller's locals: the player's base, the six roles, the
-    /// resistance actor value (synthetic records).
+    /// resistance actor value and the formula's four game settings
+    /// (synthetic records).
     fn locals() -> Vec<String> {
         let mut a: Vec<String> = vec!["--player-base".into(), "PlayerBase".into()];
         for r in crate::avstore::Role::ALL {
@@ -877,6 +926,10 @@ mod tests {
         }
         a.push("--damage-resist-av".into());
         a.push("test.esm:00000A02".into());
+        a.push("--damage-settings".into());
+        for w in ["SettingF", "SettingE", "SettingMin", "SettingMax"] {
+            a.push(w.into());
+        }
         a
     }
 

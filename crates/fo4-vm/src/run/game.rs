@@ -205,6 +205,35 @@ fn world_step_rest(
     recheck(vm, store, then, c, top, b);
 }
 
+/// The physical formula's settings, read from the data by the editor IDs
+/// the caller names (`--damage-settings`): the factor, the exponent, the
+/// lower and the upper bound of the multiplier. `None` when not named.
+pub(super) fn damage_settings(
+    store: &Store,
+    b: &Budget,
+    sw: &crate::damage::Switches,
+) -> Option<Result<crate::damage::Formula, String>> {
+    let names = sw.settings.as_ref()?;
+    let mut v = [0.0f64; 4];
+    for (i, n) in names.iter().enumerate() {
+        match setup::game_setting_float(store, b, n) {
+            Ok(x) => v[i] = f64::from(x),
+            Err(e) => {
+                return Some(Err(format!(
+                    "the game setting {} of --damage-settings: {e}",
+                    i + 1
+                )))
+            }
+        }
+    }
+    Some(Ok(crate::damage::Formula {
+        factor: v[0],
+        exponent: v[1],
+        min: v[2],
+        max: v[3],
+    }))
+}
+
 pub(super) fn new_game(
     (m, vfs, store): (&Manifest, &Vfs, &Store),
     out: &Path,
@@ -629,8 +658,24 @@ pub(super) fn new_game(
     }
     // The damage model (`crate::damage`), when the caller turns it on.
     vm.world.damage.sw = then.damage.clone();
+    vm.world.damage.settings = damage_settings(store, &b, &then.damage);
     for l in then.damage.census_lines() {
         bump(&mut c, l);
+    }
+    if let Some(f) = &vm.world.damage.settings {
+        bump(
+            &mut c,
+            match f {
+                Ok(f) if crate::damage::dm1_settings(f) => {
+                    "damage: the physical formula's game settings read: DM1's (0.15, 0.365, 0.05, 0.99)".to_string()
+                }
+                Ok(f) => format!(
+                    "damage: the physical formula's game settings read: {} {} {} {}, not DM1's",
+                    f.factor, f.exponent, f.min, f.max
+                ),
+                Err(why) => format!("damage: the physical formula's game settings not read: {why}"),
+            },
+        );
     }
     // The effect model (`crate::effects`), when the caller turns it on.
     vm.world.effects.sw = then.effects.clone();
@@ -2412,6 +2457,7 @@ pub(super) fn av_setup(
     // not judged).
     s.xp = (then.player_level.is_none() && s.player_level == Some(1)).then_some(0.0);
     s.npc_plus_four = then.av_npc_plus_four;
+    s.npc_derived = then.av_npc_derived;
     s.relative_floor = then.av_relative_floor;
     for ((h, av), x) in &then.set_actor_values {
         let who = crate::avstore::Holder::of_key(h)
@@ -2432,6 +2478,9 @@ pub(super) fn av_census_lines(then: &Then) -> Vec<String> {
     out.push("assumption from the command line: the actor-value records of the measured roles (--actor-value-role)".into());
     if then.av_npc_plus_four {
         out.push("switch: an actor's listed attribute reads the listed sum plus 4, seen in AV1 from a source not identified (--av-npc-attributes-plus-four)".into());
+    }
+    if then.av_npc_derived {
+        out.push("switch: an actor's action points read the listed sum plus 60 plus 10 times its agility, its carry weight the listed sum plus 200 plus 10 times its strength, as DM1 measured (--av-npc-derived-dm1)".into());
     }
     if then.av_relative_floor {
         out.push("switch: a level relative to the player that is not whole is rounded down, seen in AV1 after its run (--av-level-relative-floor)".into());
