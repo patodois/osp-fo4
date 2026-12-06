@@ -800,6 +800,7 @@ mod enabled {
                 let data = s.data.clone();
                 let (sw, g, sn, track) = (sw.clone(), gate.clone(), seen.clone(), t.clone());
                 let with_timeline = s.play_cast.is_some();
+                let measured = measured.as_ref().map(|m| m.lines());
                 let thread = std::thread::Builder::new()
                     .name("fo4-play scripted run".into())
                     .spawn(move || {
@@ -810,6 +811,7 @@ mod enabled {
                             &out,
                             &sw,
                             args,
+                            measured,
                             &track,
                             g,
                             sn.clone(),
@@ -1242,12 +1244,18 @@ mod enabled {
         }
 
         /// The title with the play clock's second (the walker's clock, what
-        /// the window draws), not the run's last event's.
+        /// the window draws), not the run's last event's. The measured
+        /// preset and the jump are not in it: the window's title puts them
+        /// first ([`PlayRun::jump`], `crate::gpu`'s `play_readout`).
         pub fn title_at(&self, clock: f64) -> String {
-            match &self.jump {
-                Some(j) => format!("{j} | {}", link::title_at(&self.last, clock)),
-                None => link::title_at(&self.last, clock),
-            }
+            link::title_at(&self.last, clock)
+        }
+
+        /// The measured preset's and the jump's words for the title
+        /// (`MEASURED ... | JUMP ...`), `None` for a played run without the
+        /// preset.
+        pub fn jump(&self) -> Option<&str> {
+            self.jump.as_deref()
         }
 
         /// Whether the run's actors are drawn (`--timeline-cast`).
@@ -5466,7 +5474,8 @@ mod enabled {
     /// The scripted run on its own thread: the walking world built about
     /// the track's first point and the walker driven by the input file, as
     /// `play_run` builds them; `play.txt` and `play-track.txt` written to
-    /// the run's output folder at its end.
+    /// the run's output folder at its end, headed by `measured` (the
+    /// measured preset's lines) and the jump's lines as every output is.
     #[allow(clippy::too_many_arguments)]
     fn scripted_run(
         manifest: &str,
@@ -5475,6 +5484,7 @@ mod enabled {
         out: &str,
         switches: &crate::play_switches::Switches,
         args: Vec<String>,
+        measured: Option<Vec<String>>,
         track: &fo4_vm::track::Track,
         gate: Arc<Gate>,
         seen: Arc<Mutex<Seen>>,
@@ -5636,16 +5646,17 @@ mod enabled {
         let l = log.borrow();
         fo4_play::report::walker(&l, &mut report);
         let points = fo4_play::report::track_points(track, &l);
-        let dir = std::path::Path::new(out);
-        std::fs::write(
-            dir.join("play-track.txt"),
-            fo4_play::report::track_text(&points),
+        // Every output of a run under the measured preset and of a jumped
+        // run says so, headed as `play_run`'s are (W2: the window's
+        // `play.txt` and `play-track.txt` lacked the MEASURED lines).
+        fo4_play::report::write(
+            std::path::Path::new(out),
+            Some(&fo4_play::report::track_text(&points)),
+            &report,
+            timeline.as_deref(),
+            measured.as_deref(),
+            switches.situation.as_ref().map(|s| (s, given)),
         )?;
-        std::fs::write(dir.join("play.txt"), report)?;
-        // Every output of a jumped run says so.
-        if let Some(sit) = &switches.situation {
-            sit.stamp(dir, timeline.as_deref(), given)?;
-        }
         Ok(counts)
     }
 

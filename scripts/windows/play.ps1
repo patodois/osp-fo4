@@ -3,7 +3,12 @@
 Plays the opening in the window (fo4-view --play-keys with the play preset), keeping one session folder.
 
 .DESCRIPTION
-play.ps1 -LocalArgs opening.local.args [-Data DIR] [-Name NAME] [-ShotEvery SECONDS] [-Situation FILE] [-Measured [-MeasuredLocal FILE]] [-- more window arguments]
+play.ps1 -LocalArgs opening.local.args [-Data DIR] [-Name NAME] [-ShotEvery SECONDS] [-Situation FILE] [-Measured [-MeasuredLocal FILE]] [-Rest WINDOW_ARGUMENT]
+
+-Rest gives the window more arguments, for example -Rest --debug-walk-lines. Use -Rest, not a bare `--`: started as
+`powershell -File play.ps1 ...` (Start-Process, a shortcut), Windows PowerShell 5.1 reads `--` as a parameter with an
+empty name and stops with AmbiguousParameter (the W1 session on Windows); `-Rest VALUE` binds there. From a PowerShell
+prompt (`.\scripts\windows\play.ps1 ...`) -Rest takes several: -Rest '--debug-walk-lines','--play-hud'.
 
 The local argument file is yours (the repository keeps no game record ids): one argument a line, as README.md,
 "Play the opening", describes. @DATA@ in it (and in a manifest it names whose text holds @DATA@) stands for the
@@ -56,7 +61,8 @@ $dataJson = $dataDir.Replace('\', '\\')
 # the window cannot reach the surface without them, so the play does not start until you add them and remove the lines.
 $missing = @(Get-Content -LiteralPath $LocalArgs | Where-Object { $_.StartsWith('# missing:') })
 # -Situation FILE (spec/play.md, Jumping to a situation; a test aid, never game behaviour): the file is copied into the
-# session and given to the window as --play-situation. A file with a `start` line gives the start cell, the eye and the
+# session's situation\ folder under its own name (the title and every output name it) and given to the window as
+# --play-situation. A file with a `start` line gives the start cell, the eye and the
 # look, so the local file's missing start (play_setup's MISSING.txt) does not stop it; the run's start comes from it.
 $jumpStart = $null
 if ($Situation) {
@@ -107,7 +113,11 @@ for ($i = 0; $i -lt $lines.Count; $i++) {
 if (-not $sawRun) { throw "$LocalArgs gives no --play-run FILE (the opening's new-game switches)." }
 if (-not $sawOut) { $local.Add('--play-out'); $local.Add((Join-Path $session 'out')) }
 if ($Situation) {
-    $sitCopy = Join-Path $session 'situation.txt'
+    # Its own file name, kept (W2): the window's title and the outputs' JUMP lines name the file. Sessions from before
+    # W2 hold situation.txt; replay.ps1 takes the path from the session's local.args, so they replay as they are.
+    $sitDir = Join-Path $session 'situation'
+    New-Item -ItemType Directory -Force $sitDir | Out-Null
+    $sitCopy = Join-Path $sitDir (Split-Path -Leaf $Situation)
     Copy-Item -LiteralPath $Situation -Destination $sitCopy
     # No start cell in the local file (play_setup leaves it out): the situation's, with an eye and a look the window
     # replaces by the start's point and heading.

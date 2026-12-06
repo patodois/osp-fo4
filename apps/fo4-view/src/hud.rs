@@ -4,8 +4,9 @@
 //! in reach (a short action and a plain name) or, for a moment, what an
 //! activation did, the subtitle being spoken (wrapped to three lines), the
 //! objective the run shows in the top left corner, and "paused",
-//! "loading" or, once the person's input is over, "ending". Viewer policy, no rule: presentation only, nothing here
-//! reaches the run.
+//! "loading" or, once the person's input is over, that the run is saving
+//! its outputs ([`ENDING`]). Viewer policy, no rule: presentation only,
+//! nothing here reaches the run.
 //!
 //! The text is drawn with the viewer's own 5 by 7 ASCII font
 //! ([`crate::hud_font`]; the pinned Bevy compiles no text renderer and no
@@ -59,6 +60,26 @@ pub const SUBTITLE_LINES: usize = 3;
 /// objective aid's way and its check go on a second line instead of
 /// being cut at the window's width (the 36th sessions).
 pub const STATUS_LINES: usize = 2;
+
+/// The status line once the person's input is over while the run writes
+/// its outputs (up to 52 s on a two-core machine): until W2 it read
+/// "ending", which said nothing of the saving (a Windows session at 960
+/// by 540, where the title's saving words fell off the title bar). Viewer
+/// policy. Two lines at 960 by 540.
+pub const ENDING: &str =
+    "input ended - saving the run's outputs, the window closes when they are written";
+
+/// The lines the debug line under the objective may take at most
+/// (`--debug-walk-lines` with `--actor-values`): wrapped, not cut, so the
+/// level, health, action points and carry weight all show at 960 by 540
+/// (W1, where one cut line ended at the level). Viewer policy.
+pub const DEBUG_LINES: usize = 3;
+
+/// The objective corner's lines the status line's row ([`STATUS_ROW`])
+/// clears: the objective and one debug line. A longer corner (a wrapped
+/// debug line) moves the status line down by its extra lines
+/// ([`place_sized`]).
+pub const OBJECTIVE_ROWS: usize = 2;
 
 /// `text` broken at spaces into lines of `columns` characters at most
 /// (a word longer than a line cut), `most` lines at most, the last marked
@@ -642,15 +663,18 @@ impl Shown {
                 return (!l.is_empty()).then_some(l);
             }
             Slot::Objective => {
-                let l: Vec<String> = [&self.objective, &self.debug]
-                    .into_iter()
-                    .flatten()
+                let mut l: Vec<String> = self
+                    .objective
+                    .iter()
                     .map(|t| fit(&ascii(t), columns))
                     .filter(|t| !t.trim().is_empty())
                     .collect();
+                if let Some(d) = &self.debug {
+                    l.extend(wrap(&ascii(d), columns, DEBUG_LINES));
+                }
                 return (!l.is_empty()).then_some(l);
             }
-            Slot::Status if self.ending => "ending".into(),
+            Slot::Status if self.ending => ENDING.into(),
             Slot::Status => match (self.paused, self.loading) {
                 (true, true) => "paused - loading".into(),
                 (true, false) => "paused".into(),
@@ -688,14 +712,23 @@ pub const STATUS_ROW: f32 = 3.5;
 /// a window `size` with font pixels of `k`, for a one-line raster.
 #[cfg(test)]
 pub fn place(slot: Slot, size: [f32; 2], k: f32) -> [f32; 2] {
-    place_sized(slot, size, k, [0, (HEIGHT + 2 * MARGIN) as u32])
+    place_sized(slot, size, k, [0, (HEIGHT + 2 * MARGIN) as u32], 1)
 }
 
 /// Where a slot's quad of `raster` texels is centred: the subtitle's
 /// bottom edge where a one-line subtitle's is (more lines grow upward),
 /// the objective in the top left corner, the others as [`place`] says.
-pub fn place_sized(slot: Slot, size: [f32; 2], k: f32, raster: [u32; 2]) -> [f32; 2] {
+/// `objective`: the objective corner's lines; past [`OBJECTIVE_ROWS`]
+/// each moves the status line down by a line of the corner's box.
+pub fn place_sized(
+    slot: Slot,
+    size: [f32; 2],
+    k: f32,
+    raster: [u32; 2],
+    objective: usize,
+) -> [f32; 2] {
     let line = (HEIGHT + 2 * MARGIN) as f32 * k;
+    let below = objective.saturating_sub(OBJECTIVE_ROWS) as f32 * (HEIGHT + 2 * GAP) as f32 * k;
     let [rw, rh] = [raster[0] as f32 * k, raster[1] as f32 * k];
     match slot {
         Slot::Crosshair | Slot::Curtain => [0.0, 0.0],
@@ -706,7 +739,10 @@ pub fn place_sized(slot: Slot, size: [f32; 2], k: f32, raster: [u32; 2]) -> [f32
         // it: centred [`STATUS_ROW`] lines below the top edge.
         // Its top edge stays where a one-line status line's is; a second
         // line grows downward.
-        Slot::Status => [0.0, size[1] / 2.0 - (STATUS_ROW - 0.5) * line - rh / 2.0],
+        Slot::Status => [
+            0.0,
+            size[1] / 2.0 - (STATUS_ROW - 0.5) * line - below - rh / 2.0,
+        ],
         Slot::Objective => [
             -size[0] / 2.0 + line + rw / 2.0,
             size[1] / 2.0 - line - rh / 2.0,
@@ -859,12 +895,14 @@ mod tests {
             [1280.0, 720.0],
             2.0,
             [100, (HEIGHT + 2 * MARGIN) as u32],
+            1,
         );
         let two = place_sized(
             Slot::Status,
             [1280.0, 720.0],
             2.0,
             [100, (2 * (HEIGHT + 2 * MARGIN)) as u32],
+            1,
         );
         assert!((one[1] - (360.0 - STATUS_ROW * line)).abs() < 1e-3);
         assert!((two[1] - (one[1] - line / 2.0)).abs() < 1e-3);
@@ -944,7 +982,7 @@ mod tests {
             ending: true,
             ..loading
         };
-        assert_eq!(ending.text(Slot::Status, 80).unwrap(), "ending");
+        assert_eq!(ending.text(Slot::Status, 80).unwrap(), ENDING);
         // A platform cue shows only when nothing else holds the line.
         let platform = Shown {
             platform: Some("platform ready".into()),
@@ -1417,6 +1455,61 @@ mod tests {
 
     /// The 31st session's long objective ran under the status line's place
     /// at the top centre: the status line now has a row of its own below
+    /// W2: at 960 by 540 (72 columns) the saving state goes whole on the
+    /// status line's two lines, and the actor values' debug line wraps
+    /// under the objective with its four values whole, the status line
+    /// moved below the corner.
+    #[test]
+    fn at_960_by_540_the_saving_state_and_the_four_values_show_whole() {
+        let size = [960.0, 540.0];
+        let k = scale(size[1]);
+        let n = columns(size[0], k);
+        assert_eq!(n, 72);
+        let ending = Shown {
+            ending: true,
+            ..Shown::default()
+        };
+        let l = ending.lines(Slot::Status, n).unwrap();
+        assert!(l.len() <= STATUS_LINES, "{l:?}");
+        assert_eq!(l.join(" "), ENDING);
+        assert!(l[0].starts_with("input ended - saving"), "{l:?}");
+        let line = "actor values (debug, the store's answer, not the game's HUD): level 1, health 100, action points 90, carry weight 210";
+        let corner = Shown {
+            objective: Some("Find the way out".into()),
+            debug: Some(line.into()),
+            ..Shown::default()
+        };
+        let l = corner.lines(Slot::Objective, n).unwrap();
+        assert!(
+            l.len() > OBJECTIVE_ROWS && l.len() <= 1 + DEBUG_LINES,
+            "{l:?}"
+        );
+        assert!(l
+            .iter()
+            .all(|x| x.chars().count() <= n && !x.ends_with("...")));
+        assert_eq!(l[0], "Find the way out");
+        assert_eq!(l[1..].join(" "), line);
+        for v in [
+            "level 1",
+            "health 100",
+            "action points 90",
+            "carry weight 210",
+        ] {
+            assert!(l[1..].join(" ").contains(v), "{v}: {l:?}");
+        }
+        // The status line lies below the taller corner.
+        let one = (HEIGHT + 2 * MARGIN) as u32;
+        let r = lines(&l, true).unwrap();
+        let o = place_sized(Slot::Objective, size, k, r.size, l.len());
+        let s = place_sized(Slot::Status, size, k, [40, one], l.len());
+        let objective_bottom = o[1] - r.size[1] as f32 * k / 2.0;
+        let status_top = s[1] + one as f32 * k / 2.0;
+        assert!(objective_bottom > status_top, "{o:?} {s:?}");
+        // With a corner of two lines or fewer the status line stays put.
+        let kept = place_sized(Slot::Status, size, k, [40, one], OBJECTIVE_ROWS);
+        assert_eq!(kept, place_sized(Slot::Status, size, k, [40, one], 1));
+    }
+
     /// the objective's, at every window size.
     #[test]
     fn the_status_line_lies_below_a_long_objective() {
@@ -1431,8 +1524,8 @@ mod tests {
             let line = one as f32 * k;
             let n = columns(size[0], k) as u32;
             let wide = n * (WIDTH + GAP) as u32 + 2 * MARGIN as u32;
-            let o = place_sized(Slot::Objective, size, k, [wide, one]);
-            let s = place_sized(Slot::Status, size, k, [40, one]);
+            let o = place_sized(Slot::Objective, size, k, [wide, one], 1);
+            let s = place_sized(Slot::Status, size, k, [40, one], 1);
             // The objective's bottom edge above the status line's top edge.
             let objective_bottom = o[1] - line / 2.0;
             let status_top = s[1] + line / 2.0;
@@ -1568,7 +1661,7 @@ mod tests {
         let p = place(Slot::Subtitle, [1280.0, 720.0], 2.0);
         assert!(p[1] < -300.0);
         // The objective in the top left corner.
-        let o = place_sized(Slot::Objective, [1280.0, 720.0], 2.0, [100, 11]);
+        let o = place_sized(Slot::Objective, [1280.0, 720.0], 2.0, [100, 11], 1);
         assert!(o[0] < -500.0 && o[1] > 300.0, "{o:?}");
     }
 

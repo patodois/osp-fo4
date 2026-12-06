@@ -371,7 +371,11 @@ person's doors and activations); in it, and in the manifest it names,
 folder, `build\play\NAME`: what the window read (`local.args`,
 `preset.args`, `run.args`), your commands (`record.input`), the run's
 outputs (`out\`, `run.timeline`), `frames.tsv` and the window's log;
-`-ShotEvery SECONDS` adds frames to `shots\`. The keys are the Mac's:
+`-ShotEvery SECONDS` adds frames to `shots\`. `-Rest ARGUMENT` gives the
+window one more argument (for example `-Rest --debug-walk-lines`; several
+from a PowerShell prompt, `-Rest '--a','--b'`); a bare `--` does not work
+when the script is started with `powershell -File` (Windows PowerShell
+5.1 stops with AmbiguousParameter). The keys are the Mac's:
 W/A/S/D move, Shift runs, hold the left mouse button and move the mouse
 (or use the arrow keys) to look, E uses what the crosshair meets, P
 pauses, Escape ends the input; the run then writes its outputs and the

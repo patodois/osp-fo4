@@ -238,25 +238,25 @@ fn run() -> Result<(), E> {
     for (k, v) in &counts {
         let _ = writeln!(report, "{k}\t{v}");
     }
+    let mut track_out = None;
     if let Some(log) = log {
         let l = log.borrow();
         fo4_play::report::walker(&l, &mut report);
         let points = fo4_play::report::track_points(&track, &l);
-        std::fs::write(
-            Path::new(&out).join("play-track.txt"),
-            fo4_play::report::track_text(&points),
-        )?;
+        track_out = Some(fo4_play::report::track_text(&points));
     }
-    std::fs::write(Path::new(&out).join("play.txt"), report)?;
-    // Every output of a run under the measured preset says so (the run
-    // stamped its own; these are the play mode's).
-    if let Some(m) = &measured {
-        fo4_vm::preset::stamp(Path::new(&out), timeline.as_deref(), &m.lines())?;
-    }
-    // Every output of a jumped run says so.
-    if let Some(sit) = &play.situation {
-        sit.stamp(Path::new(&out), timeline.as_deref(), given)?;
-    }
+    // Every output of a run under the measured preset and of a jumped run
+    // says so (the run headed its own; these are the play mode's), as the
+    // window's do.
+    let measured = measured.map(|m| m.lines());
+    fo4_play::report::write(
+        Path::new(&out),
+        track_out.as_deref(),
+        &report,
+        timeline.as_deref(),
+        measured.as_deref(),
+        play.situation.as_ref().map(|s| (s, given)),
+    )?;
     Ok(())
 }
 

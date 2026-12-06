@@ -2826,7 +2826,7 @@ fn walk_lines_update(
 #[derive(Component)]
 struct HudQuad {
     slot: crate::hud::Slot,
-    shown: Option<(Option<String>, [u32; 2])>,
+    shown: Option<(Option<String>, [u32; 3])>,
     image: Handle<Image>,
     mesh: Handle<Mesh>,
     material: Handle<StandardMaterial>,
@@ -3134,7 +3134,12 @@ fn hud_update(
     }
     let k = crate::hud::scale(size[1]);
     let columns = crate::hud::columns(size[0], k);
-    let key = [size[0] as u32, size[1] as u32];
+    // The objective corner's lines: a wrapped debug line under the
+    // objective moves the status line down (W2).
+    let corner = shown
+        .lines(crate::hud::Slot::Objective, columns)
+        .map_or(0, |l| l.len());
+    let key = [size[0] as u32, size[1] as u32, corner as u32];
     for (mut q, mut t, mut v) in &mut quads {
         let lines = shown.lines(q.slot, columns);
         let now = Some((lines.as_ref().map(|l| l.join("\n")), key));
@@ -3158,7 +3163,7 @@ fn hud_update(
             *v = Visibility::Hidden;
             continue;
         };
-        let at = crate::hud::place_sized(q.slot, size, k, r.size);
+        let at = crate::hud::place_sized(q.slot, size, k, r.size, corner);
         let _ = images.insert(&q.image, hud_image(&r));
         // The material is prepared again with the new image (its bind
         // group holds the image it was prepared with).
@@ -5606,28 +5611,53 @@ fn play_scripted(
             exit.write(AppExit::Success);
         }
     }
-    if !title.is_empty() {
-        readout.text.push_str(" | ");
-        readout.text.push_str(title);
-    }
     // --play-keys: what E would activate, and the clock's state.
-    if let Some(x) = person.as_ref() {
-        readout.text.push_str(" | E: ");
-        readout
-            .text
-            .push_str(seen.aim.as_deref().unwrap_or("nothing within reach"));
-        if x.person.paused {
-            readout.text.push_str(" | paused (P resumes)");
-        }
-        // The run then writes its outputs, which took 48 s on a two-core
-        // machine with the title still saying the run went on (Windows
-        // step 3): the title says it is saving.
-        if x.person.ended {
-            readout.text.push_str(
-                " | input ended: saving the run's outputs (the window closes when they are written)",
-            );
+    let aim = person
+        .as_ref()
+        .map(|_| seen.aim.as_deref().unwrap_or("nothing within reach"));
+    let paused = person.as_ref().is_some_and(|x| x.person.paused);
+    let ended = person.as_ref().is_some_and(|x| x.person.ended);
+    readout.text = play_readout(&readout.text, p.jump(), title, aim, paused, ended);
+}
+
+/// What the title says while the run writes its outputs after the
+/// person's Escape (it took up to 52 s on a two-core machine; Windows
+/// step 3 and W2).
+#[cfg(feature = "script-event")]
+pub const SAVING_TITLE: &str =
+    "input ended: saving the run's outputs (the window closes when they are written)";
+
+/// The play window's title: the saving state once the input ended, then
+/// the measured preset and the jump (`jump`), then the camera's readout
+/// (`base`), the run's title (`run`), what E would activate (`aim`, with
+/// `--play-keys`) and the pause. Viewer policy since W2: a title bar
+/// shows its start, and at 960 by 540 the saving state, the preset and
+/// the jump, last before, fell off its right edge; every part is kept.
+#[cfg(feature = "script-event")]
+fn play_readout(
+    base: &str,
+    jump: Option<&str>,
+    run: &str,
+    aim: Option<&str>,
+    paused: bool,
+    ended: bool,
+) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if ended {
+        parts.push(SAVING_TITLE.to_string());
+    }
+    parts.extend(jump.map(str::to_string));
+    parts.push(base.to_string());
+    if !run.is_empty() {
+        parts.push(run.to_string());
+    }
+    if let Some(a) = aim {
+        parts.push(format!("E: {a}"));
+        if paused {
+            parts.push("paused (P resumes)".to_string());
         }
     }
+    parts.join(" | ")
 }
 
 /// Texture and mesh bytes uploaded per frame at most for streamed cells
@@ -6914,6 +6944,42 @@ mod tests {
         assert!(
             text.starts_with("fo4-view | fly | 1500 u/s (Shift)"),
             "{text}"
+        );
+    }
+
+    /// W2 (the Windows sessions at 960 by 540): the saving state, the
+    /// measured preset and the jump lead the title; every other part stays,
+    /// in its order.
+    #[test]
+    #[cfg(feature = "script-event")]
+    fn the_title_starts_with_saving_and_the_preset_and_keeps_every_part() {
+        let base = "fo4-view | fly | 300 u/s | eye 1.0, 2.0, 3.0";
+        let run = "fo4-view play | run 12.5 s | Q stage 10 at 3.0 s";
+        // A played run without the preset: as before W2.
+        assert_eq!(
+            play_readout(base, None, run, Some("open Door"), false, false),
+            format!("{base} | {run} | E: open Door")
+        );
+        let jump = "MEASURED preset: 33 measured rules on, 21 pending held | JUMP w1.situation (test aid, not game behaviour)";
+        let shown = play_readout(base, Some(jump), run, Some("open Door"), true, false);
+        assert_eq!(
+            shown,
+            format!("{jump} | {base} | {run} | E: open Door | paused (P resumes)")
+        );
+        let ending = play_readout(base, Some(jump), run, Some("open Door"), true, true);
+        assert!(ending.starts_with(SAVING_TITLE), "{ending}");
+        assert_eq!(ending, format!("{SAVING_TITLE} | {shown}"));
+        // What a title bar of a 960 pixel window shows (about its first 90
+        // characters) holds the saving state whole.
+        assert!(ending
+            .chars()
+            .take(90)
+            .collect::<String>()
+            .contains(SAVING_TITLE));
+        // No E with no person (a scripted input), no empty run title.
+        assert_eq!(
+            play_readout(base, None, "", None, false, true),
+            format!("{SAVING_TITLE} | {base}")
         );
     }
 

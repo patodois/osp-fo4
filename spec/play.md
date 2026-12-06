@@ -4201,13 +4201,17 @@ then `JUMP forced: LINE -> SWITCHES`, `JUMP caller answer: LINE -> SWITCHES (why
 `JUMP not applied: LINE (why)`, `JUMP model: SWITCH (why; added when the run's switches lack it)` for each model
 the jump turns on, and `JUMP read-outs: N ...`. They head `play.txt`, the quest reports
 (`quest-run-*.txt`), `play-track.txt` (as `#` lines) and the timeline (as `#` lines after its first line, which
-timeline readers skip). The window's title starts `JUMP NAME (test aid, not game behaviour) |`.
+timeline readers skip). The window's title starts `JUMP NAME (test aid, not game behaviour) |`, after the
+`MEASURED preset: ...` part with `--measured` and, once the person's input is over, after the saving state
+(viewer policy since W2: a title bar shows its start).
 
 - Headless: `play_run MANIFEST INPUT [play options] --play-situation FILE OUT -- SWITCHES`; the situation counts as
   a play option, so `replay.ps1` passes it again. A run without `--play-situation` writes the
   same bytes as before (checked on a record of 537 s).
 - Window: `fo4-view ... --play-situation FILE` with `--play-keys` or `--play-input`. On Windows,
-  `scripts/windows/play.ps1 -LocalArgs FILE -Situation FILE` copies the file into the session (`situation.txt`).
+  `scripts/windows/play.ps1 -LocalArgs FILE -Situation FILE` copies the file into the session's `situation\`
+  folder under its own name, so the title and the outputs name the file given (sessions from before W2 hold
+  `situation.txt` and replay as they are: `replay.ps1` reads the path from the session's `local.args`).
 - With `play_setup`'s files: a situation's `start` gives what `MISSING.txt` item 2 stands for (the start cell, eye,
   look and the run's track), so `play.ps1 -Situation` does not refuse that `# missing:` line and gives the window
   the situation's cell; it still refuses for items 10 and 11 (the named platforms, the person's doors), which no

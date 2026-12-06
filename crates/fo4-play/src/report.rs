@@ -1,9 +1,43 @@
 //! What a scripted run writes beside `quest_run`'s outputs, the same for
 //! every caller (`play_run`, the window's scripted run): the walker's lines
-//! of `play.txt` ([`walker`]) and `play-track.txt` ([`track_text`]).
+//! of `play.txt` ([`walker`]) and `play-track.txt` ([`track_text`]), both
+//! written and headed by [`write`].
 use crate::walker::Log;
 use crate::Point;
 use std::fmt::Write as _;
+use std::path::Path;
+
+/// Writes the play mode's own outputs into `dir`, `play-track.txt` (`track`,
+/// when the walker ran) and `play.txt` (`report`), then heads every output
+/// as the run's own: the measured preset's `MEASURED` lines (`measured`,
+/// [`fo4_vm::preset::Measured::lines`]) and the jump's `JUMP` lines
+/// (`jump`), the timeline included. The one writer of `play_run` and the
+/// window (W2: the window's live outputs lacked the `MEASURED` lines the
+/// replay's carry).
+pub fn write(
+    dir: &Path,
+    track: Option<&str>,
+    report: &str,
+    timeline: Option<&Path>,
+    measured: Option<&[String]>,
+    jump: Option<(&crate::situation::Situation, crate::situation::Given)>,
+) -> Result<(), String> {
+    let put = |name: &str, body: &str| {
+        let p = dir.join(name);
+        std::fs::write(&p, body).map_err(|e| format!("{}: {e}", p.display()))
+    };
+    if let Some(t) = track {
+        put("play-track.txt", t)?;
+    }
+    put("play.txt", report)?;
+    if let Some(lines) = measured {
+        fo4_vm::preset::stamp(dir, timeline, lines)?;
+    }
+    if let Some((sit, given)) = jump {
+        sit.stamp(dir, timeline, given)?;
+    }
+    Ok(())
+}
 
 /// The run's track as `play-track.txt` holds it (readable by `--track`).
 pub fn track_text(points: &[Point]) -> String {
@@ -203,6 +237,62 @@ pub fn walker(l: &Log, report: &mut String) {
 mod tests {
     use super::*;
     use fo4_plugin::FormKey;
+
+    /// W2: the window's `play.txt` and `play-track.txt` carry the same
+    /// `MEASURED` header as the run's own outputs and the replay's (both
+    /// callers write through [`write`]).
+    #[test]
+    fn the_play_outputs_carry_the_run_s_measured_header() {
+        let d = std::env::temp_dir().join(format!("fo4-play-report-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let lines: Vec<String> = vec![
+            "MEASURED preset (--measured): test".into(),
+            "MEASURED rules on by model: m 1".into(),
+            "MEASURED rules on: r".into(),
+        ];
+        // What the run (`quest_run new-game`) wrote and headed itself.
+        std::fs::write(d.join("quest-run-census.txt"), "count\t1\n").unwrap();
+        let tl = d.join("run.timeline");
+        std::fs::write(&tl, "osp-run-timeline\t1\nnote\tx\n").unwrap();
+        fo4_vm::preset::stamp(&d, Some(&tl), &lines).unwrap();
+        let track = track_text(&[Point {
+            t: 0.0,
+            space: FormKey {
+                plugin: "a.esm".into(),
+                object_id: 0x3c,
+            },
+            pos: [1.0, 2.0, 3.0],
+            facing: None,
+        }]);
+        write(&d, Some(&track), "walker\n", Some(&tl), Some(&lines), None).unwrap();
+        let head = |name: &str| -> Vec<String> {
+            std::fs::read_to_string(d.join(name))
+                .unwrap()
+                .lines()
+                .map(|l| l.trim_start_matches("# ").to_string())
+                .filter(|l| l.starts_with("MEASURED "))
+                .collect()
+        };
+        let census = head("quest-run-census.txt");
+        assert_eq!(census, lines);
+        assert_eq!(head("play.txt"), census);
+        assert_eq!(head("play-track.txt"), census);
+        let play = std::fs::read_to_string(d.join("play.txt")).unwrap();
+        assert!(play.starts_with("MEASURED preset") && play.ends_with("walker\n"));
+        let t = std::fs::read_to_string(d.join("play-track.txt")).unwrap();
+        assert!(t.starts_with("# MEASURED preset"));
+        assert_eq!(fo4_vm::track::Track::parse(&t).unwrap().points.len(), 1);
+        // The timeline, headed once by the run, is not headed twice.
+        let tlb = std::fs::read_to_string(&tl).unwrap();
+        assert_eq!(tlb.matches("MEASURED preset").count(), 1);
+        // Without the preset nothing is added.
+        write(&d, Some(&track), "walker\n", Some(&tl), None, None).unwrap();
+        assert_eq!(
+            std::fs::read_to_string(d.join("play.txt")).unwrap(),
+            "walker\n"
+        );
+        let _ = std::fs::remove_dir_all(&d);
+    }
 
     #[test]
     fn the_play_track_reads_as_a_track() {
