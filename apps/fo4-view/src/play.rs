@@ -2601,6 +2601,12 @@ mod enabled {
         /// Since W2f: the rows' process was started (once, when the window
         /// has settled: [`WAITS_SETTLE_SECONDS`]).
         waits_started: bool,
+        /// Since W2f: where the feet stood and the way's points when the
+        /// shown way's narrow stretches were last looked for; a way kept
+        /// with the feet still there is not looked along again (W2e-X: the
+        /// clock stood 2.6 s at a scene's skip, the aid looking 0.2 to
+        /// 0.26 s a slice along the same way from the same place).
+        narrows_at: Option<([f64; 3], Vec<[f64; 3]>)>,
         waits_asked: Option<fo4_play::waits::Ask>,
         waits_got: Option<WaitsGot>,
         waits_said: String,
@@ -2634,6 +2640,17 @@ mod enabled {
     /// The line between the rows and the setters in the rows' process's
     /// output ([`waits_rows_main`]).
     pub const SETTERS_MARK: &str = "--- setters\n";
+
+    /// Whether the shown way's narrow stretches were looked for from
+    /// `feet` along `points` last (`at`; since W2f): then they are as they
+    /// were, the walking world unchanged while the feet stand.
+    pub fn narrows_looked(
+        at: Option<&([f64; 3], Vec<[f64; 3]>)>,
+        feet: [f64; 3],
+        points: &[[f64; 3]],
+    ) -> bool {
+        at.is_some_and(|(f, p)| *f == feet && p.as_slice() == points)
+    }
 
     /// The rows' process's output split at [`SETTERS_MARK`]: the rows'
     /// text and the setters' text (none in an output without the mark).
@@ -4905,6 +4922,7 @@ mod enabled {
                         waiter,
                         setters: _,
                         waits_started: _,
+                        narrows_at,
                         waits_asked,
                         waits_got,
                         waits_said,
@@ -5560,14 +5578,22 @@ mod enabled {
                                                 // for again (more of the walking
                                                 // world is loaded by now).
                                                 if let Some((_, Ok(w))) = way.as_mut() {
-                                                    w.narrows = self.walker.narrows_from(
-                                                        &w.points,
+                                                    if !narrows_looked(
+                                                        narrows_at.as_ref(),
                                                         feet,
-                                                        ROUTE_CHECK_MOST,
-                                                    );
-                                                    w.narrow_half = self
-                                                        .walker
-                                                        .narrow_halves(&w.points, &w.narrows);
+                                                        &w.points,
+                                                    ) {
+                                                        w.narrows = self.walker.narrows_from(
+                                                            &w.points,
+                                                            feet,
+                                                            ROUTE_CHECK_MOST,
+                                                        );
+                                                        w.narrow_half = self
+                                                            .walker
+                                                            .narrow_halves(&w.points, &w.narrows);
+                                                        *narrows_at =
+                                                            Some((feet, w.points.clone()));
+                                                    }
                                                 }
                                             } else if keep {
                                                 println!(
@@ -5612,6 +5638,10 @@ mod enabled {
                                                     _ => None,
                                                 }
                                                 .map(|why| (run.now(), feet, why));
+                                                *narrows_at = got
+                                                    .as_ref()
+                                                    .ok()
+                                                    .map(|w| (feet, w.points.clone()));
                                                 *way = Some((ask, got));
                                                 *way_check = check;
                                                 *way_walk = walk;
@@ -7859,6 +7889,18 @@ mod enabled {
                 .unwrap();
             assert!(out.status.success());
             assert_eq!(out.stdout, b"rows\n");
+        }
+
+        /// W2f: a kept way is looked along again only from another place
+        /// or along other points.
+        #[test]
+        fn a_way_is_looked_along_again_only_when_the_feet_or_the_way_moved() {
+            let pts = vec![[0.0, 0.0, 0.0], [100.0, 0.0, 0.0]];
+            let at = ([1.0, 2.0, 3.0], pts.clone());
+            assert!(!narrows_looked(None, [1.0, 2.0, 3.0], &pts));
+            assert!(narrows_looked(Some(&at), [1.0, 2.0, 3.0], &pts));
+            assert!(!narrows_looked(Some(&at), [1.0, 2.0, 4.0], &pts));
+            assert!(!narrows_looked(Some(&at), [1.0, 2.0, 3.0], &pts[..1]));
         }
 
         /// W2f: the rows' process's output parts at the setters' mark; an
