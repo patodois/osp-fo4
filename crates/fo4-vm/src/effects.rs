@@ -184,7 +184,7 @@ impl Switches {
             ("--effect-order-record", "the entries of one list apply in stored order (pending)", self.order_record),
             ("--effect-conditions-at-start", "an entry's and its magic effect's conditions are evaluated once as it applies, run-on 0 the target (refuted by EF1; not the game's)", self.conditions_at_start),
             ("--effect-conditions-continuous", "an entry's conditions are read as it applies and, for a rate, again at each native call and application (EF1)", self.conditions_continuous),
-            ("--effect-rads-cut-health", "the player's health is at most its maximum less the rads actor value (EF1)", self.rads_cut),
+            ("--effect-rads-cut-health", "the player's health is at most its maximum less the rads actor value (EF1, at a maximum of 1000 only; other maximums open)", self.rads_cut),
             ("--effect-addiction-odds", "the odds actor value rises by a dose's flag 0x4 entry and goes back to its base with the cure's; whether a dose addicts is open (EF1)", self.addiction_odds),
             ("--effect-natives", "AddSpell, RemoveSpell and DispelSpell change the model; HasMagicEffect and HasSpell are answered from it (EF1)", self.natives),
             ("--effect-addspell-constant", "a spell AddSpell adds stays until RemoveSpell, its flag 0x2 entries on the modifier layer (refuted by EF1; not the game's)", self.addspell_constant),

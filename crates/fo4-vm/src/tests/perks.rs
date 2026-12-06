@@ -70,6 +70,21 @@ const P_REQ2: u32 = 0x958;
 const P_MAG: u32 = 0x959;
 /// A tab run on 1.
 const P_RUN1: u32 = 0x95a;
+/// PK1's entries (`fbf06f0`, `results/pk1-windows-2026-12-06.json`), on
+/// made-up records: XP x1.1 and x1.05; damage taken x0.5 (priority 0),
+/// set 12 (priority 1), x1.2 (priority 100), x(A x 1) (function 13); a
+/// second set at priority 2; damage dealt x1.25 and x2.
+const P_XP110: u32 = 0x960;
+const P_XP105: u32 = 0x961;
+const P_T_MUL05: u32 = 0x962;
+const P_T_SET12: u32 = 0x963;
+const P_T_MUL12: u32 = 0x964;
+const P_T_AV13: u32 = 0x965;
+const P_T_SET20: u32 = 0x966;
+const P_D_MUL125: u32 = 0x967;
+const P_D_MUL2: u32 = 0x968;
+/// A weapon of base damage 13 (PK1's part C shot: 26 lost at R 0).
+const WPN13: u32 = 0x970;
 const CELL: u32 = 0x9a0;
 const A1: u32 = 0x9b0;
 const A2: u32 = 0x9b1;
@@ -268,6 +283,40 @@ fn store() -> Store {
     epfd.extend(0.1f32.to_le_bytes());
     av_entry.push(sub(b"EPFD", &epfd));
     av_entry.push(sub(b"PRKF", &[]));
+    // Function 13 on Agility, times 1.
+    let mut av13 = vec![
+        sub(b"PRKE", &[kind::ENTRY_POINT, 0, 0]),
+        sub(b"DATA", &[TAKEN, 13, 0]),
+        sub(b"EPFT", &[8]),
+    ];
+    let mut epfd = w(AGI);
+    epfd.extend(1.0f32.to_le_bytes());
+    av13.push(sub(b"EPFD", &epfd));
+    av13.push(sub(b"PRKF", &[]));
+    let one = |id: u32, e: Vec<u8>| perk(id, &[perk_data(1, 1)], &[e]);
+    let pk1 = [
+        one(P_XP110, point(PXP, 3, 0, 0, 1.1, &[])),
+        one(P_XP105, point(PXP, 3, 0, 0, 1.05, &[])),
+        one(P_T_MUL05, point(TAKEN, 3, 0, 0, 0.5, &[])),
+        one(P_T_SET12, point(TAKEN, 1, 0, 1, 12.0, &[])),
+        one(P_T_MUL12, point(TAKEN, 3, 0, 100, 1.2, &[])),
+        one(P_T_AV13, av13.concat()),
+        one(P_T_SET20, point(TAKEN, 1, 0, 2, 20.0, &[])),
+        one(P_D_MUL125, point(DEALT, 3, 0, 0, 1.25, &[])),
+        one(P_D_MUL2, point(DEALT, 3, 0, 0, 2.0, &[])),
+    ]
+    .concat();
+    let weap = {
+        use fo4_plugin::damage as dm;
+        let mut d = vec![0u8; dm::WEAPON_DNAM_SIZE];
+        d[dm::WEAPON_BASE_DAMAGE_AT..dm::WEAPON_BASE_DAMAGE_AT + 2]
+            .copy_from_slice(&13u16.to_le_bytes());
+        record(
+            b"WEAP",
+            WPN13,
+            &[sub(b"EDID", b"W\0"), sub(b"DNAM", &d)].concat(),
+        )
+    };
     let perks = [
         perk(P_AB, &[perk_data(1, 1)], &[ability(AB)]),
         perk(
@@ -302,6 +351,7 @@ fn store() -> Store {
             &[],
         ),
         perk(P_REQ2, &[perk_data(1, 1)], &[]),
+        pk1,
         perk(
             P_MAG,
             &[perk_data(1, 1)],
@@ -346,6 +396,7 @@ fn store() -> Store {
         (*b"SPEL", spels),
         (*b"ALCH", alch),
         (*b"PERK", perks),
+        (*b"WEAP", weap),
     ] {
         plugin.extend(group(0, sig, &data));
     }
@@ -404,6 +455,7 @@ fn all_on() -> Switches {
         unnamed_other: true,
         functions: perks::FUNCTIONS.iter().map(|f| f.0).collect(),
         order_priority: true,
+        order_descending: false,
         entry_rank: true,
         tab_owner: true,
         abilities: true,
@@ -412,7 +464,9 @@ fn all_on() -> Switches {
         requirements: true,
         damage_dealt: true,
         damage_taken: true,
+        damage_taken_pre: false,
         xp_gain: true,
+        xp_not_direct: false,
         effect_magnitude: true,
         effect_duration: true,
         set: Vec::new(),
@@ -665,7 +719,7 @@ fn order_rank_and_tabs_each_under_their_switch() {
     give(&s, &mut w, &Holder::Player, P_DMG);
     give(&s, &mut w, &Holder::Player, P_ADD);
     let e = dealt(&s, &mut w, 10.0, Truth::True).unwrap_err();
-    assert!(e.contains("--perk-entry-order-priority"), "{e}");
+    assert!(e.contains("--perk-entry-order-descending"), "{e}");
     w.perks.sw.order_priority = true;
     let got = dealt(&s, &mut w, 10.0, Truth::True).unwrap();
     assert_eq!(got.value, 10.0 * 1.5 + 2.0);
@@ -1011,32 +1065,435 @@ fn the_headless_example_two_perks_an_ability_and_a_damage_entry_point() {
 }
 
 #[test]
-fn every_rule_of_the_perk_step_is_registered_and_pending() {
+fn every_rule_of_the_perk_step_is_registered_with_pk1s_status() {
     let tsv = include_str!("../../../../spec/hypotheses.tsv");
-    let mut all: Vec<&str> = perks::FUNCTIONS.iter().map(|f| f.2).collect();
-    all.extend([
-        rules::PERK_MODEL,
-        rules::PERK_POINTS_CALLER,
-        rules::PERK_ENTRY_ORDER_PRIORITY,
+    let status = |r: &str| {
+        tsv.lines()
+            .find(|l| l.split('\t').next() == Some(r))
+            .unwrap_or_else(|| panic!("{r}"))
+            .split('\t')
+            .nth(5)
+            .unwrap()
+    };
+    // PK1's confirmed and corrected readings: measured, apart from the
+    // pending.
+    for r in rules::MEASURED_PK1 {
+        assert_eq!(status(r), "supported", "{r}");
+        assert!(
+            rules::MEASURED.contains(&r) && !rules::ALL.contains(&r),
+            "{r}"
+        );
+    }
+    // Inconclusive, not measured, and the extensions beyond PK1's cases.
+    for r in [
+        rules::PERK_FN_ADD,
+        rules::PERK_FN_ADD_AV_MULT,
+        rules::PERK_FN_SET_AV_MULT,
+        rules::PERK_FN_MULTIPLY_ONE_PLUS_AV_MULT,
         rules::PERK_ENTRY_RANK,
         rules::PERK_TAB_OWNER,
-        rules::PERK_ABILITIES,
-        rules::PERK_ABILITY_ARCHETYPE_34,
-        rules::PERK_RUN_ACTORS,
-        rules::PERK_REQUIREMENTS,
-        rules::PERK_DAMAGE_DEALT,
-        rules::PERK_DAMAGE_TAKEN,
-        rules::PERK_XP_GAIN,
         rules::PERK_EFFECT_MAGNITUDE,
         rules::PERK_EFFECT_DURATION,
-        rules::COND_FN_277_BASE_ACTOR_VALUE,
-    ]);
-    for r in all {
+        rules::PERK_ORDER_OUTSIDE_PK1,
+        rules::PERK_DAMAGE_OUTSIDE_PK1,
+    ] {
+        assert_eq!(status(r), "pending", "{r}");
         assert!(rules::ALL.contains(&r), "{r}");
-        let row = tsv
-            .lines()
-            .find(|l| l.split('\t').next() == Some(r))
-            .unwrap_or_else(|| panic!("{r}"));
-        assert_eq!(row.split('\t').nth(5), Some("pending"), "{r}");
+    }
+    // The three PK1 corrected: refuted, kept for old runs.
+    for r in [
+        rules::PERK_XP_GAIN,
+        rules::PERK_ENTRY_ORDER_PRIORITY,
+        rules::PERK_DAMAGE_TAKEN,
+    ] {
+        assert_eq!(status(r), "refuted", "{r}");
+        assert!(
+            !rules::ALL.contains(&r) && !rules::MEASURED.contains(&r),
+            "{r}"
+        );
+    }
+    for f in perks::FUNCTIONS {
+        assert!(matches!(status(f.2), "pending" | "supported"), "{}", f.2);
+    }
+}
+
+// PK1 (`fbf06f0`, `results/pk1-windows-2026-12-06.json`): its numbers as
+// the expectations, on made-up records.
+
+/// The switches `--measured` turns on with the caller's roles: PK1's
+/// readings, the pending ones off.
+fn pk1_on() -> Switches {
+    let mut points = std::collections::BTreeMap::new();
+    for (n, r) in [
+        (DEALT, Point::DamageDealt),
+        (TAKEN, Point::DamageTaken),
+        (PXP, Point::Xp),
+    ] {
+        points.insert(n, r);
+    }
+    Switches {
+        on: true,
+        points,
+        functions: [1, 3, 13].into_iter().collect(),
+        order_descending: true,
+        abilities: true,
+        archetype_34: true,
+        run_actors: true,
+        requirements: true,
+        damage_dealt: true,
+        damage_taken_pre: true,
+        xp_not_direct: true,
+        ..Switches::default()
+    }
+}
+
+fn reward(n: i32, direct: bool) -> NativeCall {
+    NativeCall {
+        script: "game".into(),
+        name: "rewardplayerxp".into(),
+        receiver: None,
+        instance: None,
+        args: vec![Val::Int(n), Val::Bool(direct)],
+        param_types: Vec::new(),
+        return_type: "none".into(),
+    }
+}
+
+/// The XP after one reward of 20 at Intelligence 5, the perk model's
+/// answer first, the run state's after it as in a run.
+fn xp_after(sw: Switches, held: &[u32], direct: bool) -> f64 {
+    let s = store();
+    let mut w = world(&s, sw);
+    w.runstate.avs.set_base(&Holder::Player, &rk(INT), 5.0);
+    for p in held {
+        give(&s, &mut w, &Holder::Player, *p);
+    }
+    let c = reward(20, direct);
+    if perks::native(&s, MAX, &c, &mut w, &mut effects::no_facts).is_none() {
+        crate::runstate::native(&s, MAX, &c, &mut w);
+    }
+    w.runstate.avs.xp.unwrap()
+}
+
+#[test]
+fn pk1_xp_a_reward_not_direct_takes_the_perk_after_the_formula_and_a_direct_one_none() {
+    let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-3, "{a} against {b}");
+    // 20 x (1 + 0.03 x 5) = 23 with no perk; x1.1 gives 25.3; with x1.05
+    // too, 26.565 (the product).
+    close(xp_after(pk1_on(), &[], false), 23.0);
+    close(xp_after(pk1_on(), &[P_XP110], false), 25.3);
+    close(xp_after(pk1_on(), &[P_XP110, P_XP105], false), 26.565);
+    // Direct: 20, the perk held.
+    close(xp_after(pk1_on(), &[P_XP110], true), 20.0);
+    // The refuted reading, kept for old runs, gave 22.
+    let mut old = pk1_on();
+    old.xp_not_direct = false;
+    old.xp_gain = true;
+    close(xp_after(old, &[P_XP110], true), 22.0);
+    // Without either, the perk's gain is open.
+    let mut off = pk1_on();
+    off.xp_not_direct = false;
+    let s = store();
+    let mut w = world(&s, off);
+    give(&s, &mut w, &Holder::Player, P_XP110);
+    perks::native(&s, MAX, &reward(20, false), &mut w, &mut effects::no_facts);
+    assert_eq!(w.runstate.avs.xp, None);
+}
+
+fn taken(s: &Store, w: &mut crate::world::World, x: f64) -> Result<perks::Applied, String> {
+    let site = (
+        true,
+        rules::PERK_DAMAGE_TAKEN_BEFORE_RESISTANCE_PK1,
+        "--perk-damage-taken-pre",
+    );
+    perks::entry_point(
+        s,
+        MAX,
+        w,
+        Point::DamageTaken,
+        &Holder::Player,
+        x,
+        site,
+        &mut effects::no_facts,
+    )
+}
+
+#[test]
+fn pk1_order_descending_priority_functions_1_3_and_13() {
+    let s = store();
+    let p = Holder::Player;
+    let close = |a: f64, b: f64| assert!((a - b).abs() < 1e-4, "{a} against {b}");
+    // Function 3 alone: 6.6 x 0.5 = 3.3. Function 1 alone: 12.
+    for (perk, want, rule) in [
+        (P_T_MUL05, 3.3, rules::PERK_FN_MULTIPLY),
+        (P_T_SET12, 12.0, rules::PERK_FN_SET),
+    ] {
+        let mut w = world(&s, pk1_on());
+        give(&s, &mut w, &p, perk);
+        let got = taken(&s, &mut w, 6.6).unwrap();
+        close(got.value, want);
+        assert!(got.rules.contains(&rule));
+    }
+    // Function 13 at Agility 0.5: 6.6 x 0.5 x 1 = 3.3.
+    let mut w = world(&s, pk1_on());
+    w.runstate.avs.set_base(&p, &rk(AGI), 0.5);
+    give(&s, &mut w, &p, P_T_AV13);
+    let got = taken(&s, &mut w, 6.6).unwrap();
+    close(got.value, 3.3);
+    assert!(got.rules.contains(&rules::PERK_FN_MULTIPLY_AV_MULT));
+    // Set 12 (priority 1) with x0.5 (priority 0): 6, the lowest last; with
+    // x1.2 (priority 100): 12.
+    for (other, want) in [(P_T_MUL05, 6.0), (P_T_MUL12, 12.0)] {
+        let mut w = world(&s, pk1_on());
+        give(&s, &mut w, &p, P_T_SET12);
+        give(&s, &mut w, &p, other);
+        let got = taken(&s, &mut w, 6.6).unwrap();
+        close(got.value, want);
+        assert!(got.rules.contains(&rules::PERK_ENTRY_ORDER_DESCENDING_PK1));
+        assert!(!got.rules.contains(&rules::PERK_ORDER_OUTSIDE_PK1));
+        // The refuted ascending reading, kept for old runs: 12 and 14.4.
+        w.perks.sw.order_descending = false;
+        w.perks.sw.order_priority = true;
+        let old = taken(&s, &mut w, 6.6).unwrap();
+        close(old.value, if want == 6.0 { 12.0 } else { 14.4 });
+        assert!(old.rules.contains(&rules::PERK_ENTRY_ORDER_PRIORITY));
+    }
+    // Two sets on one point: outside PK1's mixes; relied on with no
+    // preset, open when the preset holds it.
+    let mut w = world(&s, pk1_on());
+    give(&s, &mut w, &p, P_T_SET12);
+    give(&s, &mut w, &p, P_T_SET20);
+    let got = taken(&s, &mut w, 6.6).unwrap();
+    close(got.value, 12.0);
+    assert!(got.rules.contains(&rules::PERK_ORDER_OUTSIDE_PK1));
+    w.preset = crate::preset::Held {
+        rules: [rules::PERK_ORDER_OUTSIDE_PK1].into_iter().collect(),
+    };
+    let e = taken(&s, &mut w, 6.6).unwrap_err();
+    assert!(e.contains(rules::PERK_ORDER_OUTSIDE_PK1), "{e}");
+    // A function PK1 did not judge (2, add) stays open without its switch.
+    let mut w = world(&s, pk1_on());
+    give(&s, &mut w, &p, P_ADD);
+    assert!(dealt(&s, &mut w, 10.0, Truth::True)
+        .unwrap_err()
+        .contains("--perk-fn-add"));
+}
+
+/// The loss a hit's line gives.
+fn loss_of(what: &str) -> f64 {
+    let i = what.find(": loss ").unwrap_or_else(|| panic!("{what}")) + 7;
+    what[i..].split(' ').next().unwrap().parse().unwrap()
+}
+
+/// One hit, the player's perks and the placed actor's given, each side's
+/// resistance `r`: the hit's line.
+fn hit(
+    sw: Switches,
+    player: &[u32],
+    actor: &[u32],
+    r: f32,
+    by_player: bool,
+    kind: Kind,
+    held: &[&'static str],
+) -> String {
+    let s = store();
+    let b = Budget::new(MAX);
+    let mut l = super::quest::library();
+    let mut host = QuestHost::new(&s, MAX);
+    let mut vm = Vm::new(&mut l, &mut host);
+    let a = crate::data::record_object(&mut vm.world, &s, &key(A3), "actor", &b).unwrap();
+    let p = vm.world.player("actor");
+    vm.world.runstate.avs = avs(&s);
+    vm.world.runstate.perks = true;
+    vm.world.player_base_object = Some(key(PB));
+    let mut inv = Inventories::default();
+    inv.on = true;
+    inv.player_base = Some(key(PB));
+    inv.max = MAX;
+    vm.world.runstate.items = inv;
+    vm.world.damage.sw = damage::Switches {
+        model: true,
+        resist: Some(key(DR)),
+        player_factor_two: true,
+        ..damage::Switches::default()
+    };
+    vm.world.effects.sw = effect_switches();
+    vm.world.perks.sw = sw;
+    vm.world.preset = crate::preset::Held {
+        rules: held.iter().copied().collect(),
+    };
+    let them = Holder::Ref(key(A3));
+    for (who, list) in [(Holder::Player, player), (them.clone(), actor)] {
+        vm.world.runstate.avs.set_base(&who, &rk(HP), 1000.0);
+        vm.world.runstate.avs.set_base(&who, &rk(DR), r);
+        for k in list {
+            perks::add_perk(
+                &s,
+                MAX,
+                &mut vm.world,
+                &who,
+                &key(*k),
+                &mut effects::no_facts,
+            );
+        }
+    }
+    let (from, to) = if by_player { (p, a) } else { (a, p) };
+    damage::attack(&mut vm, &s, from, to, &kind, false, &b)
+        .unwrap()
+        .what
+}
+
+#[test]
+fn pk1_damage_taken_and_dealt_apply_before_the_resistance() {
+    let e2 = Kind::Physical(damage::E2_D);
+    let near = |what: &str, want: f64| {
+        // PK1's reads carry 4 to 5 figures (16.75488 read, 16.75508 its
+        // own prediction).
+        assert!((loss_of(what) - want).abs() < 5e-4, "{what}: want {want}");
+    };
+    // Taken, the player the target, an actor's hit of 6.6 at R 50:
+    // x0.5 gives 0.6122, set 12 gives 3.5664.
+    for (perk, want, old) in [(P_T_MUL05, 0.6122, 0.7885), (P_T_SET12, 3.5664, 12.0)] {
+        let l = hit(pk1_on(), &[perk], &[], 50.0, false, e2.clone(), &[]);
+        near(&l, want);
+        assert!(
+            l.contains(rules::PERK_DAMAGE_TAKEN_BEFORE_RESISTANCE_PK1),
+            "{l}"
+        );
+        assert!(l.contains(rules::DAMAGE_PHYSICAL_E2), "{l}");
+        assert!(!l.contains(rules::PERK_DAMAGE_OUTSIDE_PK1), "{l}");
+        // The refuted reading (after the loss), kept for old runs.
+        let mut sw = pk1_on();
+        sw.damage_taken_pre = false;
+        sw.damage_taken = true;
+        let l = hit(sw, &[perk], &[], 50.0, false, e2.clone(), &[]);
+        near(&l, old);
+        assert!(l.contains(rules::PERK_DAMAGE_TAKEN), "{l}");
+    }
+    // At R 0: 3.3 and 12.
+    near(
+        &hit(pk1_on(), &[P_T_MUL05], &[], 0.0, false, e2.clone(), &[]),
+        3.3,
+    );
+    // A placed actor's own perk (x1.25) on its hit of 6.6: 8.25 at R 0,
+    // 2.1385 at R 50.
+    for (r, want) in [(0.0, 8.25), (50.0, 2.1385)] {
+        let l = hit(pk1_on(), &[], &[P_D_MUL125], r, false, e2.clone(), &[]);
+        near(&l, want);
+        assert!(l.contains(rules::PERK_DAMAGE_DEALT), "{l}");
+    }
+    // The player's shot of a base 13 weapon: x1.25 gives 32.5 at R 0 and
+    // 6.5049 at R 200; with x2 too, 65 and 16.7549.
+    let shot = Kind::Weapon(key(WPN13));
+    for (list, r, want) in [
+        (&[P_D_MUL125][..], 0.0, 32.5),
+        (&[P_D_MUL125][..], 200.0, 6.5049),
+        (&[P_D_MUL125, P_D_MUL2][..], 0.0, 65.0),
+        (&[P_D_MUL125, P_D_MUL2][..], 200.0, 16.7549),
+        (&[][..], 200.0, 4.7969),
+    ] {
+        let l = hit(pk1_on(), list, &[], r, true, shot.clone(), &[]);
+        near(&l, want);
+        assert!(!l.contains(rules::PERK_DAMAGE_OUTSIDE_PK1), "{l}");
+    }
+    // Outside PK1's hits: a resistance it did not read (R 100), the
+    // target an actor with a taken entry, a hit of another D. Relied on
+    // with no preset; open when the preset holds the rule.
+    let outside = [
+        hit(pk1_on(), &[P_T_MUL05], &[], 100.0, false, e2.clone(), &[]),
+        hit(pk1_on(), &[], &[P_T_MUL05], 0.0, true, shot.clone(), &[]),
+        hit(
+            pk1_on(),
+            &[],
+            &[P_D_MUL125],
+            50.0,
+            false,
+            Kind::Physical(10.0),
+            &[],
+        ),
+    ];
+    for l in &outside[..2] {
+        assert!(l.contains(rules::PERK_DAMAGE_OUTSIDE_PK1), "{l}");
+    }
+    let held = [rules::PERK_DAMAGE_OUTSIDE_PK1];
+    for l in [
+        hit(pk1_on(), &[P_T_MUL05], &[], 100.0, false, e2.clone(), &held),
+        hit(pk1_on(), &[], &[P_T_MUL05], 0.0, true, shot.clone(), &held),
+        hit(
+            pk1_on(),
+            &[],
+            &[P_D_MUL125],
+            50.0,
+            false,
+            Kind::Physical(10.0),
+            &held,
+        ),
+    ] {
+        assert!(
+            l.contains("loss undetermined") && l.contains(rules::PERK_DAMAGE_OUTSIDE_PK1),
+            "{l}"
+        );
+    }
+    // With neither taken switch, the target's entry leaves the loss open.
+    let mut sw = pk1_on();
+    sw.damage_taken_pre = false;
+    let l = hit(sw, &[P_T_MUL05], &[], 50.0, false, e2, &[]);
+    assert!(
+        l.contains("loss undetermined") && l.contains("--perk-damage-taken-pre"),
+        "{l}"
+    );
+}
+
+#[test]
+fn pk1_abilities_function_277_requirements_and_placed_actors() {
+    let s = store();
+    let p = Holder::Player;
+    // Abilities, archetypes 0 and 34: the value moves by the entry, the
+    // base stays, and RemovePerk takes it off (PK1: +1 and +2 with the
+    // base fixed, back after RemovePerk).
+    let mut w = world(&s, pk1_on());
+    give(&s, &mut w, &p, P_AB);
+    assert_eq!(value(&s, &mut w, &p, STR), Ok(5.0));
+    let base = |w: &mut crate::world::World, av: u32| {
+        w.runstate
+            .avs
+            .base_value(&s, MAX, &p, &rk(av), &mut Used::new())
+    };
+    assert_eq!(base(&mut w, STR), Ok(3.0));
+    assert_eq!(base(&mut w, DR), Ok(0.0));
+    perks::remove_perk(&s, MAX, &mut w, &p, &key(P_AB));
+    assert_eq!(value(&s, &mut w, &p, STR), Ok(3.0));
+    // Function 277 reads the base: 5 where the value is 7 (PK1). The
+    // condition evaluator answers it from `base_value`.
+    w.runstate.avs.set_base(&p, &rk(INT), 5.0);
+    w.runstate.avs.modify(&p, &rk(INT), 2.0);
+    assert_eq!(value(&s, &mut w, &p, INT), Ok(7.0));
+    assert_eq!(base(&mut w, INT), Ok(5.0));
+    // Requirements are not enforced: AddPerk of a level 5 perk at level 2
+    // holds it (PK1: HasPerk 1 at levels 49, 21 and 18 and a failing own
+    // condition).
+    let mut w = world(&s, pk1_on());
+    give(&s, &mut w, &p, P_REQ);
+    assert!(perks::held(&s, MAX, &w, &p)
+        .unwrap()
+        .contains_key(&rk(P_REQ)));
+    // A placed actor's AddPerk and RemovePerk change HasPerk (1, then 0).
+    let b = Budget::new(MAX);
+    let a3 = crate::data::record_object(&mut w, &s, &key(A3), "actor", &b).unwrap();
+    let pk = crate::data::record_object(&mut w, &s, &key(P_D_MUL125), "perk", &b).unwrap();
+    let mut ev = effects::no_facts;
+    let has = call("hasperk", a3, vec![Val::Object(pk)]);
+    for (n, want) in [("addperk", true), ("removeperk", false)] {
+        perks::native(
+            &s,
+            MAX,
+            &call(n, a3, vec![Val::Object(pk)]),
+            &mut w,
+            &mut ev,
+        );
+        assert!(matches!(
+            perks::native(&s, MAX, &has, &mut w, &mut ev),
+            Some(Reply::Value(Val::Bool(b))) if b == want
+        ));
     }
 }

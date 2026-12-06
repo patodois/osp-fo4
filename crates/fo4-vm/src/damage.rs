@@ -946,8 +946,32 @@ fn resistance(
     Ok(sum)
 }
 
+/// A hit's damage entry points outside the hits PK1 read
+/// (`rules::PERK_DAMAGE_OUTSIDE_PK1`, pending): relied on, or, held by the
+/// measured preset, the loss left open with `why`.
+fn outside_pk1(w: &World, rs: &mut Vec<&'static str>, why: &str) -> Result<(), String> {
+    if w.preset.holds(rules::PERK_DAMAGE_OUTSIDE_PK1) {
+        return Err(format!(
+            "{why}: PK1 did not read it ({}): {}",
+            rules::PERK_DAMAGE_OUTSIDE_PK1,
+            crate::preset::HELD
+        ));
+    }
+    rs.push(rules::PERK_DAMAGE_OUTSIDE_PK1);
+    Ok(())
+}
+
+/// What a side's entry point did to a hit: `None` when no entry applied,
+/// else whether every entry applied multiplies (functions 3, 13, 14).
+type Side = Option<bool>;
+
+fn side(a: &crate::perks::Applied) -> Side {
+    (a.entries > 0).then(|| a.functions.iter().all(|f| matches!(f, 3 | 13 | 14)))
+}
+
 /// The attacker's damage-dealt entry point on `d` (`crate::perks`): `d`
-/// unchanged with the perk model off.
+/// unchanged with the perk model off. `outside`: why this hit is not one
+/// PK1 read, if it is not.
 fn perk_dealt(
     store: &Store,
     w: &mut World,
@@ -955,9 +979,10 @@ fn perk_dealt(
     d: f64,
     rs: &mut Vec<&'static str>,
     eval: &mut Eval<'_>,
-) -> Result<f64, String> {
+    outside: Option<&str>,
+) -> Result<(f64, Side), String> {
     if !w.perks.sw.on {
-        return Ok(d);
+        return Ok((d, None));
     }
     let a =
         holder(w, attacker).ok_or("the attacker is not a placed actor: its perks are not known")?;
@@ -978,28 +1003,47 @@ fn perk_dealt(
         eval,
     )?;
     if got.entries > 0 {
-        rs.extend(got.rules);
+        if let Some(why) = outside {
+            outside_pk1(w, rs, why)?;
+        }
+        rs.extend(got.rules.iter().copied());
     }
-    Ok(got.value)
+    Ok((got.value, side(&got)))
 }
 
-/// The target's damage-taken entry point on the loss.
+/// The target's damage-taken entry point: on the hit's D before the
+/// resistance under PK1's reading (`pre`, `--perk-damage-taken-pre`), else
+/// on the loss after it (`--perk-damage-taken`, refuted, kept for old
+/// runs). `outside` as for [`perk_dealt`].
+#[allow(clippy::too_many_arguments)]
 fn perk_taken(
     store: &Store,
     w: &mut World,
     who: &Holder,
-    loss: f64,
+    x: f64,
+    pre: bool,
     rs: &mut Vec<&'static str>,
     eval: &mut Eval<'_>,
-) -> Result<f64, String> {
+    outside: Option<&str>,
+) -> Result<(f64, Side), String> {
     if !w.perks.sw.on {
-        return Ok(loss);
+        return Ok((x, None));
     }
-    let site = (
-        w.perks.sw.damage_taken,
-        rules::PERK_DAMAGE_TAKEN,
-        "--perk-damage-taken",
-    );
+    let site = if pre {
+        (
+            true,
+            rules::PERK_DAMAGE_TAKEN_BEFORE_RESISTANCE_PK1,
+            "--perk-damage-taken-pre",
+        )
+    } else if w.perks.sw.damage_taken {
+        (true, rules::PERK_DAMAGE_TAKEN, "--perk-damage-taken")
+    } else {
+        (
+            false,
+            rules::PERK_DAMAGE_TAKEN_BEFORE_RESISTANCE_PK1,
+            "--perk-damage-taken-pre",
+        )
+    };
     let max = store.limits.max_memory;
     let got = crate::perks::apply_point(
         store,
@@ -1007,14 +1051,71 @@ fn perk_taken(
         w,
         crate::perks::Role::DamageTaken,
         who,
-        loss,
+        x,
         site,
         eval,
     )?;
     if got.entries > 0 {
-        rs.extend(got.rules);
+        if let Some(why) = outside {
+            outside_pk1(w, rs, why)?;
+        }
+        rs.extend(got.rules.iter().copied());
     }
-    Ok(got.value)
+    Ok((got.value, side(&got)))
+}
+
+/// The attacker's and the target's entries on one hit (PK1 read them
+/// apart): outside PK1's hits unless both multiply only.
+fn both_sides(w: &World, rs: &mut Vec<&'static str>, a: Side, b: Side) -> Result<(), String> {
+    match (a, b) {
+        (Some(x), Some(y)) if !(x && y) => outside_pk1(
+            w,
+            rs,
+            "the attacker's and the target's entries on one hit, not all multiplying",
+        ),
+        _ => Ok(()),
+    }
+}
+
+/// The resistances PK1's hits with a perk were read at: an actor's hit of
+/// D 6.6 (E2's) on the player at R 0 and 50 (part B), the player's shot of
+/// D 26 at an actor at R 0 and 200 (part C).
+pub const PK1_ACTOR_R: [f64; 2] = [0.0, 50.0];
+pub const PK1_PLAYER_R: [f64; 2] = [0.0, 200.0];
+/// The player's shot PK1 read: a base of 13, a D of 26 at R 0.
+pub const PK1_PLAYER_D: f64 = 26.0;
+
+/// A hit where an entry point applied: within PK1's hits when its own D
+/// (`d0`, before the entries) and its resistance are a pair PK1 read
+/// ([`PK1_ACTOR_R`], [`PK1_PLAYER_R`]); else outside them
+/// (`rules::PERK_DAMAGE_OUTSIDE_PK1`).
+fn pk1_hit(w: &World, rs: &mut Vec<&'static str>, ap: bool, d0: f64, r: f64) -> Result<(), String> {
+    let read = if ap {
+        (d0 - PK1_PLAYER_D).abs() <= E2_D_TOLERANCE && PK1_PLAYER_R.contains(&r)
+    } else {
+        (d0 - E2_D).abs() <= E2_D_TOLERANCE && PK1_ACTOR_R.contains(&r)
+    };
+    if read {
+        return Ok(());
+    }
+    outside_pk1(
+        w,
+        rs,
+        "a hit with a perk whose own D or resistance PK1 did not read (an actor's D 6.6 at R 0 and 50, the player's D 26 at R 0 and 200)",
+    )
+}
+
+/// Why a hit's damage-dealt entry point is outside PK1's hits: PK1 read
+/// the player's shots at an actor and an actor's hits on the player.
+fn dealt_outside(ap: bool, tp: bool) -> Option<&'static str> {
+    (!ap && !tp)
+        .then_some("a hit by an actor other than the player on an actor other than the player")
+}
+
+/// Why a hit's damage-taken entry point is outside PK1's hits: PK1 read
+/// the player as the target.
+fn taken_outside(tp: bool) -> Option<&'static str> {
+    (!tp).then_some("damage taken by an actor other than the player")
 }
 
 /// Why the player's hit at a resistance above 0 is open without the
@@ -1033,10 +1134,15 @@ fn settings_of(w: &World) -> Result<Formula, String> {
 
 /// The loss of a physical hit of D `d` at resistance `r` (the target's),
 /// and the rule it rests on.
+/// `d0` is the hit's D before the perks' entry points, `d` after: the
+/// measured domains (E2's, DM1's) are the hit's own D, and the formula
+/// takes `d` (PK1: 6.6 at R 50 became 3.3 and lost 0.6122, 12 and lost
+/// 3.5664, 8.25 and lost 2.1385). With no entry applied the two are equal.
 fn physical_loss(
     w: &World,
     ap: bool,
     tp: bool,
+    d0: f64,
     d: f64,
     r: f64,
     rs: &mut Vec<&'static str>,
@@ -1054,13 +1160,13 @@ fn physical_loss(
         return Ok(2.0 * half);
     }
     let (loss, bound) = Formula::E2.loss(d, r)?;
-    match within_e2(ap, tp, d, r) {
+    match within_e2(ap, tp, d0, r) {
         Ok(()) => {
             rs.push(rules::DAMAGE_PHYSICAL_E2);
             Ok(loss)
         }
         Err(why) => {
-            if sw.formula_dm1 && within_dm1(ap, tp, d, r).is_ok() {
+            if sw.formula_dm1 && within_dm1(ap, tp, d0, r).is_ok() {
                 let f = settings_of(w)?;
                 if dm1_settings(&f) {
                     rs.push(rules::DAMAGE_PHYSICAL_FORMULA_DM1);
@@ -1138,17 +1244,35 @@ fn compute(
                 );
             }
             let f = settings_of(w)?;
+            let pre = w.perks.sw.damage_taken_pre;
             match (wpn.base_damage, wpn.typed.as_slice()) {
                 (b, []) if b > 0 => {
                     let av = sw.resist.clone().ok_or("no resistance actor value named")?;
-                    let b = f64::from(b);
+                    // PK1: the player's perks on the weapon's base damage
+                    // before the resistance (32.5 = 2 x 13 x 1.25 at R 0).
+                    let (b, da) =
+                        perk_dealt(store, w, attacker, f64::from(b), &mut rs, eval, None)?;
+                    let (b, ta) = if pre {
+                        perk_taken(store, w, who, b, true, &mut rs, eval, taken_outside(tp))?
+                    } else {
+                        (b, None)
+                    };
+                    both_sides(w, &mut rs, da, ta)?;
                     let r = resistance(store, w, who, &av, None, &mut rs, used)?;
+                    if da.is_some() || ta.is_some() {
+                        pk1_hit(w, &mut rs, ap, 2.0 * f64::from(wpn.base_damage), r)?;
+                    }
                     let (half, _) = f.loss(b, r)?;
                     rs.push(rules::DAMAGE_PLAYER_SHOT_FACTOR_TWO);
+                    let loss = if pre {
+                        2.0 * half
+                    } else {
+                        perk_taken(store, w, who, 2.0 * half, false, &mut rs, eval, None)?.0
+                    };
                     Ok(Calc {
                         d: 2.0 * b,
                         r,
-                        loss: 2.0 * half,
+                        loss,
                         rules: rs,
                     })
                 }
@@ -1163,15 +1287,35 @@ fn compute(
                         .find(|x| x.damage_type == dmgt)
                         .cloned()
                         .ok_or("a damage type the caller does not name (--damage-type): its resistance and settings are not read")?;
-                    let x = f64::from(t.amount);
+                    let typed = Some("a typed hit");
+                    let (x, da) = perk_dealt(
+                        store,
+                        w,
+                        attacker,
+                        f64::from(t.amount),
+                        &mut rs,
+                        eval,
+                        typed,
+                    )?;
+                    let (x, ta) = if pre {
+                        perk_taken(store, w, who, x, true, &mut rs, eval, typed)?
+                    } else {
+                        (x, None)
+                    };
+                    both_sides(w, &mut rs, da, ta)?;
                     let r = resistance(store, w, who, &rule.resist, Some(&dmgt), &mut rs, used)?;
                     let (half, _) = rule.formula.loss(x, r)?;
                     rs.push(rules::DAMAGE_PLAYER_SHOT_FACTOR_TWO);
                     rs.push(rules::DAMAGE_TYPED_FORMULA);
+                    let loss = if pre {
+                        2.0 * half
+                    } else {
+                        perk_taken(store, w, who, 2.0 * half, false, &mut rs, eval, None)?.0
+                    };
                     Ok(Calc {
                         d: 2.0 * x,
                         r,
-                        loss: 2.0 * half,
+                        loss,
                         rules: rs,
                     })
                 }
@@ -1226,7 +1370,16 @@ fn compute(
                 .find(|x| x.damage_type == *t)
                 .cloned()
                 .ok_or("a damage type the caller does not name (--damage-type): its resistance and settings are not read")?;
-            let d = &perk_dealt(store, w, attacker, *d, &mut rs, eval)?;
+            let typed = Some("a typed hit");
+            let pre = w.perks.sw.damage_taken_pre;
+            let (d, da) = perk_dealt(store, w, attacker, *d, &mut rs, eval, typed)?;
+            let (d, ta) = if pre {
+                perk_taken(store, w, who, d, true, &mut rs, eval, typed)?
+            } else {
+                (d, None)
+            };
+            both_sides(w, &mut rs, da, ta)?;
+            let d = &d;
             let r = resistance(store, w, who, &rule.resist, Some(t), &mut rs, used)?;
             let loss = if ap && r > 0.0 {
                 if !sw.player_factor_two {
@@ -1239,7 +1392,11 @@ fn compute(
                 rule.formula.loss(*d, r)?.0
             };
             rs.push(rules::DAMAGE_TYPED_FORMULA);
-            let loss = perk_taken(store, w, who, loss, &mut rs, eval)?;
+            let loss = if pre {
+                loss
+            } else {
+                perk_taken(store, w, who, loss, false, &mut rs, eval, None)?.0
+            };
             Ok(Calc {
                 d: *d,
                 r,
@@ -1271,10 +1428,26 @@ fn physical(
         .resist
         .clone()
         .ok_or("no resistance actor value named")?;
-    let d = perk_dealt(store, w, attacker, d, &mut rs, eval)?;
+    let pre = w.perks.sw.damage_taken_pre;
+    let d0 = d;
+    let (d, da) = perk_dealt(store, w, attacker, d, &mut rs, eval, dealt_outside(ap, tp))?;
+    // PK1: the target's entries on D before the resistance too.
+    let (d, ta) = if pre {
+        perk_taken(store, w, who, d, true, &mut rs, eval, taken_outside(tp))?
+    } else {
+        (d, None)
+    };
+    both_sides(w, &mut rs, da, ta)?;
     let r = resistance(store, w, who, &av, None, &mut rs, used)?;
-    let loss = physical_loss(w, ap, tp, d, r, &mut rs)?;
-    let loss = perk_taken(store, w, who, loss, &mut rs, eval)?;
+    if da.is_some() || ta.is_some() {
+        pk1_hit(w, &mut rs, ap, d0, r)?;
+    }
+    let loss = physical_loss(w, ap, tp, d0, d, r, &mut rs)?;
+    let loss = if pre {
+        loss
+    } else {
+        perk_taken(store, w, who, loss, false, &mut rs, eval, None)?.0
+    };
     Ok(Calc {
         d,
         r,

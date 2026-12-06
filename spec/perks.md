@@ -1,11 +1,14 @@
 # Perks (`PERK`; mechanics step 6, first family)
 
 What a perk record stores, the perk model of `fo4-vm` (`fo4_vm::perks`) and
-what the real game must be asked to settle it. Nothing about what the game
-does with perks is measured: every use of the records below is a pending
-rule behind its own switch, off by default, or a caller assumption, or the
-number is left open with its reason. With every switch off every output
-reproduces byte for byte.
+what the real game must be asked to settle it. PK1 (the game's own perks,
+measured on Windows; `fbf06f0` of the measuring repository,
+`results/pk1-windows-2026-12-06.json`, section "PK1" below) measured part
+of it: those rules are supported within PK1's cases, and `--measured`
+turns them on. Every other use of the records is a pending rule behind its
+own switch, off by default, or a caller assumption, or the number is left
+open with its reason. With every switch off every output reproduces byte
+for byte.
 
 ## Sources
 
@@ -68,25 +71,30 @@ stay local):
 holds the perks its untemplated base's `PRKR` lists (with its rank byte)
 and the run's `AddPerk` and `RemovePerk`; a second `AddPerk` of a held perk
 raises its rank by one. A templated base's perks are open. The rules and
-switches, each pending (`hypotheses.tsv`):
+switches, with their status after PK1 (`hypotheses.tsv`):
 
 | Rule | Switch | What it reads |
 | --- | --- | --- |
-| `perk_model_records_v1` | `--perks` | the held perks and their entries from the records |
-| `perk_entry_point_roles_caller_v1` | `--perk-entry-point ROLE N`, `--perk-entry-points-unnamed-other` | which index is which number: the caller's |
-| `perk_fn_1_set_v1` … `perk_fn_14_multiply_one_plus_av_mult_v1` | `--perk-fn-set`, `--perk-fn-add`, `--perk-fn-multiply`, `--perk-fn-add-av-mult`, `--perk-fn-set-av-mult`, `--perk-fn-multiply-av-mult`, `--perk-fn-multiply-one-plus-av-mult` | function codes 1, 2, 3, 5, 12, 13, 14 |
-| `perk_entry_order_priority_v1` | `--perk-entry-order-priority` | the order of entries whose functions do not commute |
-| `perk_entry_rank_v1` | `--perk-entry-rank` | an entry's rank byte against the holder's rank |
-| `perk_tab_run_on_0_owner_v1` | `--perk-tab-owner` | a tab run on 0 evaluated on the holder |
-| `perk_abilities_while_held_v1` | `--perk-abilities` (with `--effects`) | an ability's spell on the modifier layer while held |
-| `perk_ability_archetype_34_as_0_v1` | `--perk-ability-archetype-34` | archetype 34 in an ability read as 0 |
-| `perk_run_actors_v1` | `--perk-run-actors` | `AddPerk`, `RemovePerk` and `HasPerk` on other actors |
-| `perk_requirements_conditions_v1` | `--perk-requirements` | level, own conditions and the rank before, reported on `AddPerk` |
-| `perk_damage_dealt_before_resistance_v1` | `--perk-damage-dealt` (with `--damage-model`) | the attacker's entry point on D before the resistance |
-| `perk_damage_taken_after_loss_v1` | `--perk-damage-taken` (with `--damage-model`) | the target's entry point on the loss |
-| `perk_xp_gain_after_formula_v1` | `--perk-xp-gain` | the player's entry point on a reward's gain |
-| `perk_effect_magnitude_consumed_v1`, `perk_effect_duration_consumed_v1` | `--perk-effect-magnitude`, `--perk-effect-duration` (with `--effects`) | the consumer's entry points on a consumed entry |
-| `cond_fn_277_base_actor_value_v1` | `--cond-fn-277` | condition function 277 from the store's base |
+| `perk_model_records_v1` (PK1) | `--perks` | the held perks and their entries from the records |
+| `perk_entry_point_roles_caller_v1` (PK1) | `--perk-entry-point ROLE N`, `--perk-entry-points-unnamed-other` | which index is which number: the caller's |
+| `perk_fn_1_set_v1` … `perk_fn_14_multiply_one_plus_av_mult_v1` | `--perk-fn-set`, `--perk-fn-add`, `--perk-fn-multiply`, `--perk-fn-add-av-mult`, `--perk-fn-set-av-mult`, `--perk-fn-multiply-av-mult`, `--perk-fn-multiply-one-plus-av-mult` | function codes 1, 2, 3, 5, 12, 13, 14 (1, 3 and 13 PK1; 2 and 14 inconclusive; 5 and 12 not measured) |
+| `perk_entry_order_priority_v1` (refuted by PK1, kept for old runs) | `--perk-entry-order-priority` | the order of entries whose functions do not commute, ascending priority |
+| `perk_entry_order_descending_pk1_v1` (PK1) | `--perk-entry-order-descending` | the same, descending priority: the lowest applies last |
+| `perk_entry_order_descending_outside_pk1_v1` (pending) | (with the one above) | a mix PK1 did not read: a function other than 1 and 3, two sets, a set and a multiply at one priority |
+| `perk_entry_rank_v1` (inconclusive) | `--perk-entry-rank` | an entry's rank byte against the holder's rank |
+| `perk_tab_run_on_0_owner_v1` (inconclusive) | `--perk-tab-owner` | a tab run on 0 evaluated on the holder |
+| `perk_abilities_while_held_v1` (PK1) | `--perk-abilities` (with `--effects`) | an ability's spell on the modifier layer while held |
+| `perk_ability_archetype_34_as_0_v1` (PK1) | `--perk-ability-archetype-34` | archetype 34 in an ability read as 0 |
+| `perk_run_actors_v1` (PK1) | `--perk-run-actors` | `AddPerk`, `RemovePerk` and `HasPerk` on other actors |
+| `perk_requirements_conditions_v1` (PK1) | `--perk-requirements` | level, own conditions and the rank before, reported on `AddPerk`, not enforced |
+| `perk_damage_dealt_before_resistance_v1` (PK1) | `--perk-damage-dealt` (with `--damage-model`) | the attacker's entry point on D before the resistance |
+| `perk_damage_taken_after_loss_v1` (refuted by PK1, kept for old runs) | `--perk-damage-taken` (with `--damage-model`) | the target's entry point on the loss |
+| `perk_damage_taken_before_resistance_pk1_v1` (PK1) | `--perk-damage-taken-pre` (with `--damage-model`) | the target's entry point on D before the resistance |
+| `perk_damage_sites_outside_pk1_v1` (pending) | (with the two above) | a hit PK1 did not read with a perk: see "PK1" |
+| `perk_xp_gain_after_formula_v1` (refuted by PK1, kept for old runs) | `--perk-xp-gain` | the player's entry point on every reward's gain |
+| `perk_xp_gain_not_direct_pk1_v1` (PK1) | `--perk-xp-gain-not-direct` | the same on a reward that is not direct; a direct one takes no perk |
+| `perk_effect_magnitude_consumed_v1`, `perk_effect_duration_consumed_v1` (inconclusive) | `--perk-effect-magnitude`, `--perk-effect-duration` (with `--effects`) | the consumer's entry points on a consumed entry |
+| `cond_fn_277_base_actor_value_v1` (PK1) | `--cond-fn-277` | condition function 277 from the store's base |
 
 What the data decides without a rule: a holder with no entry on the
 number's entry point leaves the number unchanged; entries that all add (2,
@@ -113,6 +121,58 @@ and 10 (activation choices, `EPFT` 4 and 5), abilities' conditions
 evaluated again after they apply, the abilities of placed actors' listed
 perks, perk fragments (`VMAD`), and carry weight or item weight entry
 points (none found).
+
+## PK1
+
+Measured by the Sol in the real game on Windows, parts A, B and C
+(`fbf06f0` of the measuring repository, `results/pk1-windows-2026-12-06.json`,
+sha256 `6a17fd8b…c328e`; `docs/pk1.md` there). The numbers each rule
+rests on, and where PK1 did not reach:
+
+- **Confirmed.** Requirements: AddPerk gave HasPerk 1 for perks whose
+  level (49, 21, 18) or own condition failed, so the model reports them
+  and never enforces them. Abilities of archetypes 0 and 34: the value
+  moved (−0.1 and +1; agility and endurance +2, health +20) with the base
+  fixed, and RemovePerk took it back (6 cases). Function 277: 5, the base,
+  where the value was 7. Function 3: 3.3 (×0.5 taken), 32.5 (×1.25 dealt),
+  65 (×1.25 and ×2, the product, not 58.5). Function 1: 12. Function 13:
+  3.3 at an actor value of 0.5 (one case). Damage dealt before the
+  resistance: 6.5049 (×1.25 at R 200), 16.7549 (×1.25 ×2 at R 200), 2.1385
+  (a placed attacker's ×1.25 at R 50). A placed actor's own perk applies to
+  its hits (8.25 at R 0, 2.1385 at R 50) and its AddPerk and RemovePerk
+  change HasPerk (1, then 0). Records and roles: 3.3 and 32.5.
+- **Corrected.** XP: a reward that is not direct is N(1 + 0.03·I) times
+  every entry's value (23 with none, 25.3 with ×1.1, 26.565 with ×1.05
+  too, at I 5); a direct reward takes no perk (20, where the refuted
+  reading gave 22). Order: descending priority, the lowest last (set 12 at
+  1 with ×0.5 at 0 gave 6; with ×1.2 at 100, 12; ascending gave 12 and
+  14.4). Damage taken: before the resistance (at R 50, ×0.5 gave 0.6122 and
+  set 12 gave 3.5664; after the loss gave 0.7885 and 12).
+- **Where PK1 did not reach (pending, held by `--measured`).** Order: only
+  sets and multiplies, one set at most, at different priorities
+  (`perk_entry_order_descending_outside_pk1_v1`). Damage: the hits PK1
+  read with a perk were an actor's hit of D 6.6 (E2's) on the player at
+  R 0 and 50, and the player's shot of D 26 (a base of 13) at an actor at
+  R 0 and 200, each with entries on one side or with multiplies on both;
+  another D or resistance, a typed hit, a hit between two actors other
+  than the player and an actor as the target of a taken entry are outside
+  (`perk_damage_sites_outside_pk1_v1`). The formula takes D after the
+  entries; the domain of E2 and DM1 is the hit's own D. Ties at priority
+  0 were not separated.
+- **Inconclusive or not measured (pending, refused beside `--measured`).**
+  Rank (27.3, 28.6, 29.9 reported, not judged: one miss in three shots a
+  point); functions 2 and 14, magnitude, duration and tabs run on 0 (the
+  item cases, where the rads never moved); functions 5 and 12 (a creature
+  weapon is needed).
+- **Rads, reported only.** At a health base of 10,000, 500 rads left 5000
+  and 2500 killed: a share of the maximum. EF1 read the cut at 1000, where
+  a share and "the maximum less the rads" agree, so
+  `effect_rads_cut_max_health_v1` is narrowed to a maximum of 1000 and
+  open elsewhere. No share model is measured.
+
+The entry point indexes stay the caller's: `--measured` turns `--perks`
+and its switches on only when the caller's switches give
+`--perk-entry-point`.
 
 ## Measurement request
 

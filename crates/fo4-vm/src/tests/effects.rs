@@ -760,10 +760,15 @@ fn headless_timeline_two_chems_and_a_radiation_source() {
             out.push(format!("  {t} s: {l}"));
         }
         if stack.is_some() {
-            // Health: 30 damage healed by 20 over 4 s, rads 30 taken off
-            // the maximum (EF1): 105 - 30 - 10.
+            // Health: 30 damage healed by 20 over 4 s, then rads 30 at a
+            // maximum of 105: EF1 read the cut at 1000 only (where less and
+            // a share agree; PK1 reported a share at 10,000), so the health
+            // is open. Before the rads: 105 - 30 + 20 would be 95.
             assert_eq!(value(&s, &mut w, &p, RADS), Ok(30.0));
-            assert_eq!(value(&s, &mut w, &p, HP), Ok(65.0));
+            assert_eq!(
+                value(&s, &mut w, &p, HP),
+                Err(crate::avstore::RADS_OUTSIDE_EF1)
+            );
         }
     }
     let text = out.join("\n");

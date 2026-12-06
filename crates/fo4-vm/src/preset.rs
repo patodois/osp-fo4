@@ -82,6 +82,7 @@ const BASES: &str = "base readings";
 const SEARCH: &str = "alias search";
 const QUESTS: &str = "quest starts and globals";
 const EFFECTS: &str = "effects";
+const PERKS: &str = "perks";
 
 /// Every switch the preset reads. A test keeps it whole against the
 /// models' own tables (`invstore`, `damage`, `cond`).
@@ -643,6 +644,88 @@ pub const ENTRIES: &[Entry] = &[
         &[rules::EFFECT_START_SPELL_LISTS, rules::EFFECT_START_EFFECTS],
         &["--effects"],
     ),
+    // PK1's perk model (`crate::perks`). Its switches not listed here (rank,
+    // tabs run on 0, functions 2, 5, 12 and 14, the consumed magnitude and
+    // duration, the refuted readings and `--set-perk`) stay refused beside
+    // the preset. The entry point roles are the caller's
+    // (`--perk-entry-point ROLE N`, with `--perk-entry-points-unnamed-other`,
+    // [`CALLER`]): without them the model stays off.
+    Entry {
+        local: &["--perk-entry-point"],
+        ..e(
+            "--perks",
+            PERKS,
+            &[rules::PERK_MODEL, rules::PERK_POINTS_CALLER],
+            &["--actor-values", "--perks-base"],
+        )
+    },
+    e(
+        "--perk-requirements",
+        PERKS,
+        &[rules::PERK_REQUIREMENTS],
+        &["--perks"],
+    ),
+    e(
+        "--perk-abilities",
+        PERKS,
+        &[rules::PERK_ABILITIES],
+        &["--perks", "--effects"],
+    ),
+    e(
+        "--perk-ability-archetype-34",
+        PERKS,
+        &[rules::PERK_ABILITY_ARCHETYPE_34],
+        &["--perk-abilities"],
+    ),
+    e(
+        "--perk-run-actors",
+        PERKS,
+        &[rules::PERK_RUN_ACTORS],
+        &["--perks"],
+    ),
+    e("--perk-fn-set", PERKS, &[rules::PERK_FN_SET], &["--perks"]),
+    e(
+        "--perk-fn-multiply",
+        PERKS,
+        &[rules::PERK_FN_MULTIPLY],
+        &["--perks"],
+    ),
+    e(
+        "--perk-fn-multiply-av-mult",
+        PERKS,
+        &[rules::PERK_FN_MULTIPLY_AV_MULT],
+        &["--perks"],
+    ),
+    e(
+        "--perk-entry-order-descending",
+        PERKS,
+        &[
+            rules::PERK_ENTRY_ORDER_DESCENDING_PK1,
+            rules::PERK_ORDER_OUTSIDE_PK1,
+        ],
+        &["--perks"],
+    ),
+    e(
+        "--perk-damage-dealt",
+        PERKS,
+        &[rules::PERK_DAMAGE_DEALT, rules::PERK_DAMAGE_OUTSIDE_PK1],
+        &["--perks", "--damage-model"],
+    ),
+    e(
+        "--perk-damage-taken-pre",
+        PERKS,
+        &[
+            rules::PERK_DAMAGE_TAKEN_BEFORE_RESISTANCE_PK1,
+            rules::PERK_DAMAGE_OUTSIDE_PK1,
+        ],
+        &["--perks", "--damage-model"],
+    ),
+    e(
+        "--perk-xp-gain-not-direct",
+        PERKS,
+        &[rules::PERK_XP_GAIN_NOT_DIRECT_PK1],
+        &["--perks"],
+    ),
     // AL1's quest starts and globals (`crate::quest`, `crate::runstate`).
     e(
         "--quest-start-event-refused",
@@ -659,10 +742,16 @@ pub const ENTRIES: &[Entry] = &[
 ];
 
 /// Switch families refused beside the preset unless [`ENTRIES`] lists the
-/// switch: the effect model's (`crate::effects`; EF1 measured some, listed
-/// above) and the perk model's (`crate::perks`), whose every rule is
-/// pending (a test checks it).
+/// switch or [`CALLER`] names it: the effect model's (`crate::effects`; EF1
+/// measured some, listed above) and the perk model's (`crate::perks`; PK1
+/// measured some, listed above). A test checks that every switch of the
+/// families without an entry turns on pending or refuted rules only.
 pub const PENDING_FAMILIES: [&str; 4] = ["--effect", "--perk-", "--perks", "--set-perk"];
+
+/// The caller's words inside a refused family that the preset takes as the
+/// caller's own: the perk model's entry point roles
+/// (`perk_entry_point_roles_caller_v1`, measured by PK1 as the caller's).
+pub const CALLER: [&str; 2] = ["--perk-entry-point", "--perk-entry-points-unnamed-other"];
 
 /// The registry's `supported` rules no switch turns on: the drawing side's
 /// rules (always on in the window), IT1's sums of a container never opened
@@ -813,9 +902,10 @@ impl Measured {
             let refused = match entry(x) {
                 Some(e) => !e.base && !chosen.contains(e.flag),
                 None => {
-                    PENDING_FAMILIES
-                        .iter()
-                        .any(|p| x.starts_with(p) && !x.starts_with("--perks-"))
+                    !CALLER.contains(&x.as_str())
+                        && PENDING_FAMILIES
+                            .iter()
+                            .any(|p| x.starts_with(p) && !x.starts_with("--perks-"))
                         || x.starts_with("--cond-fn-")
                             && x["--cond-fn-".len()..].parse::<u16>().is_ok()
                 }
@@ -834,9 +924,16 @@ impl Measured {
         for e in &selected {
             if let Some(l) = e.local.iter().find(|l| !local_given(a, l)) {
                 off.insert(e.flag);
+                let what = if CALLER.contains(l) {
+                    "the caller's entry point roles, perk_entry_point_roles_caller_v1"
+                } else {
+                    "a value naming the person's own records"
+                };
                 m.off.push(Off {
                     flag: e.flag,
-                    why: format!("the caller's switches lack {l} (a value naming the person's own records; the preset never makes it up)"),
+                    why: format!(
+                        "the caller's switches lack {l} ({what}; the preset never makes it up)"
+                    ),
                 });
             }
         }
@@ -1066,6 +1163,14 @@ mod tests {
         for w in ["SettingF", "SettingE", "SettingMin", "SettingMax"] {
             a.push(w.into());
         }
+        // The caller's entry point roles (made-up indexes).
+        for (r, n) in [
+            ("damage-dealt", "201"),
+            ("damage-taken", "202"),
+            ("xp", "203"),
+        ] {
+            a.extend(["--perk-entry-point".to_string(), r.into(), n.into()]);
+        }
         a
     }
 
@@ -1156,14 +1261,45 @@ mod tests {
                 );
             }
         }
-        // The perk family, refused whole, is still wholly pending; the
-        // effect family's measured rules all have their entry (the test
-        // above), and every switch of the family without one turns on only
-        // pending or refuted rules.
+        // The perk family: every measured perk rule has its entry (PK1),
+        // and every switch of the family without one turns on only pending
+        // or refuted rules; the effect family's measured rules all have
+        // their entry (the test above), and every switch of the family
+        // without one turns on only pending or refuted rules.
+        let entered: BTreeSet<&str> = ENTRIES
+            .iter()
+            .flat_map(|e| e.rules.iter().copied())
+            .collect();
         for (r, s) in registry() {
-            if r.starts_with("perk_") {
-                assert_ne!(s, "supported", "{r} is measured: give its switch an entry");
+            if r.starts_with("perk_") && s == "supported" {
+                assert!(
+                    entered.contains(r),
+                    "{r} is measured: give its switch an entry"
+                );
             }
+        }
+        for (_, flag, rule, _) in crate::perks::FUNCTIONS {
+            if entry(flag).is_none() {
+                assert!(
+                    !supported(rule),
+                    "{flag} ({rule}) is measured and has no entry"
+                );
+            }
+        }
+        for (flag, rule) in [
+            (
+                "--perk-entry-order-priority",
+                rules::PERK_ENTRY_ORDER_PRIORITY,
+            ),
+            ("--perk-damage-taken", rules::PERK_DAMAGE_TAKEN),
+            ("--perk-xp-gain", rules::PERK_XP_GAIN),
+            ("--perk-entry-rank", rules::PERK_ENTRY_RANK),
+            ("--perk-tab-owner", rules::PERK_TAB_OWNER),
+            ("--perk-effect-magnitude", rules::PERK_EFFECT_MAGNITUDE),
+            ("--perk-effect-duration", rules::PERK_EFFECT_DURATION),
+        ] {
+            assert!(entry(flag).is_none(), "{flag}");
+            assert!(!supported(rule), "{rule}");
         }
         for f in crate::effects::SWITCHES {
             if entry(f).is_none() {
@@ -1194,8 +1330,15 @@ mod tests {
             "--effect-addspell-ability",
             "--effect-conditions-at-start",
             "--effect-addiction-odds-fit",
-            "--perks",
             "--perk-xp-gain",
+            "--perk-entry-order-priority",
+            "--perk-damage-taken",
+            "--perk-entry-rank",
+            "--perk-tab-owner",
+            "--perk-fn-add",
+            "--perk-fn-multiply-one-plus-av-mult",
+            "--perk-effect-magnitude",
+            "--set-perk",
             "--av-npc-attributes-plus-four",
             "--set-item-count",
             "--player-level",
@@ -1294,5 +1437,71 @@ mod tests {
         assert!(off.contains(&"--effect-rads-cut-health"), "{off:?}");
         assert!(off.contains(&"--effect-addiction-odds"), "{off:?}");
         assert!(a.iter().any(|x| x == "--effect-layer-ef1"));
+    }
+
+    #[test]
+    fn pk1s_perk_switches_are_on_with_the_callers_roles_and_their_untested_parts_held() {
+        let mut a = locals();
+        a.push(FLAG.into());
+        let m = Measured::expand(&mut a).unwrap().unwrap();
+        for f in [
+            "--perks",
+            "--perk-requirements",
+            "--perk-abilities",
+            "--perk-ability-archetype-34",
+            "--perk-run-actors",
+            "--perk-fn-set",
+            "--perk-fn-multiply",
+            "--perk-fn-multiply-av-mult",
+            "--perk-entry-order-descending",
+            "--perk-damage-dealt",
+            "--perk-damage-taken-pre",
+            "--perk-xp-gain-not-direct",
+            "--cond-fn-277",
+        ] {
+            assert!(a.iter().any(|x| x == f), "{f} not on");
+        }
+        for r in rules::MEASURED_PK1 {
+            assert!(m.rules_on.iter().any(|(_, x)| *x == r), "{r} not on");
+        }
+        assert!(m.held.holds(rules::PERK_ORDER_OUTSIDE_PK1));
+        assert!(m.held.holds(rules::PERK_DAMAGE_OUTSIDE_PK1));
+        // The perk switches parse as the run reads them: the pending and
+        // refuted readings stay off.
+        let mut b = a.clone();
+        let sw = crate::perks::Switches::take(&mut b).unwrap();
+        assert!(sw.on && sw.order_descending && sw.damage_taken_pre && sw.xp_not_direct);
+        assert!(!sw.order_priority && !sw.damage_taken && !sw.xp_gain);
+        assert!(!sw.entry_rank && !sw.tab_owner && !sw.effect_magnitude && !sw.effect_duration);
+        assert_eq!(
+            sw.functions.iter().copied().collect::<Vec<u8>>(),
+            vec![1, 3, 13]
+        );
+        assert_eq!(sw.points.len(), 3);
+        // Without the caller's roles the model stays off, with its
+        // dependants, and the reason names the roles.
+        let mut a: Vec<String> = locals().chunks(1).map(|x| x[0].clone()).collect();
+        while let Some(i) = a.iter().position(|x| x == "--perk-entry-point") {
+            a.drain(i..i + 3);
+        }
+        a.push(FLAG.into());
+        let m = Measured::expand(&mut a).unwrap().unwrap();
+        let off: Vec<&Off> = m.off.iter().collect();
+        assert!(off
+            .iter()
+            .any(|o| o.flag == "--perks" && o.why.contains("perk_entry_point_roles_caller_v1")));
+        assert!(off.iter().any(|o| o.flag == "--perk-damage-taken-pre"));
+        assert!(!a.iter().any(|x| x == "--perks"));
+        // Function 277 needs no role.
+        assert!(a.iter().any(|x| x == "--cond-fn-277"));
+        // The caller's own `--perks` and roles beside the preset are kept.
+        let mut a = locals();
+        a.extend([
+            FLAG.to_string(),
+            "--perks".into(),
+            "--perk-entry-points-unnamed-other".into(),
+        ]);
+        let m = Measured::expand(&mut a).unwrap().unwrap();
+        assert!(!m.added.contains(&"--perks"));
     }
 }

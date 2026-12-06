@@ -213,6 +213,27 @@ fn class(function: u8) -> Option<u8> {
     }
 }
 
+/// Why an order of entries whose functions do not commute lies outside
+/// what PK1 read (`rules::PERK_ORDER_OUTSIDE_PK1`): PK1 read one set
+/// (function 1) with multiplies (function 3) at other priorities. `prios`
+/// are the applied entries' (priority, function).
+pub fn order_outside_pk1(prios: &[(u8, u8)]) -> Option<&'static str> {
+    if prios.iter().any(|(_, f)| *f != 1 && *f != 3) {
+        return Some("a mix with a function other than a set (1) and a multiply (3)");
+    }
+    let sets: Vec<u8> = prios.iter().filter(|x| x.1 == 1).map(|x| x.0).collect();
+    if sets.len() > 1 {
+        return Some("two or more sets on one entry point");
+    }
+    if sets
+        .first()
+        .is_some_and(|p| prios.iter().any(|x| x.1 == 3 && x.0 == *p))
+    {
+        return Some("a set and a multiply at one priority (PK1 did not separate a tie)");
+    }
+    None
+}
+
 /// The model's switches, each off by default.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Switches {
@@ -224,8 +245,10 @@ pub struct Switches {
     pub unnamed_other: bool,
     /// The function codes whose switch is on.
     pub functions: BTreeSet<u8>,
-    /// `--perk-entry-order-priority`.
+    /// `--perk-entry-order-priority` (refuted by PK1, kept for old runs).
     pub order_priority: bool,
+    /// `--perk-entry-order-descending` (PK1).
+    pub order_descending: bool,
     /// `--perk-entry-rank`.
     pub entry_rank: bool,
     /// `--perk-tab-owner`.
@@ -240,10 +263,14 @@ pub struct Switches {
     pub requirements: bool,
     /// `--perk-damage-dealt`.
     pub damage_dealt: bool,
-    /// `--perk-damage-taken`.
+    /// `--perk-damage-taken` (refuted by PK1, kept for old runs).
     pub damage_taken: bool,
-    /// `--perk-xp-gain`.
+    /// `--perk-damage-taken-pre` (PK1).
+    pub damage_taken_pre: bool,
+    /// `--perk-xp-gain` (refuted by PK1, kept for old runs).
     pub xp_gain: bool,
+    /// `--perk-xp-gain-not-direct` (PK1).
+    pub xp_not_direct: bool,
     /// `--perk-effect-magnitude`.
     pub effect_magnitude: bool,
     /// `--perk-effect-duration`.
@@ -253,18 +280,21 @@ pub struct Switches {
     pub set: Vec<(String, String)>,
 }
 
-const FLAGS: [(&str, &str); 14] = [
-    ("--perk-entry-points-unnamed-other", "every entry point the caller does not name is on none of the modelled numbers (the caller's assumption)"),
-    ("--perk-entry-order-priority", "entries on one entry point whose functions do not commute apply in ascending PRKE priority, then by perk and entry (pending)"),
+const FLAGS: [(&str, &str); 17] = [
+    ("--perk-entry-points-unnamed-other", "every entry point the caller does not name is on none of the modelled numbers (the caller's assumption; PK1)"),
+    ("--perk-entry-order-priority", "entries on one entry point whose functions do not commute apply in ascending PRKE priority, then by perk and entry (refuted by PK1; kept for old runs)"),
+    ("--perk-entry-order-descending", "entries on one entry point whose functions do not commute apply in descending PRKE priority, the lowest last (PK1, for one set with multiplies at other priorities; any other mix pending)"),
     ("--perk-entry-rank", "an entry whose PRKE rank byte is not 0 applies only while the holder's rank in the perk equals it, ranks counted from 0 (pending)"),
     ("--perk-tab-owner", "an entry point's condition tab run on 0 is evaluated on the perk's holder (pending)"),
-    ("--perk-abilities", "a held perk's ability spells apply their entries on the modifier layer while the perk is held (pending)"),
-    ("--perk-ability-archetype-34", "an ability's archetype 34 entry naming an actor value is read as archetype 0 (pending)"),
-    ("--perk-run-actors", "AddPerk, RemovePerk and HasPerk on actors other than the player follow the run's changes (pending)"),
-    ("--perk-requirements", "a perk's DATA level, its own conditions and the perk whose NNAM names it are its requirements, reported as conditions and never enforced (pending)"),
-    ("--perk-damage-dealt", "the attacker's damage-dealt entry point changes a hit's D before the resistance (pending)"),
-    ("--perk-damage-taken", "the target's damage-taken entry point changes a hit's loss after the resistance (pending)"),
-    ("--perk-xp-gain", "the player's XP entry point changes a reward's gain after AV1's formula (pending)"),
+    ("--perk-abilities", "a held perk's ability spells apply their entries on the modifier layer while the perk is held (PK1)"),
+    ("--perk-ability-archetype-34", "an ability's archetype 34 entry naming an actor value is read as archetype 0 (PK1)"),
+    ("--perk-run-actors", "AddPerk, RemovePerk and HasPerk on actors other than the player follow the run's changes (PK1)"),
+    ("--perk-requirements", "a perk's DATA level, its own conditions and the perk whose NNAM names it are its requirements, reported as conditions and never enforced (PK1)"),
+    ("--perk-damage-dealt", "the attacker's damage-dealt entry point changes a hit's D before the resistance (PK1; outside its hits pending)"),
+    ("--perk-damage-taken", "the target's damage-taken entry point changes a hit's loss after the resistance (refuted by PK1; kept for old runs)"),
+    ("--perk-damage-taken-pre", "the target's damage-taken entry point changes a hit's D before the resistance (PK1, the player hit by an actor; outside its hits pending)"),
+    ("--perk-xp-gain", "the player's XP entry point changes a reward's gain after AV1's formula, direct or not (refuted by PK1; kept for old runs)"),
+    ("--perk-xp-gain-not-direct", "the player's XP entry point multiplies a reward that is not direct after AV1's formula; a direct reward takes no perk (PK1)"),
     ("--perk-effect-magnitude", "the consumer's effect-magnitude entry point changes each consumed entry's magnitude (pending)"),
     ("--perk-effect-duration", "the consumer's effect-duration entry point changes each consumed entry's duration (pending)"),
     ("--perk-fn-*", "the function codes switched on below"),
@@ -282,6 +312,7 @@ impl Switches {
         s.on = flag("--perks");
         s.unnamed_other = flag("--perk-entry-points-unnamed-other");
         s.order_priority = flag("--perk-entry-order-priority");
+        s.order_descending = flag("--perk-entry-order-descending");
         s.entry_rank = flag("--perk-entry-rank");
         s.tab_owner = flag("--perk-tab-owner");
         s.abilities = flag("--perk-abilities");
@@ -290,7 +321,9 @@ impl Switches {
         s.requirements = flag("--perk-requirements");
         s.damage_dealt = flag("--perk-damage-dealt");
         s.damage_taken = flag("--perk-damage-taken");
+        s.damage_taken_pre = flag("--perk-damage-taken-pre");
         s.xp_gain = flag("--perk-xp-gain");
+        s.xp_not_direct = flag("--perk-xp-gain-not-direct");
         s.effect_magnitude = flag("--perk-effect-magnitude");
         s.effect_duration = flag("--perk-effect-duration");
         for (code, name, _, _) in FUNCTIONS {
@@ -324,6 +357,17 @@ impl Switches {
         if s.archetype_34 && !s.abilities {
             return Err("--perk-ability-archetype-34 needs --perk-abilities");
         }
+        if s.order_priority && s.order_descending {
+            return Err(
+                "--perk-entry-order-priority (refuted) and --perk-entry-order-descending: give one",
+            );
+        }
+        if s.damage_taken && s.damage_taken_pre {
+            return Err("--perk-damage-taken (refuted) and --perk-damage-taken-pre: give one");
+        }
+        if s.xp_gain && s.xp_not_direct {
+            return Err("--perk-xp-gain (refuted) and --perk-xp-gain-not-direct: give one");
+        }
         Ok(s)
     }
     /// The number of command-line words the switches took.
@@ -332,6 +376,7 @@ impl Switches {
             self.on,
             self.unnamed_other,
             self.order_priority,
+            self.order_descending,
             self.entry_rank,
             self.tab_owner,
             self.abilities,
@@ -340,7 +385,9 @@ impl Switches {
             self.requirements,
             self.damage_dealt,
             self.damage_taken,
+            self.damage_taken_pre,
             self.xp_gain,
+            self.xp_not_direct,
             self.effect_magnitude,
             self.effect_duration,
         ]
@@ -357,11 +404,12 @@ impl Switches {
             return Vec::new();
         }
         let mut out = vec![
-            "switch: the perk model: the perks a holder's base lists and the run's AddPerk and RemovePerk, their entries read from the records (pending; --perks)".to_string(),
+            "switch: the perk model: the perks a holder's base lists and the run's AddPerk and RemovePerk, their entries read from the records (PK1; --perks)".to_string(),
         ];
         for ((s, what), on) in FLAGS.iter().zip([
             self.unnamed_other,
             self.order_priority,
+            self.order_descending,
             self.entry_rank,
             self.tab_owner,
             self.abilities,
@@ -370,7 +418,9 @@ impl Switches {
             self.requirements,
             self.damage_dealt,
             self.damage_taken,
+            self.damage_taken_pre,
             self.xp_gain,
+            self.xp_not_direct,
             self.effect_magnitude,
             self.effect_duration,
             false,
@@ -379,10 +429,15 @@ impl Switches {
                 out.push(format!("switch: {what} ({s})"));
             }
         }
-        for (code, name, _, what) in FUNCTIONS {
+        for (code, name, rule, what) in FUNCTIONS {
             if self.functions.contains(&code) {
+                let st = if crate::preset::supported(rule) {
+                    "PK1"
+                } else {
+                    "pending"
+                };
                 out.push(format!(
-                    "switch: function code {code} {what} (pending; {name})"
+                    "switch: function code {code} {what} ({st}; {name})"
                 ));
             }
         }
@@ -540,6 +595,8 @@ pub struct Applied {
     pub value: f64,
     /// Entries applied.
     pub entries: usize,
+    /// The function codes of the entries applied, in order.
+    pub functions: Vec<u8>,
     pub rules: Vec<&'static str>,
     /// What was applied, as text.
     pub detail: String,
@@ -580,6 +637,7 @@ pub fn entry_point(
     let mut out = Applied {
         value: base,
         entries: 0,
+        functions: Vec::new(),
         rules: Vec::new(),
         detail: String::new(),
     };
@@ -711,13 +769,33 @@ pub fn entry_point(
         .and_then(|f| class(*f))
         .is_some_and(|k| fns.iter().all(|f| class(*f) == Some(k)));
     if applied.len() > 1 && !one_class {
-        if !sw.order_priority {
+        if sw.order_descending {
+            // PK1: descending priority, the lowest last; ties by perk and
+            // entry as before.
+            applied.sort_by(|a, b| b.0 .0.cmp(&a.0 .0).then_with(|| a.0.cmp(&b.0)));
+            out.rules.push(rules::PERK_ENTRY_ORDER_DESCENDING_PK1);
+            let prios: Vec<(u8, u8)> = applied
+                .iter()
+                .filter_map(|c| c.1.point().map(|x| (c.0 .0, x.1)))
+                .collect();
+            if let Some(why) = order_outside_pk1(&prios) {
+                if w.preset.holds(rules::PERK_ORDER_OUTSIDE_PK1) {
+                    return Err(format!(
+                        "{why}: PK1 read one set with multiplies at other priorities ({}): {}",
+                        rules::PERK_ORDER_OUTSIDE_PK1,
+                        crate::preset::HELD
+                    ));
+                }
+                out.rules.push(rules::PERK_ORDER_OUTSIDE_PK1);
+            }
+        } else if sw.order_priority {
+            out.rules.push(rules::PERK_ENTRY_ORDER_PRIORITY);
+        } else {
             return Err(format!(
-                "{} entries whose functions do not commute: their order is not established (--perk-entry-order-priority)",
+                "{} entries whose functions do not commute: their order is not established (--perk-entry-order-descending)",
                 applied.len()
             ));
         }
-        out.rules.push(rules::PERK_ENTRY_ORDER_PRIORITY);
     }
     let mut v = base;
     let mut parts = Vec::new();
@@ -774,6 +852,7 @@ pub fn entry_point(
             "{pk} entry {i} (priority {prio}) function {f}: {v}"
         ));
         out.entries += 1;
+        out.functions.push(f);
     }
     out.value = v;
     out.detail = if parts.is_empty() {
@@ -1183,13 +1262,29 @@ pub fn native(
                 None => false,
                 _ => return None,
             };
+            if direct && w.perks.sw.xp_not_direct {
+                // PK1: a direct reward takes no perk (20 for 20, the
+                // perk held): the run state takes it as before.
+                w.perks.using(rules::PERK_XP_GAIN_NOT_DIRECT_PK1);
+                w.perks
+                    .count("natives\tRewardPlayerXP direct: no perk applies (PK1)");
+                return None;
+            }
             let mut used = Used::new();
             let gain = w
                 .runstate
                 .avs
                 .reward_gain(store, max, n, direct, &mut used)
                 .ok()?;
-            let site = (w.perks.sw.xp_gain, rules::PERK_XP_GAIN, "--perk-xp-gain");
+            let site = if w.perks.sw.xp_gain {
+                (true, rules::PERK_XP_GAIN, "--perk-xp-gain")
+            } else {
+                (
+                    w.perks.sw.xp_not_direct,
+                    rules::PERK_XP_GAIN_NOT_DIRECT_PK1,
+                    "--perk-xp-gain-not-direct",
+                )
+            };
             let got = entry_point(store, max, w, Role::Xp, &Holder::Player, gain, site, eval);
             if matches!(&got, Ok(a) if a.entries == 0) {
                 // No entry: the runstate takes the reward as before.

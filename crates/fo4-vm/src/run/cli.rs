@@ -1144,8 +1144,13 @@ pub fn parse(mut a: Vec<String>) -> Result<Command, E> {
                 .into(),
         );
     }
-    if (then.perks.damage_dealt || then.perks.damage_taken) && !then.damage.model {
-        return Err("--perk-damage-dealt and --perk-damage-taken need --damage-model".into());
+    if (then.perks.damage_dealt || then.perks.damage_taken || then.perks.damage_taken_pre)
+        && !then.damage.model
+    {
+        return Err(
+            "--perk-damage-dealt, --perk-damage-taken-pre and --perk-damage-taken need --damage-model"
+                .into(),
+        );
     }
     if then.effects.rads_cut
         && !then

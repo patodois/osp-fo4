@@ -181,7 +181,7 @@ const NO_STORE: &str = "the actor-value store needs the run's --player-base EDIT
 
 /// Why an `item`, `av`, `level` or `perk` line is not applied under the
 /// measured preset.
-const NO_MEASURED: &str = "the measured preset (--measured) turns no pending rule on, and what a caller sets rests on one (inventory_set_by_caller_v1, av_set_by_caller_v1, the perk model)";
+const NO_MEASURED: &str = "the measured preset (--measured) turns no pending rule on, and what a caller sets rests on one (inventory_set_by_caller_v1, av_set_by_caller_v1, the caller's --set-perk)";
 
 /// What a jump did with one directive.
 #[derive(Debug, Clone, PartialEq)]
@@ -848,13 +848,20 @@ mod tests {
             assert!(!out.iter().any(|y| y == x), "{x}");
         }
         assert_eq!(out.iter().filter(|x| *x == "--inventories").count(), 0);
-        // The preset refuses the perk model beside it, and accepts what the
-        // jump gives it without.
-        assert!(fo4_vm::preset::Measured::expand(&mut out.clone()).is_err());
-        let mut run = out;
-        run.retain(|x| x != "--perks");
-        let m = fo4_vm::preset::Measured::expand(&mut run).unwrap().unwrap();
+        // Since PK1 the preset accepts the caller's `--perks` beside it (its
+        // records are measured), and still refuses the caller's
+        // `--set-perk`, which the jump does not give under the preset.
+        let m = fo4_vm::preset::Measured::expand(&mut out.clone())
+            .unwrap()
+            .unwrap();
         assert!(m.rules_on.iter().all(|(_, r)| fo4_vm::preset::supported(r)));
+        let mut run = out;
+        run.extend([
+            "--set-perk".into(),
+            "player".into(),
+            "test.esm:00000F01".into(),
+        ]);
+        assert!(fo4_vm::preset::Measured::expand(&mut run).is_err());
     }
 
     #[test]

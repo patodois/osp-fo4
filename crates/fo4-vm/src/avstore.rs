@@ -299,6 +299,13 @@ pub const NOT_PLAYER: &str = "derived values of actors other than the player are
 /// The reason an actor's attribute gives without the plus-four reading.
 pub const NPC_ATTRIBUTE: &str = "an actor's attribute: AV1 read the listed sum plus 4, from a source not identified (--av-npc-attributes-plus-four)";
 
+/// The player's maximum health (base plus modifier) at which EF1 read the
+/// rads cut (`effect_rads_cut_max_health_v1`).
+pub const EF1_MAXIMUM_HEALTH: f32 = 1000.0;
+
+/// Why the health is open under rads at another maximum.
+pub const RADS_OUTSIDE_EF1: &str = "rads at a maximum health other than 1000: EF1 read the cut at 1000 only, where the maximum less the rads and a share of the maximum (rads/1000 of it) give the same numbers; PK1 reported a share at 10,000 (500 rads left 5000), found after its data and not judged (effect_rads_cut_max_health_v1)";
+
 impl ActorValues {
     /// The role of an actor value key, when the caller named it.
     pub fn role_of(&self, av: &str) -> Option<Role> {
@@ -577,7 +584,12 @@ impl ActorValues {
                 .value(store, max, who, &rk, used)
                 .map_err(|_| "the rads actor value is open: the health's cut is not known")?;
             // EF1: rads lower the maximum and the damage is taken from
-            // there (900 at 100 rads, 850 with 50 damage on top).
+            // there (900 at 100 rads, 850 with 50 damage on top), read at
+            // a maximum of 1000 only, where "less the rads" and "a share
+            // of the maximum" give the same numbers.
+            if rads > 0.0 && base + h.modifier != EF1_MAXIMUM_HEALTH {
+                return Err(RADS_OUTSIDE_EF1);
+            }
             used.insert(rules::EFFECT_RADS_CUT);
             return Ok(v - rads.max(0.0));
         }

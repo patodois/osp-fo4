@@ -586,6 +586,17 @@ fn ef1_rads_cut_the_maximum_and_damage_comes_off_it() {
         w.runstate.avs.damage(&p, &rk(HP), dmg);
         close(value(&s, &mut w, &p, HP), health);
     }
+    // Narrowed after PK1 (`fbf06f0`): at a maximum other than 1000 the cut
+    // is open. PK1 reported 5000 at a base of 10,000 with 500 rads (a
+    // share), where "less" gives 9500; neither is modelled there.
+    w.runstate.avs.set_base(&p, &rk(HP), 10_000.0);
+    w.runstate.avs.set_base(&p, &rk(RADS), 500.0);
+    assert_eq!(
+        value(&s, &mut w, &p, HP),
+        Err(crate::avstore::RADS_OUTSIDE_EF1)
+    );
+    w.runstate.avs.set_base(&p, &rk(RADS), 0.0);
+    close(value(&s, &mut w, &p, HP), 10_000.0);
 }
 
 #[test]
