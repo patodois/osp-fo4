@@ -2841,6 +2841,26 @@ space of (W2d's session X: the way down's ask, made during the seek, sent at the
 ahead: ... is not drawn: the walker has left the space it was asked in`). Replays unchanged. Play-mode policies, no
 rule.
 
+**Saving's table from the rows' process, the window's memory and its long frames (W2f).** On the two-core machine
+saving spent about 24 of its 29 to 32 s on the next blockers' table, the window's private bytes were 4.5 to 5.2 GB
+and the rows' process held 1.2 GB more at the keys (289 MB available). The rows' process (`--play-waits-rows`) now
+also writes the setters of constant quest and stage of the table it builds (`fo4_vm::setters::const_setters_text`,
+after a `--- setters` line); the window keeps that text (some 4 MiB) and the run's saving reads its table back
+(`parse_const_setters`, `Driver::setters_table`, `Stepper::setters_table`) instead of scanning every record's
+attached scripts again; the files written are the same (`play: saving: part: the stage-setter table read from the
+rows' process`, 0.01 to 0.02 s against 4.0 to 5.2 s headless on the Mac). A table with other switches (story off,
+no outer calls) is built at saving as before. The rows' process starts once, 30 s of the run after the keys
+(`WAITS_SETTLE_SECONDS`), whether or not the walker is at a target, below normal priority on Windows; the input's
+end waits up to 90 s for it to end (`WAITS_END_WAIT_SECONDS`), else stops it and saving builds the table. The play
+data thread drops the assets it keeps for the next load (files, models, asset graph: about 0.5 GiB headless) after a
+load or a cast, and does not read the window's first cell again for them, while the machine has under 1024 MiB
+available (`KEPT_FREE_MIB`, read at most once a minute). From a view's first frame the window asks for both of
+Bevy's copies of its drawing to the output, replacing and blended (`gpu::blit_keys`): W2e-Y's fourth frame waited
+13.1 s for the blended copy of the HUD's view, asked when the scene's camera came before it and built behind 35
+surface pipelines. A kept way is not looked along again for narrow ground while the feet stand at the same place.
+Measurement lines: the frame parts' `copies to the output given to N views`, the build-ahead thread's `square ...
+built in S s from the kept|an empty graph, N MiB kept after`. Replays unchanged. Viewer policies, no rule.
+
 **A way a person can walk.** Before the line shows a way, a copy of the walker walks its legs in the walking world
 loaded (`Walker::check_way`, over `fo4_walk::controller::Character::walk_toward`), as far as the walking world is
 loaded and at most 6000 units, brushing along a wall up to four radii off a leg (`walker::CHECK_SLIDE_RADII`); a
