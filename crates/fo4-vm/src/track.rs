@@ -274,6 +274,42 @@ impl Track {
         let last = self.points.last()?;
         Some((&last.space, last.pos, last.facing))
     }
+    /// Whether a place (a space and a position) stood in the loaded area
+    /// about the player at some second of `[a, b]` (`loaded_area`): the
+    /// track's moves over that span, each sampled every
+    /// [`LOADED_SAMPLE`] units and at its ends.
+    pub fn loaded_between(
+        &self,
+        store: &Store,
+        a: f64,
+        b: f64,
+        space: &FormKey,
+        pos: [f64; 3],
+    ) -> bool {
+        for (t0, t1, s, from, to) in self.moves() {
+            if t1 < a || t0 > b || s != space {
+                continue;
+            }
+            let at = |t: f64| -> [f64; 3] {
+                if t1 <= t0 || !t1.is_finite() {
+                    return from;
+                }
+                let x = ((t - t0) / (t1 - t0)).clamp(0.0, 1.0);
+                std::array::from_fn(|i| from[i] + x * (to[i] - from[i]))
+            };
+            let (p, q) = (at(a.max(t0)), at(b.min(t1)));
+            let len = (0..3).map(|i| (q[i] - p[i]).powi(2)).sum::<f64>().sqrt();
+            let n = (len / LOADED_SAMPLE).ceil().max(1.0) as usize;
+            for k in 0..=n {
+                let x = k as f64 / n as f64;
+                let here: [f64; 3] = std::array::from_fn(|i| p[i] + x * (q[i] - p[i]));
+                if loaded_area(store, s, here, space, pos) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
     /// The track as moves: (start second, end second, space, from, to); a
     /// move to a point in another space is a stay at the earlier point
     /// until the later point's second; after the last point a stay with
@@ -293,6 +329,38 @@ impl Track {
         }
         out
     }
+}
+
+/// The exterior grid square's side, in units.
+pub const GRID_SQUARE: f64 = CELL_SIZE;
+/// The loaded squares about the player's square in each direction: the
+/// loaded area is the player's interior cell, or the 5 by 5 exterior
+/// squares about the player's (the Creation Kit wiki, Quest Alias Tab,
+/// "In Loaded Area"; AL1's analysis reads it so).
+pub const LOADED_SQUARES: i64 = 2;
+/// The step at which [`Track::loaded_between`] samples a move.
+pub const LOADED_SAMPLE: f64 = 512.0;
+
+/// Whether a place stands in the loaded area about a player at
+/// `player_space`, `player` (`quest_alias_loaded_area_al1_v1`): the same
+/// interior cell, or the same worldspace within [`LOADED_SQUARES`] grid
+/// squares of the player's square.
+pub fn loaded_area(
+    store: &Store,
+    player_space: &FormKey,
+    player: [f64; 3],
+    space: &FormKey,
+    pos: [f64; 3],
+) -> bool {
+    if player_space != space {
+        return false;
+    }
+    if store.signature(space) != Some(*b"WRLD") {
+        return true;
+    }
+    let sq = |v: f64| (v / GRID_SQUARE).floor() as i64;
+    (sq(player[0]) - sq(pos[0])).abs() <= LOADED_SQUARES
+        && (sq(player[1]) - sq(pos[1])).abs() <= LOADED_SQUARES
 }
 
 /// A placed reference's volume.

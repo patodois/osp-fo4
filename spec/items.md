@@ -140,7 +140,7 @@ untemplated actor; `AddItem`, `RemoveItem`, `RemoveAllItems`, `GetContainer`,
 `EquipItem`, `UnequipItem` (the item step's rules stay `pending`: their
 statuses move only with a decision of their own).
 
-Not verified by IT1: LVSG; the ammo's amount and rule; an actor whose template
+Not verified by IT1: LVSG (AL1 below saw no effect within its cases); the ammo's amount and rule; an actor whose template
 flags include the inventory bit; the item-by-item contents of containers never
 opened; the weapon chest's value of 134,235,231; the level held to an
 encounter zone; speeds are one run each.
@@ -162,6 +162,31 @@ Not verified by C1: the ammo amount rule (two weapons; 20 direct draws); a
 templated weapon's ammo; a holder's starting weapons; the per-flag template
 records (TPTA) and the forms neither record names; pick first against cap after
 with a list global (C1's global was a constant).
+
+## AL1: the epic-chance global (LVSG)
+
+AL1 is published in the measuring repository at commit 030c4b7:
+`results/al1-windows-2026-12-05.json` (sha256 4647ec6c…), `docs/al1.md`, rows
+in `results/README.md`. Part B: 200 or 400 draws a case, ammunition apart.
+
+**No change to the model.** Six twin lists, with LVSG and without, at the
+globals' record values (100, 100, 100, 50, 10, 10): no difference in any
+(smallest p per pair 0.36, 0.35, 0.47, 0.11, 1.0, 0.37). The same lists with
+the global at its second value (100 to 0 three times, 50 to 0, 10 to 100
+twice): no difference in 5 of 6; the armour pair at 50 to 0 differed on weight
+only (p 0.00018; items 0.023, value 0.061), while that side against its twin
+without LVSG showed nothing (p at least 0.01): one measure of 60, not
+replicated. Ammunition came with every weapon, counts unaffected (p at least
+0.2). So within AL1's cases LVSG changes neither the items drawn, nor their
+value or weight, nor the ammunition: 11 of 12 comparisons saw no effect.
+
+The caveat that keeps it open: no drawn item set ever took two values in a
+pair (1 in every pair), so the value measure is not shown to see an
+instance's modifications; a legendary or mod effect could be invisible to it.
+A list with LVSG therefore stays open as before (the LVSG row of IT1's table);
+no rule is registered. The three globals are constant (record flag 0x40): a
+script's `SetValue` is refused, the console's `set` changes them
+(`vm_global_constant_set_refused_al1_v1`, spec/vm.md).
 
 ## Real data (the ignored test `crates/fo4-play/tests/items_real.rs`)
 

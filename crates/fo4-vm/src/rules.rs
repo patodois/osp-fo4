@@ -169,7 +169,7 @@ pub const XESP_BIT1: &str = "xesp_flag_bit1_not_presence_v1";
 pub const XESP_PROPAGATES: &str = "xesp_script_change_propagates_v1";
 
 /// Every rule above.
-pub const ALL: [&str; 300] = [
+pub const ALL: [&str; 301] = [
     ARITHMETIC,
     COMPARE,
     NOT_COPY_CAST,
@@ -367,6 +367,7 @@ pub const ALL: [&str; 300] = [
     ALIAS_EXTERNAL_LIVE,
     ALIAS_MATCH_CONDITIONS,
     ALIAS_MATCH_ORDER,
+    ALIAS_ALLOW_DISABLED,
     COND_FN_561,
     COND_FN_562,
     LINE_SCRIPT_EVENTS,
@@ -475,10 +476,10 @@ pub const ALL: [&str; 300] = [
 /// The rules of E1 and AV1 (`supported`: measured in the running game and
 /// published by the measuring repository, results/e1-windows-2026-12-05.json
 /// at commit 99a1348 and results/av1-windows-2026-12-05.json at commit
-/// a156b5d), of IT1, E2 and C1 (`MEASURED_IT1`, `MEASURED_E2`,
-/// `MEASURED_C1`), kept apart
+/// a156b5d), of IT1, E2, C1 and AL1 (`MEASURED_IT1`, `MEASURED_E2`,
+/// `MEASURED_C1`, `MEASURED_AL1`), kept apart
 /// from [`ALL`], whose rules are pending.
-pub const MEASURED: [&str; 34] = [
+pub const MEASURED: [&str; 39] = [
     AV_PLAYER_HEALTH_E1,
     AV_PLAYER_ACTION_POINTS_E1,
     AV_PLAYER_CARRY_WEIGHT_E1,
@@ -513,6 +514,22 @@ pub const MEASURED: [&str; 34] = [
     KEYWORD_BASE_FORM_C1,
     INVENTORY_WEAPON_OWN_AMMO_C1,
     INVENTORY_TEMPLATE_INVENTORY_OWN_C1,
+    ALIAS_LOADED_AREA_AL1,
+    ALIAS_CLOSEST_AL1,
+    COLLECTION_SEARCH_ORDER_AL1,
+    QUEST_START_EVENT_REFUSED_AL1,
+    GLOBAL_CONSTANT_REFUSED_AL1,
+];
+
+/// The rules of [`MEASURED`] that AL1 measured (results/al1-windows-2026-12-05.json
+/// of the measuring repository at commit 030c4b7), each within the cases
+/// it covered (`spec/hypotheses.tsv` names them).
+pub const MEASURED_AL1: [&str; 5] = [
+    ALIAS_LOADED_AREA_AL1,
+    ALIAS_CLOSEST_AL1,
+    COLLECTION_SEARCH_ORDER_AL1,
+    QUEST_START_EVENT_REFUSED_AL1,
+    GLOBAL_CONSTANT_REFUSED_AL1,
 ];
 
 /// The rules of [`MEASURED`] that E2 measured (results/e2-windows-2026-12-05.json
@@ -1033,9 +1050,34 @@ pub const ALIAS_EXTERNAL_LIVE: &str = "quest_alias_external_live_v1";
 /// and enable parents are not read (`crate::matchfill`).
 pub const ALIAS_MATCH_CONDITIONS: &str = "quest_alias_match_conditions_v1";
 /// Where several references match a searched reference alias, it holds the
-/// first in placement order; a searched collection's order is placement
-/// order (for `GetAt` and `Find`).
+/// first in placement order. (A searched collection's order is no longer
+/// read so: AL1 found it not fixed, [`COLLECTION_SEARCH_ORDER_AL1`].)
 pub const ALIAS_MATCH_ORDER: &str = "quest_alias_match_placement_order_v1";
+/// A search whose alias's `FNAM` lacks 0x80 ("Allow Disabled") leaves out a
+/// candidate whose own flag 0x800 is set, that stores no enable parent and
+/// that the run did not enable; with 0x80 such a candidate fills as any
+/// other. Found after AL1 (the add-on collection's two open candidates are
+/// such references): pending.
+pub const ALIAS_ALLOW_DISABLED: &str = "quest_alias_allow_disabled_v1";
+/// AL1: a searched reference alias whose `FNAM` carries 0x20 ("In Loaded
+/// Area") holds only a candidate standing in the loaded area about the
+/// player when its quest starts; with none there since the start, an
+/// optional one stays empty.
+pub const ALIAS_LOADED_AREA_AL1: &str = "quest_alias_loaded_area_al1_v1";
+/// AL1: with 0x20 and 0x2000 ("Closest"), the matching candidate in the
+/// loaded area closest to the player when the quest starts.
+pub const ALIAS_CLOSEST_AL1: &str = "quest_alias_closest_al1_v1";
+/// AL1: the order of a searched collection's members is not fixed (four
+/// new games, four orders): `GetAt` and a `Find` that finds are
+/// undetermined on one with several members; `GetCount` and membership
+/// answer.
+pub const COLLECTION_SEARCH_ORDER_AL1: &str = "quest_collection_search_order_al1_v1";
+/// AL1: a script's `Quest.Start` on a quest whose record stores a story
+/// event (`ENAM`) returns false and starts nothing.
+pub const QUEST_START_EVENT_REFUSED_AL1: &str = "quest_start_event_refused_al1_v1";
+/// AL1: a script's `GlobalVariable.SetValue` on a global whose record flag
+/// 0x40 (constant) is set changes nothing (the game logs an error).
+pub const GLOBAL_CONSTANT_REFUSED_AL1: &str = "vm_global_constant_set_refused_al1_v1";
 /// Condition function 561 on a search's candidate: 1 when its `XLRT` or a
 /// location's special reference rows give it the ref type.
 pub const COND_FN_561: &str = "cond_fn_561_ref_type_v1";

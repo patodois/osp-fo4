@@ -59,6 +59,10 @@ pub const NATIVES: [&str; 24] = [
 pub struct RunState {
     /// `rules::GLOBAL_RUNTIME_VALUE` (`quest_run --global-values`).
     pub globals: bool,
+    /// `rules::GLOBAL_CONSTANT_REFUSED_AL1` (`quest_run
+    /// --global-constant-refused`): a `SetValue` on a constant global
+    /// (record flag [`CONSTANT_GLOBAL`]) changes nothing.
+    pub constant_refused: bool,
     /// `rules::GLOBAL_VALUE_UNDETERMINED` (`quest_run
     /// --global-value-undetermined`, with `globals`).
     pub undetermined_values: bool,
@@ -163,6 +167,7 @@ impl RunState {
     /// Whether anything here is on.
     pub fn any(&self) -> bool {
         self.globals
+            || self.constant_refused
             || self.locks
             || self.activation
             || !self.item_counts.is_empty()
@@ -175,6 +180,22 @@ impl RunState {
             || self.inventory.any()
             || self.chain.any()
     }
+}
+
+/// The record flag of a constant global (UESP, Skyrim Mod:Mod File Format,
+/// record header flags: 0x40 on a GLOB; AL1 read it so on the game's
+/// epic-chance globals).
+pub const CONSTANT_GLOBAL: u32 = 0x40;
+
+/// Whether a native's receiver is a global whose winning record carries
+/// [`CONSTANT_GLOBAL`]; `None` when it is not a global record.
+fn constant_global(store: &Store, max: u64, c: &NativeCall, w: &World) -> Option<bool> {
+    let k = key_record(&receiver_key(c, w)?)?;
+    if store.signature(&k) != Some(*b"GLOB") {
+        return None;
+    }
+    let r = store.raw(&k, &Budget::new(max)).ok()??;
+    Some(r.flags & CONSTANT_GLOBAL != 0)
 }
 
 /// The receiver's record key, `player` for the player's handle.
@@ -220,6 +241,22 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
         return None;
     }
     let now = w.now[crate::world::Clock::Real as usize];
+    // A constant global refuses a script's SetValue: its value stays
+    // (`vm_global_constant_set_refused_al1_v1`).
+    if full == "globalvariable.setvalue"
+        && w.runstate.constant_refused
+        && constant_global(store, max, c, w) == Some(true)
+    {
+        w.runstate.using(rules::GLOBAL_CONSTANT_REFUSED_AL1);
+        let k = receiver_key(c, w).unwrap_or_default();
+        w.runstate.log.push((
+            now,
+            format!("global {k} is constant: SetValue refused, its value unchanged"),
+        ));
+        w.runstate
+            .count("global values\tSetValue on a constant global refused (value unchanged)");
+        return Some(Reply::Value(Val::None));
+    }
     match full.as_str() {
         "globalvariable.setvalue" if w.runstate.globals => {
             w.runstate.using(rules::GLOBAL_RUNTIME_VALUE);

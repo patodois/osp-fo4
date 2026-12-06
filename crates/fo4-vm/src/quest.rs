@@ -36,6 +36,18 @@ pub const ALLOW_REPEATED_STAGES: u16 = 0x0008;
 /// INDX flag bit read as a startup stage (`quest_start_v1`).
 pub const STARTUP_STAGE: u8 = 0x02;
 
+/// Alias `FNAM` bits (UESP, Skyrim Mod:Mod File Format/QUST, alias FNAM;
+/// `spec/quest.md`): "Optional" (a quest starts with the alias empty).
+pub const ALIAS_OPTIONAL: u32 = 0x2;
+/// Alias `FNAM` bit "In Loaded Area" (a Find Matching Reference search
+/// limited to the loaded area; `quest_alias_loaded_area_al1_v1`).
+pub const ALIAS_IN_LOADED_AREA: u32 = 0x20;
+/// Alias `FNAM` bit "Closest" (with "In Loaded Area", the matching
+/// reference closest to the player; `quest_alias_closest_al1_v1`).
+pub const ALIAS_CLOSEST: u32 = 0x2000;
+/// Alias `FNAM` bit "Allow Disabled" (`quest_alias_allow_disabled_v1`).
+pub const ALIAS_ALLOW_DISABLED: u32 = crate::matchfill::ALLOW_DISABLED;
+
 /// One log entry of a stage, as the host needs it.
 #[derive(Debug, Clone)]
 pub struct EntryInfo {
@@ -119,6 +131,9 @@ pub struct QuestInfo {
     /// (`quest_alias_match_conditions_v1`; read only when a run gives
     /// [`Quests::matcher`]).
     pub searched: BTreeMap<u32, Vec<Condition>>,
+    /// The `FNAM` flag word of each searched alias, by alias id
+    /// ([`ALIAS_IN_LOADED_AREA`], [`ALIAS_CLOSEST`], [`ALIAS_OPTIONAL`]).
+    pub search_flags: BTreeMap<u32, u32>,
 }
 
 /// What a reference alias created at run time names: the base record to
@@ -326,6 +341,13 @@ impl QuestInfo {
                 }
             }
         }
+        let search_flags = q
+            .aliases
+            .iter()
+            .filter(|a| a.kind != fo4_plugin::quest::AliasKind::Location)
+            .filter(|a| is_searched(a))
+            .map(|a| (a.id, a.flags))
+            .collect();
         let searched = q
             .aliases
             .iter()
@@ -365,6 +387,7 @@ impl QuestInfo {
                 created,
                 external,
                 searched,
+                search_flags,
             },
             merged,
         )))
@@ -661,6 +684,10 @@ pub struct QuestState {
     pub collections: BTreeMap<i32, Option<Vec<Val>>>,
     /// Why the whole state became undetermined.
     pub open: Option<String>,
+    /// The real-time second the run last started the quest (read by the
+    /// loaded-area search, `quest_alias_loaded_area_al1_v1`); `None` when
+    /// the run did not start it.
+    pub started_at: Option<f64>,
 }
 impl QuestState {
     pub fn is_done(&self, n: i32) -> Option<bool> {
@@ -888,9 +915,40 @@ pub struct Quests {
     pub match_busy: BTreeSet<(String, u32)>,
     /// What the searches gave and why not, counted.
     pub match_counts: BTreeMap<String, u64>,
-    /// Collections a search filled whose order the run does not know
-    /// (without [`Quests::match_order`]), by (quest record key, alias id).
+    /// Collections a search filled with several members, whose order is
+    /// not fixed (`quest_collection_search_order_al1_v1`), by (quest record
+    /// key, alias id).
     pub match_unordered: BTreeSet<(String, i32)>,
+    /// With [`Quests::matcher`]: a searched reference alias whose `FNAM`
+    /// carries [`ALIAS_IN_LOADED_AREA`] holds only a candidate in the loaded
+    /// area about the player when its quest started
+    /// (`quest_alias_loaded_area_al1_v1`), with [`ALIAS_CLOSEST`] the
+    /// matching one closest to the player (`quest_alias_closest_al1_v1`);
+    /// `quest_run --alias-match-loaded`. Off by default.
+    pub match_loaded: bool,
+    /// Where each candidate of a loaded-area search stands, kept once read.
+    pub match_places: BTreeMap<String, Result<(FormKey, [f64; 3]), &'static str>>,
+    /// What a loaded-area search found at its quest's start, by (quest
+    /// record key, alias id, the start second's bits).
+    pub match_at_start: BTreeMap<(String, u32, u64), crate::matchfill::Found>,
+    /// A script's `Quest.Start` on a quest whose record stores a story
+    /// event (`ENAM`) returns false and starts nothing
+    /// (`quest_start_event_refused_al1_v1`; `quest_run
+    /// --quest-start-event-refused`). Off by default.
+    pub start_event_refused: bool,
+    /// Set while a new game starts its start-game enabled quests (not a
+    /// script's `Start`).
+    pub new_game_starting: bool,
+    /// What [`Quests::start_event_refused`] did, counted.
+    pub start_counts: BTreeMap<String, u64>,
+    /// With [`Quests::matcher`]: a search whose alias lacks the "Allow
+    /// Disabled" bit ([`ALIAS_ALLOW_DISABLED`]) leaves out a candidate
+    /// whose own flag 0x800 is set, that stores no enable parent and that
+    /// the run did not enable; with the bit such a candidate fills as any
+    /// other (`quest_alias_allow_disabled_v1`, pending, a model found
+    /// after AL1; `quest_run --alias-match-allow-disabled`). Off by
+    /// default.
+    pub match_allow_disabled: bool,
 }
 
 /// The key of the reference the run makes for a created alias
@@ -1205,6 +1263,7 @@ impl Quests {
                 fills: BTreeMap::new(),
                 collections: BTreeMap::new(),
                 open: None,
+                started_at: None,
             },
         }
     }
@@ -1373,6 +1432,15 @@ pub fn search_fill<'s>(
     if let Some(r) = w.quests.match_found.get(&key) {
         return Some(r.clone());
     }
+    // Under the measured preset the search itself is held
+    // (`quest_alias_match_conditions_v1` is pending).
+    if w.preset.holds(rules::ALIAS_MATCH_CONDITIONS) {
+        *w.quests
+            .match_counts
+            .entry("held: the search over placed references is a pending rule (--measured)".into())
+            .or_default() += 1;
+        return Some(Err(crate::preset::HELD));
+    }
     if !w.quests.match_busy.insert(key.clone()) {
         return Some(Err("the search reads its own alias"));
     }
@@ -1393,7 +1461,12 @@ pub fn search_fill<'s>(
             candidate: None,
             effect_target: None,
         };
-        crate::matchfill::search(&ix, list, ctx, &info.file, &mut facts, &mut used)
+        if facts.w.quests.match_allow_disabled {
+            let flags = info.search_flags.get(&id).copied().unwrap_or(0);
+            allow_disabled_search(&ix, list, ctx, &info.file, flags, &mut facts, &mut used)
+        } else {
+            crate::matchfill::search(&ix, list, ctx, &info.file, &mut facts, &mut used)
+        }
     };
     w.quests.match_busy.remove(&key);
     let kind = if info.collections.contains(&id) {
@@ -1416,6 +1489,287 @@ pub fn search_fill<'s>(
     w.quests.fill_used.borrow_mut().extend(used);
     w.quests.match_found.insert(key, r.clone());
     Some(r)
+}
+
+/// The search under the allow-disabled reading
+/// (`quest_alias_allow_disabled_v1`): [`allow_disabled_kept`] leaves the
+/// candidates, and [`allow_disabled_tried`] answers.
+fn allow_disabled_search(
+    ix: &crate::matchfill::MatchIndex,
+    list: &[Condition],
+    ctx: Context<'_>,
+    file: &str,
+    flags: u32,
+    facts: &mut RunFacts<'_, '_>,
+    used: &mut BTreeSet<&'static str>,
+) -> crate::matchfill::Found {
+    used.insert(rules::ALIAS_MATCH_CONDITIONS);
+    let (cands, _) = crate::matchfill::candidates(ix, list, ctx, file)?;
+    let kept = allow_disabled_kept(ix, facts.data, facts.w, flags, &cands);
+    let t = crate::matchfill::try_candidates(ix, list, &kept, ctx, file, facts, used)?;
+    allow_disabled_tried(ix, flags, t, used)
+}
+
+/// The candidates the allow-disabled reading keeps
+/// (`quest_alias_allow_disabled_v1`,
+/// [`crate::matchfill::allow_disabled_left_out`]).
+fn allow_disabled_kept(
+    ix: &crate::matchfill::MatchIndex,
+    data: &DataHost<'_>,
+    w: &World,
+    flags: u32,
+    cands: &[u32],
+) -> Vec<u32> {
+    let enabled: BTreeSet<String> = data
+        .run_disabled()
+        .filter(|(_, d)| !d)
+        .filter_map(|(o, _)| w.objects.get(o).and_then(|x| x.key.clone()))
+        .collect();
+    cands
+        .iter()
+        .copied()
+        .filter(|&i| !crate::matchfill::allow_disabled_left_out(ix, i, flags, &enabled))
+        .collect()
+}
+
+/// A search's answer under the allow-disabled reading
+/// ([`crate::matchfill::found_allow_disabled`]).
+fn allow_disabled_tried(
+    ix: &crate::matchfill::MatchIndex,
+    flags: u32,
+    t: crate::matchfill::Tried,
+    used: &mut BTreeSet<&'static str>,
+) -> crate::matchfill::Found {
+    used.insert(rules::ALIAS_ALLOW_DISABLED);
+    crate::matchfill::found_allow_disabled(t, flags, |k| {
+        ix.refs.iter().position(|r| r == k).unwrap_or(usize::MAX)
+    })
+}
+
+/// Whether a quest's record stores a story event (`ENAM`, not all zero):
+/// the Creation Kit starts such a quest only through the story manager
+/// (`quest_start_event_refused_al1_v1`).
+pub fn stores_story_event(i: &QuestInfo) -> bool {
+    i.event.is_some_and(|e| e != [0; 4])
+}
+
+/// The reference a searched reference alias holds, when the run reads
+/// searches and the alias is one: with [`Quests::match_loaded`] and the
+/// alias's [`ALIAS_IN_LOADED_AREA`] bit the loaded-area search
+/// ([`loaded_search`]), else the search over every placed reference
+/// ([`search_fill`], [`searched_reference`]). The rules relied on go to
+/// [`Quests::fill_used`].
+pub fn searched_alias<'s>(
+    data: &DataHost<'s>,
+    cond: &CondInputs<'s>,
+    w: &mut World,
+    info: &QuestInfo,
+    id: u32,
+) -> Option<Result<Option<FormKey>, &'static str>> {
+    w.quests.matcher.as_ref()?;
+    info.searched.get(&id)?;
+    let flags = info.search_flags.get(&id).copied().unwrap_or(0);
+    if w.quests.match_loaded && flags & ALIAS_IN_LOADED_AREA != 0 {
+        let r = loaded_search(data, cond, w, info, id, flags);
+        let what = match &r {
+            Ok(None) => "reference alias in the loaded area\tempty: no candidate stood in the loaded area since the quest started".to_string(),
+            Ok(Some(_)) if flags & ALIAS_CLOSEST != 0 => {
+                "reference alias in the loaded area\tthe closest matching candidate".to_string()
+            }
+            Ok(Some(_)) => "reference alias in the loaded area\ta matching candidate".to_string(),
+            Err(why) => format!("reference alias in the loaded area\topen: {why}"),
+        };
+        *w.quests.match_counts.entry(what).or_default() += 1;
+        return Some(r);
+    }
+    let found = search_fill(data, cond, w, info, id)?;
+    Some(searched_reference(w, found))
+}
+
+/// Where a loaded-area search's candidate stands: its stored place
+/// (`world_placed_position_v1`); open when the run or the caller may have
+/// moved it.
+fn candidate_place(
+    store: &Store,
+    max: u64,
+    w: &mut World,
+    k: &FormKey,
+    moved: &BTreeSet<String>,
+) -> Result<(FormKey, [f64; 3]), &'static str> {
+    let key = bind::record_key(k);
+    if moved.contains(&key) {
+        return Err("a candidate the run or the caller may have moved");
+    }
+    if let Some(r) = w.quests.match_places.get(&key) {
+        return r.clone();
+    }
+    let cells = w.place.cells(store);
+    let r = crate::track::stored_position_with(store, max, k, Some(&cells));
+    w.quests.match_places.insert(key, r.clone());
+    r
+}
+
+/// A searched reference alias with the "In Loaded Area" bit
+/// ([`ALIAS_IN_LOADED_AREA`]), as AL1 measured it
+/// (`quest_alias_loaded_area_al1_v1`, `quest_alias_closest_al1_v1`): its
+/// quest fills it when it starts, from the candidates standing in the
+/// loaded area about the player then ([`crate::track::loaded_area`]);
+/// with the "Closest" bit ([`ALIAS_CLOSEST`]) the matching one closest to
+/// the player. No candidate in the loaded area since the start: empty (an
+/// optional alias; a required one leaves the quest's start open). A
+/// candidate that came into the loaded area later leaves it open (AL1 saw
+/// an empty alias fill itself then). Several matches without the bit:
+/// the choice is the pending order's (`--alias-match-order`).
+pub fn loaded_search<'s>(
+    data: &DataHost<'s>,
+    cond: &CondInputs<'s>,
+    w: &mut World,
+    info: &QuestInfo,
+    id: u32,
+    flags: u32,
+) -> Result<Option<FormKey>, &'static str> {
+    let (store, max) = (data.store, data.max_memory);
+    let ix = w.quests.matcher.clone().ok_or("the search is off")?;
+    let list = info.searched.get(&id).ok_or("not a searched alias")?;
+    w.quests
+        .fill_used
+        .borrow_mut()
+        .insert(rules::ALIAS_LOADED_AREA_AL1);
+    let track = w
+        .place
+        .track
+        .clone()
+        .ok_or("the player's place is not known (no track)")?;
+    let started = w
+        .quests
+        .state(info)
+        .started_at
+        .ok_or("when the run started the quest is not known")?;
+    let now = w.now[crate::world::Clock::Real as usize];
+    let (pspace, ppos) = match track.at(started) {
+        Some((s, p, _)) => (s.clone(), p),
+        None => return Err("the player's place when the quest started is not known"),
+    };
+    let ctx = Context {
+        order: store.order(),
+        plugin: info.plugin,
+    };
+    let (mut cands, narrowed) = crate::matchfill::candidates(&ix, list, ctx, &info.file)?;
+    if w.quests.match_allow_disabled {
+        cands = allow_disabled_kept(&ix, data, w, flags, &cands);
+    }
+    let held = |w: &World, r: &'static str| w.preset.holds(r);
+    if narrowed == 561 && held(w, rules::COND_FN_561) {
+        return Err(crate::preset::HELD);
+    }
+    // The references the run or the caller may have moved.
+    let mut moved: BTreeSet<String> = w
+        .place
+        .moved
+        .iter()
+        .chain(w.place.moved_at.keys())
+        .filter_map(|o| w.objects.get(*o).and_then(|x| x.key.clone()))
+        .collect();
+    moved.extend(
+        w.place
+            .actor_moves
+            .iter()
+            .map(|m| bind::record_key(&m.actor)),
+    );
+    let mut places = Vec::with_capacity(cands.len());
+    for &c in &cands {
+        let k = ix.refs[c as usize].clone();
+        places.push((c, candidate_place(store, max, w, &k, &moved)?));
+    }
+    let at_start: Vec<u32> = places
+        .iter()
+        .filter(|(_, (s, p))| crate::track::loaded_area(store, &pspace, ppos, s, *p))
+        .map(|(c, _)| *c)
+        .collect();
+    if at_start.is_empty() {
+        // Empty at the start; a candidate that came into the loaded area
+        // since may have filled it.
+        if places
+            .iter()
+            .any(|(_, (s, p))| track.loaded_between(store, started, now, s, *p))
+        {
+            return Err("a candidate came into the loaded area after the quest started: whether the alias filled then is not established");
+        }
+        if flags & ALIAS_OPTIONAL == 0 {
+            return Err("a required alias no candidate can fill: whether its quest starts is not established");
+        }
+        return Ok(None);
+    }
+    if held(w, rules::ALIAS_MATCH_CONDITIONS) {
+        return Err(crate::preset::HELD);
+    }
+    let key = (bind::record_key(&info.key), id, started.to_bits());
+    let found = match w.quests.match_at_start.get(&key) {
+        Some(f) => f.clone(),
+        None => {
+            let mut used = BTreeSet::new();
+            let r = {
+                let mut facts = RunFacts {
+                    data,
+                    w: &mut *w,
+                    event: None,
+                    cond,
+                    owner: Some(info.key.clone()),
+                    parties: None,
+                    scene: false,
+                    candidate: None,
+                    effect_target: None,
+                };
+                let allow = facts.w.quests.match_allow_disabled;
+                crate::matchfill::try_candidates(
+                    &ix, list, &at_start, ctx, &info.file, &mut facts, &mut used,
+                )
+                .and_then(|t| {
+                    if allow {
+                        allow_disabled_tried(&ix, flags, t, &mut used)
+                    } else {
+                        t.found()
+                    }
+                })
+            };
+            w.quests.fill_used.borrow_mut().extend(used);
+            w.quests.match_at_start.insert(key, r.clone());
+            r
+        }
+    };
+    let found = found?;
+    match found.len() {
+        0 => Err("no candidate in the loaded area matched when the quest started: whether the alias filled later is not established"),
+        1 => Ok(found.into_iter().next()),
+        _ if flags & ALIAS_CLOSEST != 0 => {
+            w.quests
+                .fill_used
+                .borrow_mut()
+                .insert(rules::ALIAS_CLOSEST_AL1);
+            let dist = |k: &FormKey| -> f64 {
+                places
+                    .iter()
+                    .find(|(c, _)| ix.refs[*c as usize] == *k)
+                    .map_or(f64::INFINITY, |(_, (_, p))| {
+                        (0..3).map(|i| (p[i] - ppos[i]).powi(2)).sum::<f64>().sqrt()
+                    })
+            };
+            let mut by: Vec<(f64, FormKey)> = found.iter().map(|k| (dist(k), k.clone())).collect();
+            by.sort_by(|a, b| a.0.total_cmp(&b.0));
+            if by.len() > 1 && by[0].0 == by[1].0 {
+                return Err("two matching candidates stand equally close to the player");
+            }
+            Ok(Some(by[0].1.clone()))
+        }
+        _ if w.quests.match_order => {
+            w.quests
+                .fill_used
+                .borrow_mut()
+                .insert(rules::ALIAS_MATCH_ORDER);
+            Ok(found.into_iter().next())
+        }
+        _ => Err("several candidates in the loaded area match: the game's choice is not established (--alias-match-order)"),
+    }
 }
 
 /// A searched reference alias's reference from what the search found: the
@@ -2021,12 +2375,16 @@ impl Facts for RunFacts<'_, '_> {
                 match self.w.quests.fill(&i, id)? {
                     Some(Fill::Record(k)) => Ok(Some(k)),
                     Some(Fill::Player) => Err("the alias holds the player"),
-                    None => match search_fill(self.data, self.cond, self.w, &i, id) {
-                        Some(found) if !i.collections.contains(&id) => {
-                            searched_reference(self.w, found)
+                    None if !i.collections.contains(&id) => {
+                        match searched_alias(self.data, self.cond, self.w, &i, id) {
+                            Some(r) => r,
+                            None => Err("the alias has no forced reference"),
                         }
-                        _ => Err("the alias has no forced reference"),
-                    },
+                    }
+                    None => {
+                        let _ = search_fill(self.data, self.cond, self.w, &i, id);
+                        Err("the alias has no forced reference")
+                    }
                 }
             }
         }
@@ -2285,7 +2643,10 @@ impl<'s> QuestHost<'s> {
     fn start_quest_jobs(&mut self, w: &mut World, o: ObjId, i: &Rc<QuestInfo>, skip: Option<i32>) {
         self.using(rules::QUEST_START);
         self.using(rules::QUEST_ORDER);
-        w.quests.state(i).running = Some(true);
+        let now = w.now[crate::world::Clock::Real as usize];
+        let s = w.quests.state(i);
+        s.running = Some(true);
+        s.started_at = Some(now);
         w.quests.log.push((o, Change::Started));
         let depth = w.quests.depth + 1;
         w.quests.queue.push_back(Job::Event {
@@ -2586,6 +2947,21 @@ impl<'s> QuestHost<'s> {
             "quest.start" => {
                 let (o, i) = self.info_of(w, c.receiver.as_ref())?;
                 self.using(rules::QUEST_START);
+                // A quest a story event starts refuses a script's Start
+                // (`quest_start_event_refused_al1_v1`).
+                if w.quests.start_event_refused
+                    && !w.quests.new_game_starting
+                    && stores_story_event(&i)
+                {
+                    self.using(rules::QUEST_START_EVENT_REFUSED_AL1);
+                    *w.quests
+                        .start_counts
+                        .entry(
+                            "Start refused: the quest's record stores a story event (ENAM)".into(),
+                        )
+                        .or_default() += 1;
+                    return Ok((Val::Bool(false), data::Answer::Value));
+                }
                 let s = w.quests.state(&i);
                 if s.open.is_some() {
                     return Err(OPEN);
@@ -2707,9 +3083,7 @@ impl<'s> QuestHost<'s> {
                                 });
                             }
                             if !i.collections.contains(&id) {
-                                if let Some(found) = search_fill(&self.data, &self.cond, w, &i, id)
-                                {
-                                    let r = searched_reference(w, found);
+                                if let Some(r) = searched_alias(&self.data, &self.cond, w, &i, id) {
                                     let used =
                                         std::mem::take(&mut *w.quests.fill_used.borrow_mut());
                                     for u in used.iter() {
@@ -2858,15 +3232,29 @@ impl QuestHost<'_> {
                     && u32::try_from(id).is_ok_and(|u| i.searched.contains_key(&u)) =>
             {
                 let u = u32::try_from(id).expect("checked");
+                if w.quests.match_loaded
+                    && i.search_flags
+                        .get(&u)
+                        .is_some_and(|f| f & ALIAS_IN_LOADED_AREA != 0)
+                {
+                    *w.quests
+                        .match_counts
+                        .entry("collection in the loaded area\topen: a collection searched in the loaded area is not measured".into())
+                        .or_default() += 1;
+                    return Err("a collection searched in the loaded area: not measured");
+                }
                 let found = search_fill(&self.data, &self.cond, w, i, u).expect("searched")?;
                 let used = std::mem::take(&mut *w.quests.fill_used.borrow_mut());
                 for r in used.iter() {
                     self.using(r);
                 }
                 w.quests.fill_used.borrow_mut().extend(used);
-                if w.quests.match_order {
-                    self.using(rules::ALIAS_MATCH_ORDER);
-                } else {
+                // Its order is not fixed (AL1: four new games, four orders
+                // of the same members): with several members, GetAt and a
+                // Find that finds stay open whatever the order switch says
+                // (`quest_collection_search_order_al1_v1`).
+                self.using(rules::COLLECTION_SEARCH_ORDER_AL1);
+                if found.len() > 1 {
                     w.quests
                         .match_unordered
                         .insert((bind::record_key(&i.key), id));
@@ -2944,7 +3332,7 @@ impl QuestHost<'_> {
             ("getat", Ok(_)) if unordered => {
                 Self::collection_count(
                     w,
-                    format!("{name}\tnot answered: the order of a searched collection is not established (--alias-match-order)"),
+                    format!("{name}\tnot answered: the order of a searched collection with several members is not fixed (AL1)"),
                 );
                 return None;
             }
@@ -2953,7 +3341,7 @@ impl QuestHost<'_> {
             {
                 Self::collection_count(
                     w,
-                    format!("{name}\tnot answered: the order of a searched collection is not established (--alias-match-order)"),
+                    format!("{name}\tnot answered: the order of a searched collection with several members is not fixed (AL1)"),
                 );
                 return None;
             }
@@ -3967,7 +4355,9 @@ pub fn start_new_game(
         }
         // Running from the scenario's first instant; started now.
         vm.world.quests.state(&i).running = Some(false);
+        vm.world.quests.new_game_starting = true;
         let r = start(vm, o);
+        vm.world.quests.new_game_starting = false;
         out.push((k, o, r));
     }
     Ok(out)

@@ -220,6 +220,9 @@ pub(super) fn stages(
             for (k, v) in &vm.world.quests.match_counts {
                 *c.entry(format!("alias search\t{k}")).or_default() += v;
             }
+            for (k, v) in &vm.world.quests.start_counts {
+                *c.entry(format!("quest start\t{k}")).or_default() += v;
+            }
             if then.alias_match {
                 for (k, v) in &vm.world.quests.collection_counts {
                     *c.entry(format!("collection alias\t{k}")).or_default() += v;

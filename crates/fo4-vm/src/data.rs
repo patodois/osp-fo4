@@ -455,6 +455,11 @@ impl<'s> DataHost<'s> {
         self.disabled_of(w, Some(o), k)
             .map(|d| (Val::Bool(d), Answer::Value))
     }
+    /// The objects whose state this run's own `Enable` (false) or `Disable`
+    /// (true) set.
+    pub fn run_disabled(&self) -> impl Iterator<Item = (ObjId, bool)> + '_ {
+        self.disabled.iter().map(|(o, d)| (*o, *d))
+    }
     /// `IsDisabled` of a reference: this run's own `Enable` or `Disable`
     /// of its handle `o`, else its enable parent chain or header flag.
     fn disabled_of(

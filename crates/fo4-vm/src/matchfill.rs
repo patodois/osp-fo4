@@ -8,19 +8,22 @@
 //!
 //! Every reading here is a pending rule behind `quest_run
 //! --alias-match-conditions` (`quest_alias_match_conditions_v1`), off by
-//! default; where several references match a reference alias, the game's
-//! choice (order, nearest, random) is not in the data, and only
+//! default; where several references match a reference alias without the
+//! "Closest" bit, the game's choice is not in the data, and only
 //! `--alias-match-order` (`quest_alias_match_placement_order_v1`, pending)
-//! picks the first in placement order. Nothing is measured in the running
-//! game.
+//! picks the first in placement order.
 //!
-//! What the search does not read, each stated in the rule: the alias flag
-//! bits (FNAM) that restrict the search to a loaded area or to the closest
-//! reference, or allow disabled, dead or reserved references (which bit is
-//! which is not established); references other aliases hold; a
-//! reference's enable parent. A candidate whose own record flag 0x800
-//! (initially disabled) is set and whose conditions hold leaves the search
-//! open.
+//! The alias flag bits (`FNAM`) are read as UESP's alias `FNAM` table
+//! gives them (`crate::quest::ALIAS_OPTIONAL` and the rest). AL1 measured
+//! two of them in the running game: "In Loaded Area" and "Closest"
+//! (`quest_alias_loaded_area_al1_v1`, `quest_alias_closest_al1_v1`,
+//! `--alias-match-loaded`, `crate::quest::loaded_search`). "Allow
+//! Disabled" is read only behind `--alias-match-allow-disabled`
+//! ([`allow_disabled_left_out`], `quest_alias_allow_disabled_v1`, pending:
+//! a model found after AL1). Not read: dead or reserved references,
+//! references other aliases hold. Without that switch a candidate whose
+//! own record flag 0x800 (initially disabled) is set and whose conditions
+//! hold leaves the search open.
 use crate::{bind, cond, cond::Facts, rules};
 use fo4_core::Budget;
 use fo4_plugin::{
@@ -49,6 +52,8 @@ pub struct MatchIndex {
     pub refs: Vec<FormKey>,
     /// Whether each reference's own record flag 0x800 is set.
     pub disabled: Vec<bool>,
+    /// Whether each reference stores an enable parent (`XESP`).
+    pub parented: Vec<bool>,
     /// The references of each base (`NAME`), by index into `refs`.
     pub by_base: HashMap<FormKey, Vec<u32>>,
     /// The bases whose keywords (`keyword::of_base`) hold each keyword.
@@ -97,12 +102,14 @@ impl MatchIndex {
             let i = ix.refs.len() as u32;
             let mut types = Vec::new();
             let mut base = None;
+            let mut parented = false;
             for s in &r.subrecords {
                 let d = r.data(s);
                 match &s.signature {
                     b"NAME" if d.len() == 4 => {
                         base = word(&r, plugin, s, u32::from_le_bytes([d[0], d[1], d[2], d[3]]));
                     }
+                    b"XESP" => parented = true,
                     b"XLRT" => {
                         for c in d.as_chunks::<4>().0 {
                             if let Some(t) = word(&r, plugin, s, u32::from_le_bytes(*c)) {
@@ -115,6 +122,7 @@ impl MatchIndex {
             }
             ix.refs.push(k.clone());
             ix.disabled.push(r.flags & INITIALLY_DISABLED != 0);
+            ix.parented.push(parented);
             at.insert(k.clone(), i);
             if let Some(base) = base {
                 ix.by_base.entry(base).or_default().push(i);
@@ -323,33 +331,82 @@ impl Tried {
     }
 }
 
-/// Tries every candidate the list's narrowest required condition (a base,
-/// a keyword or a ref type) leaves as the subject of the list
-/// (`quest_alias_match_conditions_v1`); `facts` gets each candidate through
-/// [`Facts::set_fill_candidate`]. `Err`: no condition narrows the search,
-/// or these facts cannot try a candidate.
-pub fn try_all(
+/// Whether the allow-disabled reading (`quest_alias_allow_disabled_v1`,
+/// pending) leaves candidate `i` out of a search: the alias's `FNAM`
+/// `flags` lack "Allow Disabled" (0x80), the reference's own flag 0x800 is
+/// set, it stores no enable parent and its key is not in `enabled` (the
+/// references the run enabled).
+pub fn allow_disabled_left_out(
+    ix: &MatchIndex,
+    i: u32,
+    flags: u32,
+    enabled: &BTreeSet<String>,
+) -> bool {
+    let i = i as usize;
+    flags & ALLOW_DISABLED == 0
+        && ix.disabled[i]
+        && !ix.parented[i]
+        && !enabled.contains(&bind::record_key(&ix.refs[i]))
+}
+
+/// Alias `FNAM` bit "Allow Disabled" (UESP's alias `FNAM` table).
+pub const ALLOW_DISABLED: u32 = 0x80;
+
+/// A search's answer under the allow-disabled reading
+/// (`quest_alias_allow_disabled_v1`): with the alias's "Allow Disabled" bit
+/// an initially disabled match fills as any other, in placement order
+/// (`at` gives a reference's index); without it, as [`Tried::found`].
+pub fn found_allow_disabled(mut t: Tried, flags: u32, at: impl Fn(&FormKey) -> usize) -> Found {
+    if flags & ALLOW_DISABLED != 0 && !t.disabled.is_empty() {
+        let mut all: Vec<(usize, FormKey)> = t
+            .found
+            .drain(..)
+            .chain(t.disabled.drain(..))
+            .map(|k| (at(&k), k))
+            .collect();
+        all.sort();
+        t.found = all.into_iter().map(|(_, k)| k).collect();
+    }
+    t.found()
+}
+
+/// The candidates of a search: the placed references the list's narrowest
+/// required condition (a base, a keyword or a ref type) leaves, by index in
+/// placement order, with that condition's function. `Err` when no
+/// condition narrows the search.
+pub fn candidates(
     ix: &MatchIndex,
     list: &[Condition],
+    ctx: Context<'_>,
+    file: &str,
+) -> Result<(Vec<u32>, u16), &'static str> {
+    let mut cands: Option<(Vec<u32>, u16)> = None;
+    for c in required(list) {
+        if let Some(v) = ix.narrow(&c.ctda, ctx, file) {
+            if cands.as_ref().is_none_or(|x| v.len() < x.0.len()) {
+                cands = Some((v, c.ctda.function));
+            }
+        }
+    }
+    cands.ok_or("no condition that must hold narrows the search (a base, a keyword or a ref type)")
+}
+
+/// Tries the given candidates (indexes into [`MatchIndex::refs`]) as the
+/// subject of the list (`quest_alias_match_conditions_v1`); `facts` gets
+/// each candidate through [`Facts::set_fill_candidate`]. `Err`: these
+/// facts cannot try a candidate.
+pub fn try_candidates(
+    ix: &MatchIndex,
+    list: &[Condition],
+    cands: &[u32],
     ctx: Context<'_>,
     file: &str,
     facts: &mut dyn Facts,
     used: &mut BTreeSet<&'static str>,
 ) -> Result<Tried, &'static str> {
     used.insert(rules::ALIAS_MATCH_CONDITIONS);
-    let mut cands: Option<Vec<u32>> = None;
-    for c in required(list) {
-        if let Some(v) = ix.narrow(&c.ctda, ctx, file) {
-            if cands.as_ref().is_none_or(|x| v.len() < x.len()) {
-                cands = Some(v);
-            }
-        }
-    }
-    let cands = cands.ok_or(
-        "no condition that must hold narrows the search (a base, a keyword or a ref type)",
-    )?;
     let mut out = Tried::default();
-    for i in cands {
+    for &i in cands {
         let k = ix.refs[i as usize].clone();
         if !facts.set_fill_candidate(Some(k.clone())) {
             return Err("these facts cannot try a candidate");
@@ -370,6 +427,24 @@ pub fn try_all(
     }
     facts.set_fill_candidate(None);
     Ok(out)
+}
+
+/// Tries every candidate the list's narrowest required condition (a base,
+/// a keyword or a ref type) leaves as the subject of the list
+/// (`quest_alias_match_conditions_v1`); `facts` gets each candidate through
+/// [`Facts::set_fill_candidate`]. `Err`: no condition narrows the search,
+/// or these facts cannot try a candidate.
+pub fn try_all(
+    ix: &MatchIndex,
+    list: &[Condition],
+    ctx: Context<'_>,
+    file: &str,
+    facts: &mut dyn Facts,
+    used: &mut BTreeSet<&'static str>,
+) -> Result<Tried, &'static str> {
+    used.insert(rules::ALIAS_MATCH_CONDITIONS);
+    let (cands, _) = candidates(ix, list, ctx, file)?;
+    try_candidates(ix, list, &cands, ctx, file, facts, used)
 }
 
 /// [`try_all`]'s answer ([`Tried::found`]).

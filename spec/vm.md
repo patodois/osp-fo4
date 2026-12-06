@@ -2016,12 +2016,56 @@ as the subject of its conditions:
 - a reference alias holds the one match, nothing when none matches; a
   collection all matches; any open candidate, or an initially disabled one
   (record flag 0x800) that matches, leaves the alias open;
-- several matches of a reference alias are open: the game's choice (order,
-  nearness, chance) is not in the data. `--alias-match-order`
-  (`quest_alias_match_placement_order_v1`, off by default) takes the first
-  in placement order and gives a searched collection placement order for
-  `GetAt` and `Find`; without it those two stay open (a `Find` that does
-  not find answers -1).
+- several matches of a reference alias are open: the game's choice is not
+  in the data (the Creation Kit wiki's Quest Alias Tab says that without
+  "Closest" the game picks at random). `--alias-match-order`
+  (`quest_alias_match_placement_order_v1`, pending, off by default) takes
+  the first in placement order;
+- a searched collection with several members answers `GetCount` and its
+  set (a `Find` that does not find answers -1), while `GetAt` and a `Find`
+  that finds stay open whatever `--alias-match-order` says: AL1 measured
+  the order not fixed (four new games, four orders of the same 37 members;
+  `quest_collection_search_order_al1_v1`, supported, on with the search).
+
+The alias's flag word (`FNAM`) is read as UESP's alias `FNAM` table gives
+it (`https://en.uesp.net/wiki/Skyrim_Mod:Mod_File_Format/QUST`; the
+Skyrim Creation Kit wiki's Quest Alias Tab,
+`https://ck.uesp.net/wiki/Quest_Alias_Tab`, says what each box does):
+0x2 Optional, 0x20 In Loaded Area, 0x80 Allow Disabled, 0x2000 Closest
+(`crate::quest::ALIAS_*`). Of the 209 searched reference aliases 145 carry
+0x20 and 10 carry 0x20 with 0x2000; of the 32 collections 19 carry 0x20; 6
+reference aliases carry 0x80.
+
+- `--alias-match-loaded` (with `--alias-match-conditions`;
+  `quest_alias_loaded_area_al1_v1` and `quest_alias_closest_al1_v1`,
+  supported by AL1, off by default; `crate::quest::loaded_search`): a
+  searched reference alias with 0x20 is filled from the candidates that
+  stood, when its quest started, in the loaded area about the player (the
+  player's interior cell; in a worldspace the exterior grid squares within
+  2 of the player's, `crate::track::loaded_area`, the wiki's 5x5 cells);
+  the player's place is the run's track, a candidate's its stored position
+  (open when the run or the caller may have moved it). None there and none
+  come near since: an optional alias holds nothing (AL1: empty at t0, t60
+  and t300 of a new game with no candidate loaded), a required one is open;
+  a candidate that came near after the start leaves it open (AL1 saw such
+  an alias fill itself later; when is not measured). One loaded match is
+  held; with 0x2000 the closest of several (AL1, 2 positions: 37 and 58
+  units, where the engine's first among the loaded stood 576 and 336 units
+  away); without it several are the pending order's. A searched collection
+  with 0x20 stays open (not measured).
+- `--alias-match-allow-disabled` (with `--alias-match-conditions`;
+  `quest_alias_allow_disabled_v1`, pending, a model found after seeing
+  AL1's data): without 0x80 a search leaves out a candidate whose own flag
+  0x800 is set, that stores no enable parent and that the run did not
+  enable (the wiki: unchecked, the alias does not fill with a disabled
+  reference); with 0x80 such a candidate fills as any other; a disabled
+  candidate with an enable parent still leaves the search open. This is
+  what resolves the one add-on collection the search left open (2
+  candidates of a templated base, both initially disabled with no enable
+  parent, besides the 2 references the game held): rules 0x20 and 0x2000
+  do not touch it (its alias carries only 0x2), so without this reading it
+  stays open. Census section 8 counts what the reading changes at a new
+  game.
 
 At a new game (section 7; candidates are the 1,792,290 winning placed
 references) the search gives 48 reference aliases one match, 6 none and 2
@@ -2032,11 +2076,11 @@ distance, 426, 277, 449 and others). Collections: 2 one match, 2 several,
 `GetReference` reads reach the search: 4 get none, 51 stay open with its
 reasons; one more fragment completes.
 
-Not read, each a reason the rule may be wrong: the flag bits (`FNAM`) that
-restrict the search to the loaded area or the closest reference, or allow
-disabled, dead or reserved references (which bit is which is not
-established); references other aliases hold; enable parents; when the fill
-happens (here: when first read, kept for the run). Every output that uses
+Not read, each a reason the rule may be wrong: the flag bits for dead or
+reserved references; references other aliases hold; enable parents
+(beyond the allow-disabled reading's test of their presence); when the fill
+happens (here: when first read, kept for the run; with `--alias-match-loaded`,
+from where the player stood when the quest started). Every output that uses
 a search names the rule (`alias search` lines of the census, the run's
 rules).
 
@@ -3231,7 +3275,11 @@ before. The play mode's elevator ride: `spec/play.md`, The elevator ride.
 | `--alias-created-refs` | a created alias holds one run-only reference while its quest runs (no record, no scripts, alive until killed) | `quest_alias_created_reference_v1` |
 | `--alias-external` | an alias filled from another quest's alias holds what that alias holds whenever it is read | `quest_alias_external_live_v1` |
 | `--alias-match-conditions` | an alias storing only conditions holds the placed references whose conditions hold, each tried as the subject | `quest_alias_match_conditions_v1` |
-| `--alias-match-order` | of several matches the first in placement order; a searched collection in placement order | `quest_alias_match_placement_order_v1` |
+| `--alias-match-order` | of several matches of a reference alias the first in placement order (a searched collection's order stays open) | `quest_alias_match_placement_order_v1` |
+| `--alias-match-loaded` | a searched reference alias with the In Loaded Area bit holds only a candidate in the loaded area when its quest started, with the Closest bit the closest (AL1) | `quest_alias_loaded_area_al1_v1`, `quest_alias_closest_al1_v1` |
+| `--alias-match-allow-disabled` | without the Allow Disabled bit a search leaves out an initially disabled candidate with no enable parent the run did not enable | `quest_alias_allow_disabled_v1` |
+| `--quest-start-event-refused` | a script's `Start` on a quest whose record stores a story event (`ENAM`) returns false and starts nothing (AL1) | `quest_start_event_refused_al1_v1` |
+| `--global-constant-refused` | a script's `SetValue` on a global with record flag 0x40 changes nothing (AL1; the console's `set` is outside the engine) | `vm_global_constant_set_refused_al1_v1` |
 | `--line-script-events` | a line the run plays delivers its begin and end to the scripts its record attaches of its own | `dialogue_line_script_events_v1` |
 | `--sit-end-walk UNITS` (with `--sit-events`) | the player's sit ends, as a get-up, when the track takes the player farther than UNITS from the furniture's stored position | `vm_sit_ended_by_track_v1` |
 | `--sit-end-walk-events UNITS` (with `--activate-furniture-events`) | only the player's sit a script's activation with events brought ends, as a get-up, when the track takes the player farther than UNITS from the furniture's stored position; looked at also before each caller or input action | `vm_sit_events_activation_ended_by_track_v1` |

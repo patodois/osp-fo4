@@ -2,6 +2,7 @@
 //! `fo4_pex` structures, which [`Script::from_pex`] copies. No game data.
 use super::*;
 
+mod al1;
 mod anim;
 mod avs;
 mod c1;

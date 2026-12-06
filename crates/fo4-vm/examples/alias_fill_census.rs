@@ -96,7 +96,7 @@ const ENGINE_FILLS: [(&str, &str); 12] = [
     ("from a location alias (ALFA), any other location", "not filled: the location alias is not filled"),
     ("created at run time (ALCO)", "--alias-created-refs (quest_alias_created_reference_v1), reference aliases only"),
     ("an alias of another quest (ALEQ)", "--alias-external (quest_alias_external_live_v1), reference aliases only"),
-    ("by conditions only (CTDA), or a display name and conditions", "--alias-match-conditions (quest_alias_match_conditions_v1); several matches with --alias-match-order (quest_alias_match_placement_order_v1)"),
+    ("by conditions only (CTDA), or a display name and conditions", "--alias-match-conditions (quest_alias_match_conditions_v1); several matches with --alias-match-order (quest_alias_match_placement_order_v1); the In Loaded Area and Closest bits with --alias-match-loaded (quest_alias_loaded_area_al1_v1, quest_alias_closest_al1_v1); a collection's order never (quest_collection_search_order_al1_v1)"),
     ("conditions and an alias index (ALFI), counted as conditions only in section 1", "not filled: what the index means is not established"),
     ("from the story event (ALFE)", "not filled: the story event's data is not modelled"),
     ("linked to another alias (ALNA)", "not filled: what the link means is not established"),
@@ -281,6 +281,13 @@ fn run() -> Result<(), E> {
     // 7: the references a search tries, and the new-game facts it tries
     // them with (every state function on).
     let ix = std::rc::Rc::new(fo4_vm::matchfill::MatchIndex::read(&store, &b));
+    let at: std::collections::HashMap<FormKey, u32> = ix
+        .refs
+        .iter()
+        .enumerate()
+        .map(|(i, k)| (k.clone(), i as u32))
+        .collect();
+    let none_enabled = BTreeSet::new();
     c.insert(
         "7 placed references a search tries".into(),
         ix.refs.len() as u64,
@@ -309,6 +316,29 @@ fn run() -> Result<(), E> {
             bump(&mut c, "1 quests that do not read");
             continue;
         };
+        // 9: the story event a quest's record stores (ENAM, not all zero;
+        // quest_start_event_refused_al1_v1), against its start-game bit.
+        let event = q.event.is_some_and(|e| e != [0; 4]);
+        let start_game = q
+            .general
+            .as_ref()
+            .is_some_and(|g| g.flags & fo4_vm::quest::START_GAME_ENABLED != 0);
+        bump(
+            &mut c,
+            format!(
+                "9 quests by story event (ENAM) and start-game bit\t{}\t{}",
+                if event {
+                    "a story event"
+                } else {
+                    "no story event"
+                },
+                if start_game {
+                    "start-game"
+                } else {
+                    "not start-game"
+                }
+            ),
+        );
         let forced_location = |id: i32| -> Option<FormKey> {
             q.aliases
                 .iter()
@@ -587,7 +617,7 @@ fn run() -> Result<(), E> {
                         t.open.len()
                     );
                 }
-                let outcome = match &found {
+                let outcome_of = |found: &fo4_vm::matchfill::Found| match found {
                     Ok(v) => match (kind, v.len()) {
                         (_, 0) => "no reference matches".to_string(),
                         (_, 1) => "one reference matches".to_string(),
@@ -599,6 +629,45 @@ fn run() -> Result<(), E> {
                     },
                     Err(why) => format!("open: {why}"),
                 };
+                let outcome = outcome_of(&found);
+                // 8: the same search under the allow-disabled reading
+                // (quest_alias_allow_disabled_v1, pending), at a new game.
+                let allowed = tried.as_ref().map_err(|e| *e).and_then(|t| {
+                    let mut t = t.clone();
+                    let out = |k: &FormKey| {
+                        at.get(k).is_some_and(|i| {
+                            fo4_vm::matchfill::allow_disabled_left_out(
+                                &ix,
+                                *i,
+                                al.flags,
+                                &none_enabled,
+                            )
+                        })
+                    };
+                    t.open.retain(|(k, _)| !out(k));
+                    t.disabled.retain(|k| !out(k));
+                    fo4_vm::matchfill::found_allow_disabled(t, al.flags, |k| {
+                        at.get(k).map_or(usize::MAX, |i| *i as usize)
+                    })
+                });
+                let allowed_outcome = outcome_of(&allowed);
+                bump(
+                    &mut c,
+                    format!("8 searched aliases at a new game, the allow-disabled reading\t{kind}\t{allowed_outcome}"),
+                );
+                if allowed != found {
+                    bump(
+                        &mut c,
+                        format!("8 searched aliases the allow-disabled reading changes\t{kind}\t{outcome}\tto {allowed_outcome}"),
+                    );
+                    let _ = writeln!(
+                        names,
+                        "### {label}: under the allow-disabled reading {allowed_outcome}: {:?}",
+                        allowed
+                            .as_ref()
+                            .map(|v| v.iter().map(record_key).collect::<Vec<_>>())
+                    );
+                }
                 bump(
                     &mut c,
                     format!("7 searched aliases at a new game\t{kind}\t{outcome}"),
@@ -658,7 +727,7 @@ fn run() -> Result<(), E> {
         c.insert(format!("6 fill kinds the engine fills\t{k}\t{how}"), 1);
     }
     let mut out = String::from(
-        "# alias_fill_census: kinds and counts only (spec/vm.md, Alias fills from repeated and placed rows). Sections: 1 reference and collection aliases of every winning quest by fill and what the existing readings give;\n# 2 aliases filled from a forced location by a ref type: placed references carrying the type, by how they are tied to the location, against the special reference list; 3 placed references carrying XLRT; 4 flag bits of the aliases the list does not resolve to one row;\n# 5 the aliases a search over placed references fills (conditions and no other fill value): their conditions by function and run-on word, and their flag bits;\n# 6 which fill kinds the engine fills, by switch (a table, 1 each); 7 what the search gives each at a new game (quest_alias_match_conditions_v1, every state function on).\n",
+        "# alias_fill_census: kinds and counts only (spec/vm.md, Alias fills from repeated and placed rows). Sections: 1 reference and collection aliases of every winning quest by fill and what the existing readings give;\n# 2 aliases filled from a forced location by a ref type: placed references carrying the type, by how they are tied to the location, against the special reference list; 3 placed references carrying XLRT; 4 flag bits of the aliases the list does not resolve to one row;\n# 5 the aliases a search over placed references fills (conditions and no other fill value): their conditions by function and run-on word, and their flag bits;\n# 6 which fill kinds the engine fills, by switch (a table, 1 each); 7 what the search gives each at a new game (quest_alias_match_conditions_v1, every state function on);\n# 8 the same under the allow-disabled reading (quest_alias_allow_disabled_v1, pending: an alias without FNAM bit 0x80 leaves out an initially disabled reference with no enable parent); 9 quests by the story event their record stores (ENAM) and their start-game bit.\n",
     );
     for (k, v) in &c {
         let _ = writeln!(out, "{v}\t{k}");

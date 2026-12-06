@@ -104,10 +104,16 @@ does not occur in this data: no subrecord follows CNAM inside an entry.
 
 ## What is not known
 
-- The meaning of every flag bit (DNAM, INDX, QSDT, QOBJ FNAM, QSTA, alias
-  FNAM), of DNAM byte 3 and the u32 at 8, of INDX byte 3, of ALCA's high
-  half, ALCL, ALCC, ALNT, ALMI, ALFE and ALFD; of ENAM, only the code
-  `SCPT` is read (`sm_script_event_v1`).
+- The meaning of every flag bit (DNAM, INDX, QSDT, QOBJ FNAM, QSTA), of
+  DNAM byte 3 and the u32 at 8, of INDX byte 3, of ALCA's high half, ALCL,
+  ALCC, ALNT, ALMI, ALFE and ALFD; of ENAM, only the code `SCPT` is read
+  (`sm_script_event_v1`) and whether it is stored at all (a quest a story
+  event starts: `quest_start_event_refused_al1_v1`; 990 of 1,905 quests
+  store one, none of them a start-game quest). Alias FNAM bits are read
+  from UESP's table (0x2 Optional, 0x20 In Loaded Area, 0x80 Allow
+  Disabled, 0x2000 Closest; `https://en.uesp.net/wiki/Skyrim_Mod:Mod_File_Format/QUST`)
+  only by the search's readings (spec/vm.md, Alias fills by search); the
+  other bits are not.
 - What starts a quest that is not flagged to start: the story manager
   nodes and the starting call sites of the compiled scripts are counted in
   [story-manager.md](story-manager.md); 62 of the 1,448 such quests have

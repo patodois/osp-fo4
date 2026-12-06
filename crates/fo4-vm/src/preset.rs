@@ -79,6 +79,8 @@ const DAMAGE: &str = "damage";
 const STATE: &str = "conditions state step";
 const C1: &str = "C1 readings";
 const BASES: &str = "base readings";
+const SEARCH: &str = "alias search";
+const QUESTS: &str = "quest starts and globals";
 
 /// Every switch the preset reads. A test keeps it whole against the
 /// models' own tables (`invstore`, `damage`, `cond`).
@@ -440,6 +442,49 @@ pub const ENTRIES: &[Entry] = &[
         base: true,
         ..e("--dead-state", BASES, &[rules::DEAD_STATE], &[])
     },
+    // The alias search (`crate::matchfill`) and AL1's readings of it.
+    e(
+        "--alias-match-conditions",
+        SEARCH,
+        &[
+            rules::ALIAS_MATCH_CONDITIONS,
+            rules::COND_FN_561,
+            rules::COND_FN_562,
+            rules::COLLECTION_SEARCH_ORDER_AL1,
+        ],
+        &[],
+    ),
+    e(
+        "--alias-match-order",
+        SEARCH,
+        &[rules::ALIAS_MATCH_ORDER],
+        &["--alias-match-conditions"],
+    ),
+    e(
+        "--alias-match-loaded",
+        SEARCH,
+        &[rules::ALIAS_LOADED_AREA_AL1, rules::ALIAS_CLOSEST_AL1],
+        &["--alias-match-conditions"],
+    ),
+    e(
+        "--alias-match-allow-disabled",
+        SEARCH,
+        &[rules::ALIAS_ALLOW_DISABLED],
+        &["--alias-match-conditions"],
+    ),
+    // AL1's quest starts and globals (`crate::quest`, `crate::runstate`).
+    e(
+        "--quest-start-event-refused",
+        QUESTS,
+        &[rules::QUEST_START_EVENT_REFUSED_AL1],
+        &[],
+    ),
+    e(
+        "--global-constant-refused",
+        QUESTS,
+        &[rules::GLOBAL_CONSTANT_REFUSED_AL1],
+        &[],
+    ),
 ];
 
 /// Switch families whose every rule is pending (the effect and perk

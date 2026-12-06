@@ -242,6 +242,8 @@ pub(super) fn new_game(
         (then.combat_natives, "IsInCombat and GetCombatState answered from the run's combat states (--combat-state-natives)"),
         (then.global_values, "a global the run sets answers its new value (--global-values)"),
         (then.global_value_undetermined, "a global set to an undetermined value answers undetermined until a known value is set (--global-value-undetermined)"),
+        (then.global_constant_refused, "a script's SetValue on a constant global changes nothing (--global-constant-refused)"),
+        (then.quest_start_event_refused, "a script's Start on a quest whose record stores a story event returns false and starts nothing (--quest-start-event-refused)"),
         (then.lock_state, "IsLocked answers the run's Lock calls, before any whether the record stores a lock (--lock-state)"),
         (then.activation_state, "IsActivationBlocked answers the run's BlockActivation calls, false before any (--activation-state)"),
         (!then.item_counts.is_empty(), "the caller assumes item counts (--assume-item-count)"),
@@ -324,6 +326,8 @@ pub(super) fn new_game(
         rec.sequences = then.timeline_sequences;
     }
     vm.world.runstate.globals = then.global_values;
+    vm.world.runstate.constant_refused = then.global_constant_refused;
+    vm.world.quests.start_event_refused = then.quest_start_event_refused;
     vm.world.runstate.undetermined_values = then.global_value_undetermined;
     vm.world.runstate.locks = then.lock_state;
     vm.world.runstate.activation = then.activation_state;
@@ -655,6 +659,8 @@ pub(super) fn new_game(
     if then.alias_match {
         vm.world.quests.matcher = Some(Rc::new(crate::matchfill::MatchIndex::read(store, &b)));
         vm.world.quests.match_order = then.alias_match_order;
+        vm.world.quests.match_loaded = then.alias_match_loaded;
+        vm.world.quests.match_allow_disabled = then.alias_match_allow_disabled;
     }
     // Dialogue outside scenes.
     let t = then.talk;
@@ -1052,6 +1058,9 @@ pub(super) fn new_game(
     }
     for (k, v) in &vm.world.quests.match_counts {
         *c.entry(format!("alias search\t{k}")).or_default() += v;
+    }
+    for (k, v) in &vm.world.quests.start_counts {
+        *c.entry(format!("quest start\t{k}")).or_default() += v;
     }
     if then.av_store && !then.census_run_state {
         for (k, v) in &vm.world.runstate.counts {
@@ -2537,7 +2546,7 @@ pub(super) fn items_report(
 
 /// The state readings of a new-game run that the stage sweep also takes
 /// (each fresh interpreter starts with them), with their census lines.
-pub(super) fn sweep_state_switches(then: &Then) -> [(bool, &'static str); 15] {
+pub(super) fn sweep_state_switches(then: &Then) -> [(bool, &'static str); 17] {
     [
         (then.player_base_object, "the player's base object natives answer the caller's player base (--player-base-object)"),
         (then.global_values, "a global the run sets answers its new value (--global-values)"),
@@ -2554,6 +2563,8 @@ pub(super) fn sweep_state_switches(then: &Then) -> [(bool, &'static str); 15] {
         (then.dead_state, "IsDead on an actor the run killed answers true (--dead-state)"),
         (then.collection_fills, "a collection alias holds the distinct references of its location's rows (--collection-location-refs)"),
         (then.collection_unfilled_empty, "a collection alias that stores no fill data starts empty (--collection-unfilled-empty)"),
+        (then.quest_start_event_refused, "a script's Start on a quest whose record stores a story event returns false and starts nothing (--quest-start-event-refused)"),
+        (then.global_constant_refused, "a script's SetValue on a constant global changes nothing (--global-constant-refused)"),
     ]
 }
 
@@ -2564,7 +2575,13 @@ pub(super) fn match_switch_lines(then: &Then) -> Vec<&'static str> {
         v.push("switch: an alias storing only conditions holds the placed references whose conditions hold with each tried as the subject (--alias-match-conditions)");
     }
     if then.alias_match_order {
-        v.push("switch: of several matching references a searched reference alias holds the first in placement order, and a searched collection keeps placement order (--alias-match-order)");
+        v.push("switch: of several matching references a searched reference alias holds the first in placement order (--alias-match-order)");
+    }
+    if then.alias_match_loaded {
+        v.push("switch: a searched reference alias with the In Loaded Area bit holds only a candidate in the loaded area about the player when its quest started, with the Closest bit the closest (--alias-match-loaded)");
+    }
+    if then.alias_match_allow_disabled {
+        v.push("switch: a search whose alias lacks the Allow Disabled bit leaves out an initially disabled candidate with no enable parent the run did not enable (--alias-match-allow-disabled)");
     }
     v
 }
@@ -2625,6 +2642,8 @@ pub(super) fn sweep_aliases(vm: &mut Vm<'_>, then: &Then, a: &SweepAliases) {
     vm.world.quests.external_fills = then.alias_external;
     vm.world.quests.matcher = a.matcher.clone();
     vm.world.quests.match_order = then.alias_match_order;
+    vm.world.quests.match_loaded = then.alias_match_loaded;
+    vm.world.quests.match_allow_disabled = then.alias_match_allow_disabled;
 }
 
 /// Applies [`sweep_state_switches`]' readings to a fresh interpreter of
@@ -2634,6 +2653,8 @@ pub(super) fn sweep_state_readings(vm: &mut Vm<'_>, then: &Then, base_object: Op
         vm.world.player_base_object = base_object;
     }
     vm.world.runstate.globals = then.global_values;
+    vm.world.runstate.constant_refused = then.global_constant_refused;
+    vm.world.quests.start_event_refused = then.quest_start_event_refused;
     vm.world.runstate.undetermined_values = then.global_value_undetermined;
     vm.world.runstate.locks = then.lock_state;
     vm.world.runstate.activation = then.activation_state;

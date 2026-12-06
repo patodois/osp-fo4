@@ -598,7 +598,9 @@ fn the_measured_rules_are_supported_and_listed_apart_from_the_pending() {
             .unwrap_or_else(|| panic!("{r} has no row"));
         let cols: Vec<&str> = row.split('\t').collect();
         assert_eq!(cols[5], "supported", "{r}");
-        let file = if rules::MEASURED_E2.contains(&r) {
+        let file = if rules::MEASURED_AL1.contains(&r) {
+            "al1-windows-2026-12-05.json"
+        } else if rules::MEASURED_E2.contains(&r) {
             "e2-windows-2026-12-05.json"
         } else if rules::MEASURED_AV1.contains(&r) {
             "av1-windows-2026-12-05.json"

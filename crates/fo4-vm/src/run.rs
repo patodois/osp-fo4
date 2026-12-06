@@ -357,6 +357,26 @@ pub struct Then {
     /// (`quest_alias_match_placement_order_v1`, `--alias-match-order`).
     pub alias_match: bool,
     pub alias_match_order: bool,
+    /// AL1's readings of the search: a searched reference alias with the
+    /// "In Loaded Area" bit holds only a candidate in the loaded area about
+    /// the player when its quest starts, with "Closest" the closest
+    /// (`quest_alias_loaded_area_al1_v1`, `quest_alias_closest_al1_v1`,
+    /// `--alias-match-loaded`, with `--alias-match-conditions`).
+    pub alias_match_loaded: bool,
+    /// A search whose alias lacks the "Allow Disabled" bit leaves out an
+    /// initially disabled candidate with no enable parent the run did not
+    /// enable (`quest_alias_allow_disabled_v1`, pending, a model found
+    /// after AL1; `--alias-match-allow-disabled`, with
+    /// `--alias-match-conditions`).
+    pub alias_match_allow_disabled: bool,
+    /// A script's `Quest.Start` on a quest whose record stores a story
+    /// event returns false (`quest_start_event_refused_al1_v1`,
+    /// `--quest-start-event-refused`).
+    pub quest_start_event_refused: bool,
+    /// A script's `SetValue` on a constant global changes nothing
+    /// (`vm_global_constant_set_refused_al1_v1`,
+    /// `--global-constant-refused`).
+    pub global_constant_refused: bool,
     /// A line's begin and end delivered to its own scripts
     /// (`dialogue_line_script_events_v1`, `--line-script-events`).
     pub line_script_events: bool,

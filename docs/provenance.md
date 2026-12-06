@@ -1182,3 +1182,19 @@ games' index). Which entry point index is which number is the caller's assumptio
 editor ids of the perks using each index and kept outside the repository. Nothing about what the game does with
 perks is measured; every use is a pending rule. No editor, definition file, other implementation, game executable
 or game run was opened or searched for.
+
+AL1 of the measuring repository (`results/al1-windows-2026-12-05.json` at commit 030c4b7, sha256 4647ec6c…,
+`docs/al1.md`) measured searched alias fills, quest starts and the epic-chance globals in the running game; the
+rules it supports cite it in [spec/hypotheses.tsv](../spec/hypotheses.tsv). The marks those rules read in the data
+come from public pages read through their wikis' MediaWiki API on 5 December 2026 (the pages refuse plain automated
+reads): UESP's Skyrim QUST page for the alias `FNAM` bits (0x2 Optional, 0x20 In Loaded Area, 0x80 Allow Disabled,
+0x2000 Closest) and the quest `ENAM` story event code (https://en.uesp.net/wiki/Skyrim_Mod:Mod_File_Format/QUST),
+UESP's GLOB page and record flags table for 0x40 on a global (https://en.uesp.net/wiki/Skyrim_Mod:Mod_File_Format/GLOB,
+https://en.uesp.net/wiki/Skyrim_Mod:Mod_File_Format), and the Skyrim Creation Kit wiki's Quest Alias Tab, Quest Data
+Tab, Start and SetValue pages (https://ck.uesp.net/wiki/Quest_Alias_Tab, https://ck.uesp.net/wiki/Quest_Data_Tab,
+https://ck.uesp.net/wiki/Start_-_Quest, https://ck.uesp.net/wiki/SetValue_-_GlobalVariable) for what each box does,
+the loaded area's 5x5 cells, that an event quest is started only by the story manager and that a constant global
+refuses `SetValue`. That Fallout 4 keeps the earlier game's bits and meanings is our reading, checked by AL1 where its
+cases reach and counted on the winning records (`alias_fill_census`). The allow-disabled reading
+(`quest_alias_allow_disabled_v1`) was written after seeing AL1's data and stays pending. No editor, definition file,
+other implementation, game executable or game run was opened or searched for.

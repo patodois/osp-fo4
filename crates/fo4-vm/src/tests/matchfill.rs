@@ -386,7 +386,7 @@ fn get_reference_answers_a_searched_alias_only_under_its_switch() {
 }
 
 #[test]
-fn a_searched_collection_counts_its_matches_and_keeps_their_order_open_without_its_switch() {
+fn a_searched_collection_counts_its_matches_and_keeps_their_order_open() {
     let s = store();
     let b = Budget::new(MAX);
     let mut l = super::quest::library();
@@ -426,10 +426,15 @@ fn a_searched_collection_counts_its_matches_and_keeps_their_order_open_without_i
         c(&mut vm, "find", vec![Val::Object(p5)]),
         Reply::Value(Val::Int(-1))
     ));
-    // With placement order.
-    vm.world.quests.match_unordered.clear();
+    // AL1 found the order not fixed: the order switch does not answer it
+    // (`quest_collection_search_order_al1_v1`).
     vm.world.quests.match_order = true;
-    assert!(
-        matches!(c(&mut vm, "getat", vec![Val::Int(0)]), Reply::Value(Val::Object(o)) if o == p1)
-    );
+    assert!(matches!(
+        c(&mut vm, "getat", vec![Val::Int(0)]),
+        Reply::Undetermined
+    ));
+    assert!(vm
+        .host
+        .rules()
+        .contains(&rules::COLLECTION_SEARCH_ORDER_AL1));
 }
