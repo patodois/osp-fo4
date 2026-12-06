@@ -2758,8 +2758,10 @@ mod enabled {
     /// Where the rows' process's output is kept for the next window of the
     /// same viewer and game files (since W2h): beside the viewer, one file
     /// (`fo4-view.waits-rows.txt`), its first line [`ROWS_KEPT_HEAD`] and
-    /// the key; a new key writes it again. `FO4_VIEW_WAITS_ROWS_KEPT=0`
-    /// keeps nothing (measurement).
+    /// the key; the process writes it ([`waits_rows_main`], beside and then
+    /// put in place, so a reader never sees half of it) and a new key
+    /// writes it again. `FO4_VIEW_WAITS_ROWS_KEPT=0` keeps and reads
+    /// nothing (measurement).
     pub fn rows_kept_path(exe: &std::path::Path) -> Option<std::path::PathBuf> {
         if std::env::var("FO4_VIEW_WAITS_ROWS_KEPT").is_ok_and(|v| v == "0") {
             return None;
@@ -2949,16 +2951,6 @@ mod enabled {
             ));
         }
         let text = String::from_utf8_lossy(&out.stdout);
-        // Since W2h: kept for the next window (written beside, then put in
-        // place, so a reader never sees half of it).
-        if let (Some(k), Some(path)) = (&key, &kept) {
-            let part = path.with_extension("txt.part");
-            let written = std::fs::write(&part, format!("{ROWS_KEPT_HEAD}{k}\n{text}"))
-                .and_then(|()| std::fs::rename(&part, path));
-            if let Err(e) = written {
-                println!("play: objective waits: the rows' output not kept ({e})");
-            }
-        }
         rows_and_table(&text, started, String::from_utf8_lossy(&out.stderr).trim())
     }
 
@@ -3080,15 +3072,36 @@ mod enabled {
         let m =
             fo4_core::Manifest::load(std::path::Path::new(manifest)).map_err(|e| e.to_string())?;
         let (rows, setters) = fo4_play::waits::build_rows_and_setters(&m)?;
+        let text = format!("{}{SETTERS_MARK}{setters}", rows.text());
         use std::io::Write as _;
         let mut out = std::io::stdout().lock();
-        out.write_all(rows.text().as_bytes())
-            .and_then(|()| out.write_all(SETTERS_MARK.as_bytes()))
-            .and_then(|()| out.write_all(setters.as_bytes()))
+        out.write_all(text.as_bytes())
             .and_then(|()| out.flush())
             .map_err(|e| e.to_string())?;
+        // Since W2h: kept beside this viewer for the next window of the
+        // same viewer and game files ([`rows_kept_path`]); run alone after
+        // a build it prepares the first window too.
+        let kept = std::env::current_exe().ok().and_then(|exe| {
+            let key = rows_inputs(&exe, manifest, &m)?;
+            Some((
+                rows_kept_path(&exe)?,
+                format!("{:016x}", fnv64(key.as_bytes())),
+            ))
+        });
+        let said = match kept {
+            Some((path, key)) => {
+                let part = path.with_extension("txt.part");
+                match std::fs::write(&part, format!("{ROWS_KEPT_HEAD}{key}\n{text}"))
+                    .and_then(|()| std::fs::rename(&part, &path))
+                {
+                    Ok(()) => format!("kept in {}", path.display()),
+                    Err(e) => format!("not kept: {e}"),
+                }
+            }
+            None => "not kept".to_string(),
+        };
         eprintln!(
-            "built in {:.2} s in a process of its own",
+            "built in {:.2} s in a process of its own, {said}",
             started.elapsed().as_secs_f64()
         );
         Ok(())
