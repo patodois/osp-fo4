@@ -214,10 +214,17 @@ pub const ENTRIES: &[Entry] = &[
                 rules::INVENTORY_MAX_COUNT_PICK_FIRST,
                 rules::INVENTORY_MAX_COUNT_CAP_AFTER,
                 rules::INVENTORY_MAX_COUNT_FIRST_GAVE,
+                rules::INVENTORY_MAX_COUNT_FIRST_FORMS,
             ],
             &["--item-list-max-count"],
         )
     },
+    e(
+        "--item-list-max-count-first-gave",
+        ITEMS,
+        &[rules::INVENTORY_MAX_COUNT_FIRST_GAVE_AM1],
+        &["--item-list-max-count"],
+    ),
     e(
         "--item-list-fields-no-effect",
         ITEMS,
@@ -258,6 +265,18 @@ pub const ENTRIES: &[Entry] = &[
         "--item-template-inventory-own",
         ITEMS,
         &[rules::INVENTORY_TEMPLATE_INVENTORY_OWN_C1],
+        &["--inventories"],
+    ),
+    e(
+        "--item-weapon-ammo-list",
+        ITEMS,
+        &[
+            rules::INVENTORY_WEAPON_AMMO_LIST_AM1,
+            rules::INVENTORY_WEAPON_AMMO_DIRECT_ONE_DRAW_AM1,
+            rules::INVENTORY_WEAPON_AMMO_LISTED_TWO_DRAWS_AM1,
+            rules::INVENTORY_WEAPON_AMMO_ACTOR_OWN,
+            rules::INVENTORY_WEAPON_AMMO_USE_ALL_UNTEMPLATED,
+        ],
         &["--inventories"],
     ),
     // The damage model (`crate::damage`).

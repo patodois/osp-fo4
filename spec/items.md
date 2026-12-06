@@ -20,14 +20,16 @@ behind its own switch, off by default.
 | `--item-entry-chance` | IT1: an LVLO entry's byte 10 as its chance of nothing (`inventory_leveled_entry_chance_it1_v1`). |
 | `--item-list-global` | IT1: LVLG's live value replaces LVLD (`inventory_leveled_global_it1_v1`). |
 | `--item-list-max-count` | IT1: LVLM on a use-all list of items gives the first M (`inventory_leveled_max_count_first_it1_v1`). |
-| `--item-list-max-count-open pick-first\|cap-after\|first-gave` | Pending, with the switch above: LVLM where entries may give nothing (`inventory_leveled_max_count_pick_first_v1`, `inventory_leveled_max_count_cap_after_v1`; `inventory_leveled_max_count_first_gave_v1`, found after C1's data). Without it such a list is open. |
+| `--item-list-max-count-open pick-first\|cap-after\|first-gave\|first-forms` | With the switch above: LVLM where entries may give nothing, outside AM1's measured first-gave. `pick-first`, `cap-after` and `first-gave` are refuted by AM1 and kept for old runs (`inventory_leveled_max_count_pick_first_v1`, `inventory_leveled_max_count_cap_after_v1`, `inventory_leveled_max_count_first_gave_v1`); `first-forms` is pending, fitted after AM1's data (`inventory_leveled_max_count_first_forms_v1`). Without it such a list is open. |
+| `--item-list-max-count-first-gave` | AM1, with `--item-list-max-count`: on a use-all LVLM list whose entries each give at most one form, the first M entries that gave something (`inventory_leveled_max_count_first_gave_am1_v1`). |
 | `--item-list-fields-no-effect` | IT1: LLKC and ONAM change no draw (`inventory_leveled_keyword_chance_name_it1_v1`). |
-| `--item-listed-weapon-ammo` | IT1: a listed weapon brings ammo of unknown kind and count; the holder's ammo counts are open (`inventory_listed_weapon_ammo_it1_v1`). |
+| `--item-listed-weapon-ammo` | Refuted by AM1, kept for old runs: a listed weapon brings ammo of unknown kind and count; the holder's ammo counts are open (`inventory_listed_weapon_ammo_it1_v1`). |
 | `--item-template-own` | IT1: a templated actor base without template flag 0x100 holds its own entries (`inventory_template_no_inventory_bit_own_it1_v1`). |
 | `--item-equip-settle` | Pending: `EquipItem`'s worn state is open for 1 s of the run's clock (`inventory_equip_settles_within_second_v1`). |
 | `--item-over-encumbered` | IT1: carried weight above carry weight is over-encumbered, and the play walker moves at 92.5 units a second (`inventory_over_encumbered_it1_v1`). |
-| `--item-weapon-own-ammo` | C1: a weapon given (by `AddItem` or a list) opens the count of the ammo its DNAM names; melee brings none; in place of `--item-listed-weapon-ammo` (`inventory_weapon_own_ammo_c1_v1`). |
+| `--item-weapon-own-ammo` | Refuted by AM1, kept for old runs: a weapon given (by `AddItem` or a list) opens the count of the ammo its DNAM names; melee brings none; in place of `--item-listed-weapon-ammo` (`inventory_weapon_own_ammo_c1_v1`). |
 | `--item-template-inventory-own` | C1: a templated actor base whose template flags hold 0x100 starts with its own entries and outfit; forms its record does not name are open (`inventory_template_inventory_bit_own_c1_v1`). |
+| `--item-weapon-ammo-list` | AM1: a weapon given brings draws of its ammunition list (WEAP `LNAM`) in the list's kind: one draw a unit given directly, two a weapon a list gives; no LNAM, no ammo. In place of the two switches above (`inventory_weapon_ammo_list_am1_v1`, `inventory_weapon_ammo_direct_one_draw_am1_v1`, `inventory_weapon_ammo_listed_two_draws_am1_v1`; the pending cases open, below). |
 
 The levels the model needs (leveled lists) come from the actor-value store
 (`--actor-values`, [actor-values.md](actor-values.md)). Without it every
@@ -163,6 +165,34 @@ templated weapon's ammo; a holder's starting weapons; the per-flag template
 records (TPTA) and the forms neither record names; pick first against cap after
 with a list global (C1's global was a constant).
 
+## AM1: what the game measured
+
+AM1 is published in the measuring repository at commit f7e6b98:
+`results/am1-windows-2026-12-06.json` (sha256 3ca895fd…), `docs/am1.md`, rows
+in `results/README.md`. Windows 10, game 1.10.163.0, a level-1 save, parts A
+and B (the pilot reported only). Its models were fixed before the runs; two
+models written after the data are reported, never judged. Every ammunition
+list AM1 drew had entries at level 1 only.
+
+| Rule (switch) | Status | What AM1 found |
+| --- | --- | --- |
+| `inventory_weapon_ammo_list_am1_v1` (`--item-weapon-ammo-list`) | supported | The ammo comes from the weapon's LNAM list, in the list's kind: two weapons whose list gives another kind than their DNAM got the list's kind (4 to 8 and 5 to 9 rounds, p 0.71 and 0.46; every own-kind model impossible). No LNAM, no ammo (3 of 3). An LNAM entry with byte 10 155 gave every draw (p 0.67). Measured on weapons with an object template whose list lacks the use-all flag (every list drawn had flags 3). |
+| `inventory_weapon_ammo_direct_one_draw_am1_v1` (same switch) | supported | One draw a unit given directly: to an empty container, 6 of 7 weapons, 200 gifts each (p 0.25 to 0.71); a gift of 2, two draws (p 0.76); to the player (40 gifts of each of two weapons, p 0.18 and 0.71) and to a placed actor (40, p 0.41); 100 containers whose record holds the weapon (p 0.08). |
+| `inventory_weapon_ammo_listed_two_draws_am1_v1` (same switch) | supported | Two independent draws a weapon a list gives: four single-weapon lists, 200 draws each (p 0.50, 0.58, 0.78, 0.93); 40 actors of each of two bases holding the weapon by a list (p 0.39, 0.50); 100 containers holding it by a list (p 0.56). An entry of more than one weapon is open (not measured). |
+| `inventory_weapon_ammo_use_all_untemplated_v1` | pending | The seventh direct weapon, without an object template and with a list whose flags are the use-all bit alone, gave no ammo in 200 of 200 although its list cannot give fewer than 40 rounds. One case cannot tell the two causes apart, so under the switch either one opens the list's forms. |
+| `inventory_weapon_ammo_actor_own_v1` | pending | Actors whose own record holds the weapon directly (40 of each of two bases) lean high: one draw p 0.0027 and 0.02; "the larger of two draws", fitted after the data, p 0.98 and 0.35. Under the switch the list's forms are open. A container's own weapon fits one draw. |
+| `inventory_leveled_max_count_first_gave_am1_v1` (`--item-list-max-count-first-gave`) | supported | C1's first-gave, fixed before the run, held where every entry gives at most one form: the list of single items with M 1 (p 0.66; pick-first and cap-after p 0), C1's list with M 2 (p 0.99 alone), IT1's constant-global list at console values 0 and 50 (p 0.41 and 0.41). Scoped to lists whose eligible entries each give at most one form and, with M above 1, share no form but with the last entry. |
+| `inventory_leveled_max_count_first_forms_v1` (`--item-list-max-count-open first-forms`) | pending, fitted after the data | M caps the distinct forms of a round: entries in record order until M forms are held; a nested entry of count N is N rounds of its list, each form joining if held or if a place is free. Fits all eight LVLM cases (p 0.85, 0.021, 0.66, 0.99) and the six global cases. Labelled; off unless named. |
+| `inventory_leveled_global_it1_v1` (`--item-list-global`) | supported (stands) | A global whose record is not constant, set by the probe to 0 and 50 and read back: its list gave 200 of 200 at 0 and 103 of 200 at 50 (p 0.67); the record's value and LVLD rejected. IT1's constant global set by the console's `set` to 0 and 50, read back, fit only the run-time value. IT1's rule stands; AM1 adds run-time values that are not the record's. (The pre-set LVLG claim reads "unexplained" only because the design tied it to some LVLM rule fitting every list.) |
+| `inventory_listed_weapon_ammo_it1_v1`, `inventory_weapon_own_ammo_c1_v1` | refuted | A direct gift brings ammo (against IT1's "none"); the kind is the list's, not DNAM's (against C1). Kept, off, for old runs. |
+| `inventory_leveled_max_count_pick_first_v1`, `_cap_after_v1`, `_first_gave_v1` | refuted | Pick-first and cap-after: p 0 in the single-form lists. First-gave as written: rejected in the two lists whose last entry is a nested pick-one list of count 3 and 2 (every pre-set rule failed there); it lives on, scoped, in the measured rule above. |
+
+Not verified by AM1: levels above 1; a weapon without an object template
+whose list lacks the use-all flag, or a templated one whose list has it;
+ammunition lists with flags other than 3; a weapon an outfit gives (open under
+the switch); list entries of more than one weapon; gifts above 2; LVLM lists
+whose earlier entries share a form; a global value that is not whole.
+
 ## AL1: the epic-chance global (LVSG)
 
 AL1 is published in the measuring repository at commit 030c4b7:
@@ -223,6 +253,25 @@ on:
   template reading alone, without the ammo one). Every ammo count is open
   in 25 containers and 64 actors with seed 1, from a weapon with an object
   template or a DNAM not read.
+- With AM1's readings in place of C1's ammo reading (`--item-entry-chance
+  --item-list-global --item-list-max-count --item-list-fields-no-effect
+  --item-template-own --item-template-inventory-own --item-weapon-ammo-list
+  --item-list-max-count-first-gave`, the measured preset's): containers
+  determined 987 without a seed and 3,746 with seed 1 (3,713 before); the
+  measured first-gave settles 33 of the 2,040 containers left open by LVLM
+  (2,007 stay open: their lists have a nested entry of several forms or
+  earlier entries that share a form); the pending `first-forms` reading
+  would settle all of them (5,753). Actors determined 662 without a seed
+  and 754 with seed 1 (749 before). Ammo, seed 1: actors holding ammo with
+  every ammo count determined 651 (43 before), with an ammo form open 3,751
+  (4,303 before); containers 284 (270) and 4,575 (4,567); no holder has
+  every ammo count open (25 containers and 64 actors before). 339 actors
+  hold a weapon directly in their own record (ammo open, pending; 916
+  actors' own-ammo opens before). 19 containers and 18 actors were given
+  draws of an ammunition list (106 and 36 draws). "Determined" counts a
+  holder with no item open; before AM1 it also counted holders whose every
+  ammo count was open (the census did not read that flag), which is why the
+  count without a seed falls from 991 to 987.
 - 959 containers hold only fixed entries; for 953 of them the model sums
   both weight and value from the records (for the other 6 the model answers
   an error: an item's weight or value is not read for its type, a weapon
@@ -233,11 +282,15 @@ on:
 IT1 answered the item step's four requests (above). Still wanted, through the
 Papyrus probe's read-outs:
 
-1. **LVLM where entries may give nothing.** A use-all list with LVLM below
-   its entries whose entries are lists with LVLD near 50: pick-first often
-   gives fewer than M items, cap-after gives M whenever M gave.
-2. **A listed weapon's ammo.** Many draws of one listed weapon, the count and
-   kind of ammo each time; whether the weapon's record or the list decides.
+1. **LVLM where an entry gives several forms** (AM1 settled single-form
+   lists). The pending `first-forms` reading, fixed before the run: lists
+   whose last entry is a nested pick-one list of count 2 to 4 with one, two
+   and three places left, and a nested entry before the last that shares
+   forms with an earlier one.
+2. **A weapon's ammo** (AM1 settled the main rule). Left: a templated weapon
+   whose list has the use-all flag and an untemplated one whose list lacks
+   it, given directly; actors whose own record holds the weapon, against one
+   draw, the larger of two draws and two draws; a weapon an outfit gives.
 3. **LVSG.** A list with LVSG and no weapon, so ammo cannot mask it.
 4. **`EquipItem`'s timing.** `IsEquipped` at 0, 0.1, 0.25, 0.5 and 1 s after
    equipping a second armour of the same slot.

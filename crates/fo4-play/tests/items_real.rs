@@ -22,7 +22,7 @@ fn store_words() -> Vec<String> {
         .collect()
 }
 
-/// IT1's and C1's readings for every configuration (`FO4_ITEM_SWITCHES`, words;
+/// IT1's, C1's and AM1's readings for every configuration (`FO4_ITEM_SWITCHES`, words;
 /// optional, none by default).
 fn item_switches() -> Vec<String> {
     std::env::var("FO4_ITEM_SWITCHES")
@@ -45,8 +45,17 @@ struct Tally {
     /// Holders with at least one item open for this reason.
     open_why: BTreeMap<&'static str, u64>,
     /// Holders whose every ammo count is open, by reason
-    /// (`--item-listed-weapon-ammo`, `--item-weapon-own-ammo`).
+    /// (`--item-listed-weapon-ammo`, `--item-weapon-own-ammo`, an unread
+    /// ammunition list under `--item-weapon-ammo-list`).
     ammo_open: BTreeMap<&'static str, u64>,
+    /// Holders given draws of a weapon's ammunition list
+    /// (`--item-weapon-ammo-list`), and the draws.
+    ammo_drawn: u64,
+    ammo_draws: u64,
+    /// Holders holding some ammo whose every ammo count is determined; and
+    /// holders with an ammo form open (any reason).
+    ammo_known: u64,
+    ammo_some_open: u64,
     /// Holders whose own record's items are all determined and the forms
     /// it does not name open (`--item-template-inventory-own`).
     own_determined: u64,
@@ -55,8 +64,19 @@ struct Tally {
 }
 
 impl Tally {
-    fn add(&mut self, inv: &invstore::Inv) {
+    fn add(&mut self, inv: &invstore::Inv, is_ammo: &dyn Fn(&str) -> bool) {
         self.holders += 1;
+        if inv.ammo_draws > 0 {
+            self.ammo_drawn += 1;
+            self.ammo_draws += inv.ammo_draws;
+        }
+        if inv.all_open.is_none() && inv.ammo_open.is_none() {
+            if inv.open.keys().any(|k| is_ammo(k)) {
+                self.ammo_some_open += 1;
+            } else if inv.counts.iter().any(|(k, n)| *n > 0 && is_ammo(k)) {
+                self.ammo_known += 1;
+            }
+        }
         match inv.all_open {
             Some(why) => *self.all_open.entry(why).or_default() += 1,
             None if inv.open.is_empty() && inv.others_open.is_none() => self.determined += 1,
@@ -104,6 +124,10 @@ impl Tally {
         for (why, n) in &self.ammo_open {
             println!("{what}: holders whose ammo counts are open, {n}: {why}");
         }
+        println!(
+            "{what}: ammo: holders holding ammo with every ammo count determined {}, holders with an ammo form open {}, holders given draws of a weapon's ammunition list {} ({} draws)",
+            self.ammo_known, self.ammo_some_open, self.ammo_drawn, self.ammo_draws
+        );
     }
 }
 
@@ -157,6 +181,8 @@ fn holders_start_from_their_records_and_a_situation_sets_a_count() {
             }
         }
     }
+    let is_ammo =
+        |k: &str| fo4_vm::data::key_record(k).and_then(|f| store.signature(&f)) == Some(*b"AMMO");
     for seed in [None, Some(1u64)] {
         let extra = match seed {
             Some(n) => vec!["--item-leveled-seed".into(), n.to_string()],
@@ -170,7 +196,7 @@ fn holders_start_from_their_records_and_a_situation_sets_a_count() {
         let mut used = Used::new();
         let p = inv.held(&store, max, &Holder::Player, Some(&mut avs), &mut used);
         let mut t = Tally::default();
-        t.add(&p);
+        t.add(&p, &is_ammo);
         t.print(&format!("{tag}: player"));
         println!(
             "{tag}: player worn {}, worn open {}",
@@ -191,7 +217,7 @@ fn holders_start_from_their_records_and_a_situation_sets_a_count() {
                     Some(&mut avs),
                     &mut used,
                 );
-                t.add(&i);
+                t.add(&i, &is_ammo);
             }
             t.print(&format!("{tag}: {what}"));
         }

@@ -69,7 +69,7 @@ fn c1s_switches_are_taken_off_the_command_line_and_named_in_the_census() {
     assert_eq!(lines.len(), 4);
     assert!(lines
         .iter()
-        .any(|l| l.contains("pending, found after C1's data")));
+        .any(|l| l.contains("found after C1's data, refuted by AM1")));
 }
 
 #[test]
@@ -345,6 +345,11 @@ fn a_weapon_added_directly_or_by_a_list_opens_its_own_ammo_and_a_melee_one_none(
     );
     assert_eq!(count(&s, &mut m, &p, it1::AM2, &mut used), Ok(0));
     assert!(used.contains(rules::INVENTORY_WEAPON_OWN_AMMO_C1));
+    // AM1 refuted it (the list's kind came, not the weapon's own).
+    assert_eq!(
+        rules::status(rules::INVENTORY_WEAPON_OWN_AMMO_C1),
+        Some("refuted")
+    );
     // The caller's count stands.
     m.set_count(
         &s,
@@ -535,10 +540,12 @@ fn first_gave_keeps_the_first_entries_that_gave_in_record_order() {
     }
     assert_eq!(kinds.len(), 2);
     assert!(used.contains(rules::INVENTORY_MAX_COUNT_FIRST_GAVE));
-    assert!(rules::ALL.contains(&rules::INVENTORY_MAX_COUNT_FIRST_GAVE));
+    // AM1 refuted it as written (lists with a nested entry of count 2 or
+    // 3); it holds, measured, within INVENTORY_MAX_COUNT_FIRST_GAVE_AM1.
+    assert!(!rules::ALL.contains(&rules::INVENTORY_MAX_COUNT_FIRST_GAVE));
     assert_eq!(
         rules::status(rules::INVENTORY_MAX_COUNT_FIRST_GAVE),
-        Some("pending")
+        Some("refuted")
     );
     // A weapon whose own ammo is open still gave something (cap-after and
     // first-gave alike).

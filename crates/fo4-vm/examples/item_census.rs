@@ -4,7 +4,8 @@
 //! leveled item lists (LVLD, LVLM, LVLF, LVLG, the LVLO bytes), the value
 //! and weight fields of the item types the inventory model reads (and,
 //! for comparison, how the four-byte slots of those fields read as an i32
-//! and as an f32), BOD2 and ETYP, outfits, and the player's base. OUT.txt
+//! and as an f32), BOD2 and ETYP, outfits, the player's base, and the
+//! weapons' ammunition lists (WEAP `LNAM`, AM1). OUT.txt
 //! holds counts and values only (committed as `spec/items-census.txt`);
 //! NAMES.txt (never committed) the editor IDs of the player's base's
 //! entries and outfit.
@@ -320,6 +321,115 @@ fn run() -> Result<(), E> {
             Err(e) => bump(&mut c, format!("4 NPC_\tDOFT not read\t{}", e.code)),
         }
     }
+    // 6. The weapons' ammunition lists (LNAM), as `--item-weapon-ammo-list`
+    // reads them (AM1): present or not, object template, the list's flags,
+    // its entries' byte 10, and whether its kinds are the weapon's own.
+    for k in each(b"WEAP") {
+        let Some((r, p)) = read(&k)? else { continue };
+        bump(&mut c, "6 WEAP	records");
+        let l = match items::weapon_ammo_list(&r, store.order(), p) {
+            Ok(l) => l,
+            Err(e) => {
+                bump(&mut c, format!("6 WEAP	LNAM not read	{}", e.code));
+                continue;
+            }
+        };
+        let tpl = if l.templated {
+            "templated"
+        } else {
+            "untemplated"
+        };
+        let Some(list) = l.list else {
+            bump(&mut c, format!("6 WEAP	LNAM absent	{tpl}"));
+            bump(&mut c, "6 WEAP	AM1 reading	no LNAM: no ammo (measured)");
+            continue;
+        };
+        let t = target(&store, &Some(list.clone()));
+        bump(&mut c, format!("6 WEAP	LNAM {t}	{tpl}"));
+        let Some((lr, lp)) = read(&list)? else {
+            continue;
+        };
+        let Ok(li) = items::LeveledItem::decode(&lr, store.order(), lp, &Budget::new(max)) else {
+            bump(&mut c, "6 WEAP LNAM list	not read");
+            continue;
+        };
+        let flags = li.flags.unwrap_or(0);
+        bump(&mut c, format!("6 WEAP LNAM list	LVLF	{flags}"));
+        let use_all = flags & items::LVLF_USE_ALL != 0;
+        bump(
+            &mut c,
+            format!(
+                "6 WEAP	AM1 reading	{}",
+                if l.templated && !use_all {
+                    "drawn (measured)"
+                } else {
+                    "open: untemplated or use-all (pending)"
+                }
+            ),
+        );
+        for e in &li.entries {
+            let b = e.unread[2];
+            let band = match b {
+                0 => "0",
+                1..=100 => "1 to 100",
+                _ => "above 100",
+            };
+            bump(&mut c, format!("6 WEAP LNAM list	entry byte 10	{band}"));
+            bump(
+                &mut c,
+                format!("6 WEAP LNAM list	entry	{}", target(&store, &e.item)),
+            );
+        }
+        for (f, what) in [
+            (li.global.is_some(), "LVLG"),
+            (li.lvlm.unwrap_or(0) != 0, "LVLM not zero"),
+            (li.chance_none.unwrap_or(0) != 0, "LVLD not zero"),
+        ] {
+            if f {
+                bump(&mut c, format!("6 WEAP LNAM list	has	{what}"));
+            }
+        }
+        for u in &li.unread_fields {
+            bump(&mut c, format!("6 WEAP LNAM list	has	{u}"));
+        }
+        // The ammo kinds the list can give (through nested lists) against
+        // the weapon's own (DNAM).
+        let own = fo4_plugin::damage::Weapon::decode(&r, store.order(), p, &Budget::new(max))
+            .ok()
+            .and_then(|w| w.ammo);
+        let mut kinds = std::collections::BTreeSet::new();
+        let mut todo = vec![(list, 0usize)];
+        let mut deep = false;
+        while let Some((x, d)) = todo.pop() {
+            if d > 8 {
+                deep = true;
+                continue;
+            }
+            let Some((xr, xp)) = read(&x)? else { continue };
+            let Ok(xl) = items::LeveledItem::decode(&xr, store.order(), xp, &Budget::new(max))
+            else {
+                continue;
+            };
+            for e in xl.entries {
+                let Some(i) = e.item else { continue };
+                if store.signature(&i) == Some(*b"LVLI") {
+                    todo.push((i, d + 1));
+                } else {
+                    kinds.insert(i);
+                }
+            }
+        }
+        let kind = match (&own, kinds.len()) {
+            _ if deep => "nested deeper than 8",
+            (_, 0) => "gives no item",
+            (None, _) => "the weapon names no own ammo",
+            (Some(o), 1) if kinds.contains(o) => "one kind, the weapon's own",
+            (Some(_), 1) => "one kind, another than the weapon's own",
+            (Some(o), _) if kinds.contains(o) => "several kinds, the weapon's own among them",
+            (Some(_), _) => "several kinds, none the weapon's own",
+        };
+        bump(&mut c, format!("6 WEAP LNAM list	kinds	{kind}"));
+    }
     // 5. The player's base (named by the caller), counts only here.
     let mut names = String::new();
     if a.len() == 4 {
@@ -388,7 +498,7 @@ fn run() -> Result<(), E> {
         std::fs::write(&a[2], names)?;
     }
     let mut out = String::from(
-        "# item_census: counts and values only (spec/items.md). Sections: 1 CNTO of CONT and NPC_; 2 leveled item lists\n# (LVLI, LVLO); 3 value and weight fields and the four-byte slots' readings, BOD2, ETYP; 4 outfits; 5 the player's base.\n",
+        "# item_census: counts and values only (spec/items.md). Sections: 1 CNTO of CONT and NPC_; 2 leveled item lists\n# (LVLI, LVLO); 3 value and weight fields and the four-byte slots' readings, BOD2, ETYP; 4 outfits; 5 the player's base;\n# 6 the weapons' ammunition lists (WEAP LNAM, AM1).\n",
     );
     for (k, v) in &c {
         let _ = writeln!(out, "{v}\t{k}");

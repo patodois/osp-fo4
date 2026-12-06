@@ -323,6 +323,30 @@ pub fn outfit_items(r: &Record, order: &LoadOrder, plugin: usize) -> Result<Vec<
     Ok(out)
 }
 
+/// What a weapon record says about the ammunition that comes with it, as
+/// far as the inventory model reads: its `LNAM` (one 4-byte FormID, a
+/// leveled item list in every weapon of the census that has one; AM1 names
+/// it the weapon's ammunition list) and whether it carries an object
+/// template (`OBTE` or `OBTS`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct WeaponAmmoList {
+    pub list: Option<FormKey>,
+    pub templated: bool,
+}
+
+/// A weapon's ammunition list (`LNAM`) and object template; an error for
+/// another record type, a repeated `LNAM` or one not 4 bytes long.
+pub fn weapon_ammo_list(r: &Record, order: &LoadOrder, plugin: usize) -> Result<WeaponAmmoList> {
+    if r.signature != *b"WEAP" {
+        return Err(type_error(r, "WEAP"));
+    }
+    let has = |tag: &[u8; 4]| r.subrecords.iter().any(|s| s.signature == *tag);
+    Ok(WeaponAmmoList {
+        list: form(r, order, plugin, b"LNAM")?,
+        templated: has(b"OBTE") || has(b"OBTS"),
+    })
+}
+
 /// An actor base's default outfit (NPC_ DOFT, a FormID of an OTFT).
 pub fn default_outfit(r: &Record, order: &LoadOrder, plugin: usize) -> Result<Option<FormKey>> {
     if r.signature != *b"NPC_" {

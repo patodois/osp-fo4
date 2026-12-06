@@ -405,8 +405,6 @@ pub const ALL: [&str; 303] = [
     INVENTORY_EVENTS,
     INVENTORY_WEIGHT,
     INVENTORY_SET_BY_CALLER,
-    INVENTORY_MAX_COUNT_PICK_FIRST,
-    INVENTORY_MAX_COUNT_CAP_AFTER,
     INVENTORY_EQUIP_SETTLE,
     INVENTORY_UNOPENED_COUNTS,
     COND_FN_47,
@@ -449,7 +447,9 @@ pub const ALL: [&str; 303] = [
     COND_FN_214_MAGIC_EFFECT,
     COND_FN_264_SPELL,
     INVENTORY_WEAPON_AMMO_TWO_DRAWS,
-    INVENTORY_MAX_COUNT_FIRST_GAVE,
+    INVENTORY_WEAPON_AMMO_ACTOR_OWN,
+    INVENTORY_WEAPON_AMMO_USE_ALL_UNTEMPLATED,
+    INVENTORY_MAX_COUNT_FIRST_FORMS,
     COND_FN_391_FIRST_PERSON,
     PERK_MODEL,
     PERK_POINTS_CALLER,
@@ -478,10 +478,11 @@ pub const ALL: [&str; 303] = [
 /// The rules of E1 and AV1 (`supported`: measured in the running game and
 /// published by the measuring repository, results/e1-windows-2026-12-05.json
 /// at commit 99a1348 and results/av1-windows-2026-12-05.json at commit
-/// a156b5d), of IT1, E2, C1, AL1 and DM1 (`MEASURED_IT1`, `MEASURED_E2`,
-/// `MEASURED_C1`, `MEASURED_AL1`, `MEASURED_DM1`), kept apart
+/// a156b5d), of IT1, E2, C1, AL1, DM1 and AM1 (`MEASURED_IT1`,
+/// `MEASURED_E2`, `MEASURED_C1`, `MEASURED_AL1`, `MEASURED_DM1`,
+/// `MEASURED_AM1`), kept apart
 /// from [`ALL`], whose rules are pending.
-pub const MEASURED: [&str; 49] = [
+pub const MEASURED: [&str; 51] = [
     AV_PLAYER_HEALTH_E1,
     AV_PLAYER_ACTION_POINTS_E1,
     AV_PLAYER_CARRY_WEIGHT_E1,
@@ -493,7 +494,6 @@ pub const MEASURED: [&str; 49] = [
     INVENTORY_LIST_GLOBAL,
     INVENTORY_MAX_COUNT_FIRST,
     INVENTORY_FIELDS_NO_EFFECT,
-    INVENTORY_LISTED_WEAPON_AMMO,
     INVENTORY_TEMPLATE_OWN,
     INVENTORY_UNOPENED_SUMS,
     INVENTORY_OVER_ENCUMBERED,
@@ -514,7 +514,6 @@ pub const MEASURED: [&str; 49] = [
     LOCATION_PARENTS_C1,
     FACTION_RANK_NOT_MEMBER_C1,
     KEYWORD_BASE_FORM_C1,
-    INVENTORY_WEAPON_OWN_AMMO_C1,
     INVENTORY_TEMPLATE_INVENTORY_OWN_C1,
     ALIAS_LOADED_AREA_AL1,
     ALIAS_CLOSEST_AL1,
@@ -531,6 +530,21 @@ pub const MEASURED: [&str; 49] = [
     DAMAGE_TYPED_ENERGY_DM1,
     AV_NPC_ACTION_POINTS_DM1,
     AV_NPC_CARRY_WEIGHT_DM1,
+    INVENTORY_WEAPON_AMMO_LIST_AM1,
+    INVENTORY_WEAPON_AMMO_DIRECT_ONE_DRAW_AM1,
+    INVENTORY_WEAPON_AMMO_LISTED_TWO_DRAWS_AM1,
+    INVENTORY_MAX_COUNT_FIRST_GAVE_AM1,
+];
+
+/// The rules of [`MEASURED`] that AM1 measured
+/// (results/am1-windows-2026-12-06.json of the measuring repository at
+/// commit f7e6b98), each within the cases it covered (`spec/hypotheses.tsv`
+/// names them).
+pub const MEASURED_AM1: [&str; 4] = [
+    INVENTORY_WEAPON_AMMO_LIST_AM1,
+    INVENTORY_WEAPON_AMMO_DIRECT_ONE_DRAW_AM1,
+    INVENTORY_WEAPON_AMMO_LISTED_TWO_DRAWS_AM1,
+    INVENTORY_MAX_COUNT_FIRST_GAVE_AM1,
 ];
 
 /// The rules of [`MEASURED`] that DM1 measured
@@ -567,12 +581,11 @@ pub const MEASURED_E2: [&str; 1] = [DAMAGE_PHYSICAL_E2];
 
 /// The rules of [`MEASURED`] that IT1 measured (results/it1-windows-2026-12-05.json
 /// of the measuring repository at commit 073b9cd).
-pub const MEASURED_IT1: [&str; 8] = [
+pub const MEASURED_IT1: [&str; 7] = [
     INVENTORY_ENTRY_CHANCE,
     INVENTORY_LIST_GLOBAL,
     INVENTORY_MAX_COUNT_FIRST,
     INVENTORY_FIELDS_NO_EFFECT,
-    INVENTORY_LISTED_WEAPON_AMMO,
     INVENTORY_TEMPLATE_OWN,
     INVENTORY_UNOPENED_SUMS,
     INVENTORY_OVER_ENCUMBERED,
@@ -582,7 +595,7 @@ pub const MEASURED_IT1: [&str; 8] = [
 /// of the measuring repository at commit 19f361a): the condition functions
 /// and natives it confirmed, and the readings it corrected or added, each
 /// within the cases it covered (`spec/hypotheses.tsv` names them).
-pub const MEASURED_C1: [&str; 18] = [
+pub const MEASURED_C1: [&str; 17] = [
     COND_FN_46_RUN_DEAD,
     COND_FN_70_BASE_SEX,
     COND_FN_71_FACTION_BASE,
@@ -599,7 +612,6 @@ pub const MEASURED_C1: [&str; 18] = [
     LOCATION_PARENTS_C1,
     FACTION_RANK_NOT_MEMBER_C1,
     KEYWORD_BASE_FORM_C1,
-    INVENTORY_WEAPON_OWN_AMMO_C1,
     INVENTORY_TEMPLATE_INVENTORY_OWN_C1,
 ];
 
@@ -1312,9 +1324,11 @@ pub const INVENTORY_LIST_GLOBAL: &str = "inventory_leveled_global_it1_v1";
 pub const INVENTORY_MAX_COUNT_FIRST: &str = "inventory_leveled_max_count_first_it1_v1";
 /// IT1 (`--item-list-fields-no-effect`): LLKC and ONAM change no draw.
 pub const INVENTORY_FIELDS_NO_EFFECT: &str = "inventory_leveled_keyword_chance_name_it1_v1";
-/// IT1 (`--item-listed-weapon-ammo`): a weapon a leveled list gives comes
-/// with ammo, of a kind and count not established: the holder's ammo
-/// counts are open.
+/// Refuted by AM1 (`--item-listed-weapon-ammo`, kept for old runs): a
+/// weapon a leveled list gives comes with ammo, of a kind and count not
+/// established (the holder's ammo counts are open), and a weapon given
+/// directly brings none; AM1's direct gifts brought one draw of the
+/// weapon's ammunition list. Replaced by `INVENTORY_WEAPON_AMMO_LIST_AM1`.
 pub const INVENTORY_LISTED_WEAPON_AMMO: &str = "inventory_listed_weapon_ammo_it1_v1";
 /// IT1 (`--item-template-own`): an actor base with a template whose ACBS
 /// template flags are not zero and lack bit 8 (0x100) holds its own
@@ -1327,13 +1341,13 @@ pub const INVENTORY_UNOPENED_SUMS: &str = "inventory_unopened_container_sums_it1
 /// carried weight is greater than the carry weight (equal is not), and the
 /// ground speed is then 92.5 units a second.
 pub const INVENTORY_OVER_ENCUMBERED: &str = "inventory_over_encumbered_it1_v1";
-/// Pending (`--item-list-max-count-open pick-first`): LVLM M on a use-all
-/// list whose entries may give nothing gives M of its eligible entries
-/// picked uniformly.
+/// Refuted by AM1 (`--item-list-max-count-open pick-first`, kept for old
+/// runs): LVLM M on a use-all list whose entries may give nothing gives M
+/// of its eligible entries picked uniformly.
 pub const INVENTORY_MAX_COUNT_PICK_FIRST: &str = "inventory_leveled_max_count_pick_first_v1";
-/// Pending (`--item-list-max-count-open cap-after`): every eligible entry
-/// is given and, when more than M gave something, M of those picked
-/// uniformly are kept.
+/// Refuted by AM1 (`--item-list-max-count-open cap-after`, kept for old
+/// runs): every eligible entry is given and, when more than M gave
+/// something, M of those picked uniformly are kept.
 pub const INVENTORY_MAX_COUNT_CAP_AFTER: &str = "inventory_leveled_max_count_cap_after_v1";
 /// Pending (`--item-equip-settle`): an EquipItem's worn state (the item
 /// put on and what it takes off) is undetermined until 1 s of the run's
@@ -1609,10 +1623,10 @@ pub const FACTION_RANK_NOT_MEMBER_C1: &str = "faction_rank_not_member_c1_v1";
 /// an actor base (NPC_) answers from that base's own `KWDA`; its race's
 /// keywords do not count there (they do on a reference).
 pub const KEYWORD_BASE_FORM_C1: &str = "keyword_base_form_own_c1_v1";
-/// C1 (`--item-weapon-own-ammo`): a weapon added to an inventory, by a
-/// leveled list or directly, comes with some of its own ammunition (WEAP
-/// `DNAM`), whose count is undetermined; a weapon naming no ammunition
-/// brings none.
+/// Refuted by AM1 (`--item-weapon-own-ammo`, kept for old runs): a weapon
+/// added to an inventory comes with some of its own ammunition (WEAP
+/// `DNAM`); AM1's weapons whose ammunition list gives another kind brought
+/// the list's kind. Replaced by `INVENTORY_WEAPON_AMMO_LIST_AM1`.
 pub const INVENTORY_WEAPON_OWN_AMMO_C1: &str = "inventory_weapon_own_ammo_c1_v1";
 /// Pending, found after C1's data (no switch: the direct range of a weapon
 /// is not read): the ammunition a listed weapon brings is the sum of two
@@ -1624,11 +1638,52 @@ pub const INVENTORY_WEAPON_AMMO_TWO_DRAWS: &str = "inventory_weapon_ammo_two_dra
 /// record's entries and outfit, none of the template's; items neither
 /// record names are undetermined (C1 found such forms).
 pub const INVENTORY_TEMPLATE_INVENTORY_OWN_C1: &str = "inventory_template_inventory_bit_own_c1_v1";
-/// Pending, found after C1's data (`--item-list-max-count-open
-/// first-gave`): LVLM M on a use-all list whose entries may give nothing
-/// rolls each eligible entry's chance and keeps the first M that gave
-/// something, in record order.
+/// Refuted by AM1 as written (`--item-list-max-count-open first-gave`,
+/// kept for old runs): LVLM M on a use-all list whose entries may give
+/// nothing rolls each eligible entry's chance and keeps the first M that
+/// gave something, in record order. AM1 rejected it where an entry is a
+/// nested list of count 2 or 3; it holds within
+/// `INVENTORY_MAX_COUNT_FIRST_GAVE_AM1`'s scope.
 pub const INVENTORY_MAX_COUNT_FIRST_GAVE: &str = "inventory_leveled_max_count_first_gave_v1";
+/// AM1 (`--item-list-max-count-first-gave`, with `--item-list-max-count`):
+/// LVLM M on a use-all list whose eligible entries each give at most one
+/// form (an item other than a weapon, or a list of count 1 without the
+/// use-all flag whose entries all do), and, with M above 1, share no form
+/// but with the last entry, rolls each entry's chance of nothing and keeps
+/// the first M entries that gave something, in record order.
+pub const INVENTORY_MAX_COUNT_FIRST_GAVE_AM1: &str =
+    "inventory_leveled_max_count_first_gave_am1_v1";
+/// Pending, fitted after AM1's data (`--item-list-max-count-open
+/// first-forms`): LVLM M caps the distinct forms of a round, not its
+/// entries: entries in record order until M forms are held; a nested list's
+/// entry of count N is N rounds of it; a form joins when it is held or a
+/// place is free, else it is dropped.
+pub const INVENTORY_MAX_COUNT_FIRST_FORMS: &str = "inventory_leveled_max_count_first_forms_v1";
+/// AM1 (`--item-weapon-ammo-list`): a weapon given to a holder brings
+/// draws of its ammunition list (WEAP `LNAM`, a leveled item list), in the
+/// kind and count the list gives, not its own ammunition (`DNAM`); a weapon
+/// without `LNAM` brings none. Measured on weapons with an object template
+/// whose list lacks the use-all flag.
+pub const INVENTORY_WEAPON_AMMO_LIST_AM1: &str = "inventory_weapon_ammo_list_am1_v1";
+/// AM1 (`--item-weapon-ammo-list`): a weapon given directly (AddItem to a
+/// container, the player or an actor; held directly in a container's
+/// record) brings one draw of its ammunition list per unit.
+pub const INVENTORY_WEAPON_AMMO_DIRECT_ONE_DRAW_AM1: &str =
+    "inventory_weapon_ammo_direct_one_draw_am1_v1";
+/// AM1 (`--item-weapon-ammo-list`): a weapon a leveled list gives (by
+/// AddItem of the list, or in an actor's or a container's start) brings two
+/// independent draws of its ammunition list.
+pub const INVENTORY_WEAPON_AMMO_LISTED_TWO_DRAWS_AM1: &str =
+    "inventory_weapon_ammo_listed_two_draws_am1_v1";
+/// Pending (`--item-weapon-ammo-list` opens it): the ammo of a weapon an
+/// actor's own record holds directly; one draw fits AM1 poorly, the larger
+/// of two draws was fitted after the data.
+pub const INVENTORY_WEAPON_AMMO_ACTOR_OWN: &str = "inventory_weapon_ammo_actor_own_v1";
+/// Pending (`--item-weapon-ammo-list` opens it): the ammo of a weapon
+/// without an object template or whose ammunition list has the use-all
+/// flag; AM1's one such weapon (both at once) gave none.
+pub const INVENTORY_WEAPON_AMMO_USE_ALL_UNTEMPLATED: &str =
+    "inventory_weapon_ammo_use_all_untemplated_v1";
 /// Pending (`--cond-fn-391`): function 391 is the player's first-person
 /// camera (1 in first person); the run holds no camera, so its conditions
 /// stay undetermined with that reason (a named placeholder).

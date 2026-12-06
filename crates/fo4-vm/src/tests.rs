@@ -3,6 +3,7 @@
 use super::*;
 
 mod al1;
+mod am1;
 mod anim;
 mod avs;
 mod c1;
