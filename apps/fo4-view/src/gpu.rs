@@ -400,9 +400,11 @@ fn fit_present(
 /// the run's start takes as long again with the picture shown (the Windows
 /// step's first person session waited 20 s at a black window with no word
 /// of it; the third step's saw the play title over a black window and a
-/// picture that took no keys for another 20 s).
+/// picture that took no keys for another 20 s). W2's session on the
+/// two-core machine with 8 GB took the keys 4 min 23 to 29 s after launch,
+/// so the caption says five minutes (since W3).
 pub const LOADING_TITLE: &str =
-    "fo4-view: loading - the picture comes first, then the keys work (up to two minutes)";
+    "fo4-view: loading - the picture comes first, then the keys work (up to five minutes on a small machine)";
 
 /// The window the viewer opens: titled, sized and paced as
 /// [`window_env`] asks, else Bevy's defaults.
@@ -6329,6 +6331,16 @@ mod churn_tests;
 
 #[cfg(test)]
 mod tests {
+    /// W3: the loading caption's wait is no shorter than the longest a
+    /// session measured (4 min 29 s from launch to the keys on the
+    /// two-core machine).
+    #[test]
+    fn the_loading_caption_says_no_less_than_the_longest_wait_seen() {
+        let said = super::LOADING_TITLE;
+        assert!(said.contains("up to five minutes"), "{said}");
+        assert!(!said.contains('\u{2014}') && !said.contains('\u{2013}'));
+    }
+
     #[test]
     fn the_soft_depth_header_keeps_every_backends_copy_alignment() {
         // Direct3D 12's placement alignment; the shader reads the same.

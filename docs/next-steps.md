@@ -365,6 +365,22 @@ world at the crossing; with `--play-build-ahead` it is now asked while the ride 
 ride's load door built ahead). Open, to measure on Windows: how much of the hold remains there, and which asset
 kind the street's 2 to 3 s render frames prepare (`FO4_VIEW_FRAME_PARTS`).
 
+Windows W3 (W2's window session on that machine, worked headless on the Mac). The objective aid held the play clock
+(193 slow slices there, 2 to 9 s again and again in the vault's exit chamber): replayed headless on the Mac through
+the window's run thread (`play::tests::measure_the_objective_aid`, ignored, measurement only; the aid's own parts
+said with each slow slice), 76 slices over 0.25 s with the aid, 56 s in all, all of it the drop words' walks of the
+forward key (`Walker::keys_fall`, up to 1.5 s a walk against the pod room's collision). They are now walked a few
+ticks a slice and their answers kept (spec/play.md, The drop words' walks bounded): none of the aid's slices over
+0.25 s, the replay 122 s to 74 s, the run's outputs the same. The street's long frames with no mesh added follow
+each rebuild of the cast (the old cast's meshes dropped a frame or two after the new one spawns, about 300 skinned
+meshes posed again every frame); which part of Bevy's mesh preparation costs the second is not measurable headless:
+`FO4_VIEW_FRAME_PARTS` now also says the meshes added, changed and removed, the bytes written and the mesh buffers
+(`mesh work: ...`). The descent's 5.5 s hold at the crossing is the window's own drawing of the new cell (loaded in
+3.9 s, then held 1.7 s for its cast), the walking world having been built ahead; open (a drawing built ahead would
+hold a second cell in memory on an 8 GB machine). The start: the run's thread says once how long it took to its first
+slice (`play::start_line`), and the loading title says up to five minutes on a small machine (the keys came 4 min 23
+to 29 s after launch). Next: a window session on Windows with these (the vault exit, the ride up, the street).
+
 Jump to a situation (a test aid, never game behaviour): a situation file (`fo4-play`, `situation`;
 `--play-situation` in `play_run` and the window; `play.ps1 -Situation`; spec/play.md, Jumping to a situation) names a
 start, forced stages, items, actor values, a level, placed actors and more, and expands into the run's switches

@@ -3337,6 +3337,22 @@ way's next corner as it is instead (`words::route_line_opening`, nothing folded)
 words' exact look steps, one more away from a drop on one side, no more than a tenth over the distance with a drop
 past it (`words::Reading::drops`). Viewer policy.
 
+**The drop words' walks bounded (W3).** In the window each walk of the drop words is a copy of the walker held on
+the forward key for up to `EDGE_LOOK_ON` units; in the vault's pod room one such walk took 1.5 s on the Mac (300
+ticks of about 5 ms against that room's collision) and a line asks up to ten for each of its two turns, all on the
+run's thread, so the play clock stood 2 to 9 s again and again on the two-core machine (W2's session; replayed
+headless on the Mac, 76 slices with the aid over `walker::SLOW_SLICE`, 56 s in all, at most 1.9 s). The window now
+walks them a few ticks at a time: a walk begun (`Walker::keys_fall_begin`) is walked on by `play::AID_WALK_TICKS` (4)
+ticks until `play::AID_WALK_SECONDS` (0.02 s) of the slice have passed and goes on at the next slice
+(`Walker::keys_fall_on`, the same answer as `Walker::keys_fall`; at most `play::AID_WALKS_OPEN` (4) kept begun; one
+begun within `EDGE_AGAIN` units of the feet, `EDGE_AGAIN_TURN` degrees of the bearing and `EDGE_AGAIN` units of the
+length stands for one asked a step on, as the kept drop words already do);
+`words::EdgeCache::get_within` asks one unanswered walk at a time, keeps each answer (`words::EDGE_WALKS_KEPT`, 64)
+by its start, bearing and length while the walker's token of the walking world and the run key stays
+(`Walker::walks_token`, `EdgeCache::set_world`), and until every walk of a line is answered gives the drop words
+last kept for the same turn, else the line without them. The run, its outputs and `play_run` are unchanged; the
+drop words come some slices later than before. Viewer policy.
+
 **The opening faced about.** From the hand-over of a later start (the window: `--play-from` reached) until the
 facing has turned `words::OPENING_TURNED` (120) degrees from its first or the feet moved `words::OPENING_MOVED` (96)
 units, a way whose next turn lies behind is said as a facing instruction from the facing turned about

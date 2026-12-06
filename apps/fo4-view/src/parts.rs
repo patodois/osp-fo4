@@ -15,7 +15,12 @@
 //! (`assets ended: ...`: Bevy prepares them in parallel, the meshes after
 //! the textures, the materials after both) and how many prepared materials
 //! the render world holds: the long frames on the street on the two-core
-//! machine (2 to 3 s, in that part) are to say which of them it is. For each main-world update that takes at least MS
+//! machine (2 to 3 s, in that part) are to say which of them it is.
+//! Since W3 it also says what the meshes' preparation had to do (`mesh
+//! work: ...`: the meshes added, changed and removed that frame, the bytes
+//! written, the mesh buffers (slabs) and their size after, and the meshes a
+//! slab's growth moved): W2's long street frames spent about 1 s in the
+//! meshes with no net mesh added. For each main-world update that takes at least MS
 //! milliseconds, one line of its parts around the scripted play's systems.
 //! The marks order the sets they stand between as Bevy already orders
 //! them; nothing is drawn differently.
@@ -23,8 +28,11 @@ use bevy::pbr::{MeshMaterial3d, PreparedMaterial};
 use bevy::prelude::*;
 use bevy::render::{
     erased_render_asset::{prepare_erased_assets, ErasedRenderAssets},
-    mesh::RenderMesh,
-    render_asset::{prepare_assets, RenderAssets},
+    mesh::{
+        allocator::{allocate_and_free_meshes, MeshAllocator},
+        RenderMesh,
+    },
+    render_asset::{prepare_assets, ExtractedAssets, RenderAssets},
     render_resource::{CachedPipelineState, PipelineCache},
     texture::GpuImage,
     Render, RenderApp, RenderSystems,
@@ -53,6 +61,37 @@ pub struct RenderParts {
     images: usize,
     meshes: usize,
     materials: usize,
+    work: MeshWork,
+}
+
+/// What the meshes' preparation had to do in a frame: meshes added,
+/// changed (the cast's clips pose theirs again every drawn frame) and
+/// removed, the vertex and index bytes written, then the mesh buffers
+/// (slabs), their bytes and the meshes moved by a slab's growth.
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+struct MeshWork {
+    added: usize,
+    changed: usize,
+    removed: usize,
+    bytes: u64,
+    slabs: usize,
+    slab_bytes: u64,
+    moved: usize,
+}
+
+/// `mesh work: ...` ([`MeshWork`]), sizes in MiB.
+fn mesh_work_text(w: &MeshWork) -> String {
+    let mib = |b: u64| b as f64 / (1024.0 * 1024.0);
+    format!(
+        "mesh work: {} added, {} changed, {} removed, {:.1} MiB written; slabs {} ({:.1} MiB), {} meshes moved by a slab's growth",
+        w.added,
+        w.changed,
+        w.removed,
+        mib(w.bytes),
+        w.slabs,
+        mib(w.slab_bytes),
+        w.moved
+    )
 }
 
 /// The render assets whose preparation's end is marked.
@@ -130,6 +169,38 @@ fn render_ended<const I: usize>(mut p: ResMut<RenderParts>) {
     p.ends[I] = Some(Instant::now());
 }
 
+fn mesh_work_before(
+    mut p: ResMut<RenderParts>,
+    extracted: Option<Res<ExtractedAssets<RenderMesh>>>,
+) {
+    let Some(e) = extracted else {
+        return;
+    };
+    p.work.added = e
+        .extracted
+        .iter()
+        .filter(|(id, _)| !e.modified.contains(id))
+        .count();
+    p.work.changed = e.extracted.len() - p.work.added;
+    p.work.removed = e.removed.len();
+    p.work.bytes = e
+        .extracted
+        .iter()
+        .map(|(_, m)| {
+            m.get_vertex_buffer_size() as u64
+                + m.get_index_buffer_bytes().map_or(0, |b| b.len()) as u64
+        })
+        .sum();
+}
+
+fn mesh_work_after(mut p: ResMut<RenderParts>, allocator: Option<Res<MeshAllocator>>) {
+    if let Some(a) = allocator {
+        p.work.slabs = a.slab_count();
+        p.work.slab_bytes = a.slabs_size();
+        p.work.moved = a.meshes_displaced_by_slab_growth().count();
+    }
+}
+
 fn render_end(
     mut p: ResMut<RenderParts>,
     cache: Option<Res<PipelineCache>>,
@@ -162,14 +233,16 @@ fn render_end(
                 .map(|e| format!("; {e}"))
                 .unwrap_or_default();
             println!(
-                "{text}{ends}; textures {now} ({added:+}); meshes {mesh_now} ({mesh_added:+}); materials {material_now} ({material_added:+}); pipelines queued {}, being created {}, ready {}, refused {}",
-                n[0], n[1], n[2], n[3]
+                "{text}{ends}; textures {now} ({added:+}); meshes {mesh_now} ({mesh_added:+}); materials {material_now} ({material_added:+}); pipelines queued {}, being created {}, ready {}, refused {}; {}",
+                n[0], n[1], n[2], n[3],
+                mesh_work_text(&p.work)
             );
         }
     }
     p.frame += 1;
     p.marks = [None; 8];
     p.ends = [None; 3];
+    p.work = MeshWork::default();
 }
 
 #[cfg(feature = "script-event")]
@@ -204,6 +277,7 @@ pub fn add_render(app: &mut App, threshold: f64) {
             images: 0,
             meshes: 0,
             materials: 0,
+            work: MeshWork::default(),
         })
         .add_systems(
             Render,
@@ -212,6 +286,13 @@ pub fn add_render(app: &mut App, threshold: f64) {
                 render_mark::<1>
                     .after(RenderSystems::PrepareAssets)
                     .before(RenderSystems::PrepareMeshes),
+                mesh_work_before
+                    .in_set(RenderSystems::PrepareAssets)
+                    .before(allocate_and_free_meshes),
+                mesh_work_after
+                    .in_set(RenderSystems::PrepareAssets)
+                    .after(allocate_and_free_meshes)
+                    .before(prepare_assets::<RenderMesh>),
                 render_ended::<0>
                     .in_set(RenderSystems::PrepareAssets)
                     .after(prepare_assets::<GpuImage>),
@@ -290,5 +371,27 @@ mod tests {
         );
         assert!(asset_ends(Some(t0), &[None, None, None]).is_none());
         assert!(asset_ends(None, &[at(1), at(2), at(3)]).is_none());
+    }
+
+    /// W3: the line says what the meshes' preparation had to do.
+    #[test]
+    fn the_mesh_work_is_said_in_mib() {
+        let w = MeshWork {
+            added: 2,
+            changed: 289,
+            removed: 407,
+            bytes: 3 * 1024 * 1024 + 512 * 1024,
+            slabs: 12,
+            slab_bytes: 420 * 1024 * 1024,
+            moved: 31,
+        };
+        assert_eq!(
+            mesh_work_text(&w),
+            "mesh work: 2 added, 289 changed, 407 removed, 3.5 MiB written; slabs 12 (420.0 MiB), 31 meshes moved by a slab's growth"
+        );
+        assert_eq!(
+            mesh_work_text(&MeshWork::default()),
+            "mesh work: 0 added, 0 changed, 0 removed, 0.0 MiB written; slabs 0 (0.0 MiB), 0 meshes moved by a slab's growth"
+        );
     }
 }

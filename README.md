@@ -452,7 +452,8 @@ waiting for the display (measurement only). `FO4_VIEW_RENDER=640x360`
 (any `WIDTHxHEIGHT`, the window's aspect) draws the scene at that size and
 scales it to the window, the text over it staying at the window's size;
 off by default (at 960x540 on that machine it gave no more frames, the
-window already keeping up with a 60 Hz display, and it softens the picture). The window's title says the scene is loading until the
+window already keeping up with a 60 Hz display, and it softens the picture). The window's title says the scene is loading (up to five minutes on a
+small machine) until the
 play clock first runs (the keys work from then on; on that machine the
 first frame came about 40 seconds before it, and single frames of up to 11
 seconds while the render world prepared the scene left the window not
@@ -460,8 +461,11 @@ answering the system), and after Escape it says the run's outputs are being
 saved until the window closes (up to 48 seconds there).
 `FO4_VIEW_FRAME_PARTS=MS` (measurement only) prints, for each frame of MS
 milliseconds or more, where its time went between Bevy's render sets, when
-the textures', meshes' and materials' preparation ended within it, and how
-many of each the render world holds.
+the textures', meshes' and materials' preparation ended within it, how
+many of each the render world holds, and what the meshes' preparation had
+to do (meshes added, changed and removed, bytes written, mesh buffers and
+the meshes a buffer's growth moved). The run's thread says once, at its
+first slice, how long its start took.
 
 #### Jump to a situation (a test aid)
 

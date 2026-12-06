@@ -1887,7 +1887,20 @@ pub struct EdgeCache {
     kept: Vec<(EdgeAsked, Edges)>,
     /// [`edges_with`]'s `literal` (`play_drop_literal_walk_v1`).
     literal: bool,
+    /// [`EdgeCache::get_within`]: each walk's answer, by where it starts,
+    /// its bearing and its length, while the walking world stays as it was
+    /// (`world`, the caller's token of its state).
+    walks: Vec<(EdgeWalk, bool)>,
+    world: u64,
 }
+
+/// What a walk of [`edges_with`] is: its start, its bearing (degrees) and
+/// its length (units).
+pub type EdgeWalk = ([f64; 3], f64, f64);
+
+/// The most walks [`EdgeCache`] keeps answered (the oldest go first): a
+/// line asks at most ten walks for each of its two turns.
+pub const EDGE_WALKS_KEPT: usize = 64;
 
 /// What [`EdgeCache`] keeps an answer for: the feet, the facing, the turn.
 type EdgeAsked = ([f64; 3], Option<f64>, [f64; 3]);
@@ -1922,6 +1935,88 @@ impl EdgeCache {
         }
         self.kept.push(((feet, heading, to), e));
         e
+    }
+
+    /// [`EdgeCache::get`] whose walks may not all be answered at once (the
+    /// window's objective aid, since W3: in the vault's pod room the walks
+    /// of one line took 2 s on the Mac and 8 s on the two-core machine, on
+    /// the run's thread, the play clock held). `falls` answers a walk, or
+    /// `None` when it has not ended yet (the caller walks it on later,
+    /// [`crate::walker::Walker::keys_fall_on`]). Each walk answered is kept
+    /// ([`EDGE_WALKS_KEPT`]) and not asked again from the same start, at
+    /// the same bearing and length, while the walking world stays as it was
+    /// ([`EdgeCache::set_world`]): a person standing and turning asks the
+    /// walks along and beside the turn again and again. The edges, once
+    /// every walk they need is answered, are kept as [`EdgeCache::get`]
+    /// keeps them; until then the edges last kept for the same turn are
+    /// given (from a little way back or another facing), else none (the
+    /// line without drop words, viewer policy).
+    pub fn get_within(
+        &mut self,
+        feet: [f64; 3],
+        heading: Option<f64>,
+        to: [f64; 3],
+        last: bool,
+        mut falls: impl FnMut([f64; 3], f64, f64) -> Option<bool>,
+    ) -> Option<Edges> {
+        let fresh = |(f, h, _): &EdgeAsked| {
+            (f[0] - feet[0]).hypot(f[1] - feet[1]) <= EDGE_AGAIN
+                && match (*h, heading) {
+                    (Some(a), Some(b)) => {
+                        ((a - b + 180.0).rem_euclid(360.0) - 180.0).abs() <= EDGE_AGAIN_TURN
+                    }
+                    (a, b) => a.is_some() == b.is_some(),
+                }
+        };
+        if let Some((_, e)) = self.kept.iter().find(|(k, _)| k.2 == to && fresh(k)) {
+            return Some(*e);
+        }
+        let walks = std::cell::RefCell::new(std::mem::take(&mut self.walks));
+        let open = std::cell::Cell::new(false);
+        let falls = std::cell::RefCell::new(&mut falls);
+        let e = edges_with(feet, heading, to, last, self.literal, |f, b, u| {
+            if let Some((_, x)) = walks.borrow().iter().find(|(k, _)| *k == (f, b, u)) {
+                return *x;
+            }
+            // One walk at a time: the first not answered is walked on, the
+            // rest wait for it.
+            if open.get() {
+                return false;
+            }
+            match (falls.borrow_mut())(f, b, u) {
+                Some(x) => {
+                    let mut w = walks.borrow_mut();
+                    if w.len() >= EDGE_WALKS_KEPT {
+                        w.remove(0);
+                    }
+                    w.push(((f, b, u), x));
+                    x
+                }
+                None => {
+                    open.set(true);
+                    false
+                }
+            }
+        });
+        self.walks = walks.into_inner();
+        if open.get() {
+            return self.kept.iter().find(|(k, _)| k.2 == to).map(|(_, e)| *e);
+        }
+        self.kept.retain(|(k, _)| k.2 != to);
+        if self.kept.len() >= 2 {
+            self.kept.remove(0);
+        }
+        self.kept.push(((feet, heading, to), e));
+        Some(e)
+    }
+
+    /// The caller's token of the walking world's state: a change forgets
+    /// the walks answered ([`EdgeCache::get_within`]).
+    pub fn set_world(&mut self, world: u64) {
+        if self.world != world {
+            self.walks.clear();
+            self.world = world;
+        }
     }
 
     /// Forgets the edges (no way shown).
@@ -3764,6 +3859,80 @@ mod tests {
         assert_eq!(n.get(), k);
         let _ = c.get([40.0, 0.0, 0.0], Some(150.0), turn, false, count);
         assert!(n.get() > k);
+    }
+
+    /// W3: in the vault's pod room the drop words' walks held the play
+    /// clock 2 to 9 s again and again while the person stood and turned.
+    /// The window now answers them a few ticks at a time: `get_within`
+    /// gives the edges `get` gives once every walk is answered, nothing (or
+    /// the edges kept for the turn) before, asks the walks in order one at
+    /// a time, and does not ask an answered walk again from the same feet
+    /// while the walking world stays.
+    #[test]
+    fn the_drop_words_walks_are_answered_in_steps_and_kept() {
+        let (sn, cs) = 121.0_f64.to_radians().sin_cos();
+        let turn = [955.0 * cs, 955.0 * sn, 0.0];
+        let falls = |_: [f64; 3], h: f64, _: f64| (130.0..=175.0).contains(&h.rem_euclid(360.0));
+        let whole = EdgeCache::default().get([0.0; 3], Some(146.0), turn, false, falls);
+        // Each walk takes three calls to answer; a call asks one walk.
+        let mut c = EdgeCache::default();
+        let asked = std::cell::RefCell::new(Vec::<EdgeWalk>::new());
+        let mut calls = 0;
+        let got = loop {
+            calls += 1;
+            let r = c.get_within([0.0; 3], Some(146.0), turn, false, |f, h, u| {
+                let mut a = asked.borrow_mut();
+                a.push((f, h, u));
+                let n = a.iter().filter(|x| **x == (f, h, u)).count();
+                (n >= 3).then(|| falls(f, h, u))
+            });
+            if let Some(e) = r {
+                break e;
+            }
+            assert!(calls < 100);
+        };
+        assert_eq!(got, whole);
+        let walks: std::collections::BTreeSet<String> =
+            asked.borrow().iter().map(|w| format!("{w:?}")).collect();
+        assert_eq!(
+            asked.borrow().len(),
+            3 * walks.len(),
+            "each walk asked until answered, once more none"
+        );
+        assert!(calls > walks.len());
+        // Turned more than EDGE_AGAIN_TURN on the spot: only the walks of
+        // the new facing are asked (along and beside the turn are kept).
+        let n = std::cell::Cell::new(0);
+        let e = c
+            .get_within([0.0; 3], Some(100.0), turn, false, |f, h, u| {
+                n.set(n.get() + 1);
+                Some(falls(f, h, u))
+            })
+            .unwrap();
+        assert_eq!(
+            e,
+            EdgeCache::default().get([0.0; 3], Some(100.0), turn, false, falls)
+        );
+        assert!(
+            n.get() >= 1 && n.get() < walks.len(),
+            "{} of {}",
+            n.get(),
+            walks.len()
+        );
+        // The walking world changed: every walk is asked again.
+        c.set_world(7);
+        let m = std::cell::Cell::new(0);
+        let _ = c.get_within([0.0; 3], Some(160.0), turn, false, |f, h, u| {
+            m.set(m.get() + 1);
+            Some(falls(f, h, u))
+        });
+        assert!(m.get() >= 4, "{}", m.get());
+        // Not all answered: the edges kept for the same turn stand.
+        let stale = c.get_within([500.0, 0.0, 0.0], Some(160.0), turn, false, |_, _, _| None);
+        assert!(stale.is_some());
+        let none =
+            EdgeCache::default().get_within([0.0; 3], Some(146.0), turn, false, |_, _, _| None);
+        assert_eq!(none, None);
     }
 
     /// The 46th F read `... back off 130 units, then on the right, then

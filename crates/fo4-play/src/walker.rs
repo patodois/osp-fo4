@@ -899,6 +899,28 @@ pub const GO_ROUND_BEHIND: f64 = 120.0;
 pub const KEYS_FALL: f64 = 150.0;
 pub const KEYS_FALL_SETTLE: usize = 240;
 
+/// A walk of the forward key ([`Walker::keys_fall`]) walked a number of
+/// ticks at a time ([`Walker::keys_fall_begin`], [`Walker::keys_fall_on`]).
+#[derive(Debug, Clone)]
+pub struct FallWalk {
+    c: Character,
+    from: [f64; 3],
+    heading: f64,
+    dir: [f64; 2],
+    run: bool,
+    units: f64,
+    /// The walk's ticks, and those walked.
+    ticks: usize,
+    walked: usize,
+    got: f64,
+    /// Where the feet left the ground: what the walk had gained then and
+    /// their height.
+    aloft: Option<(f64, f64)>,
+    /// The ticks of letting the feet come down, once the walk ended.
+    settled: Option<usize>,
+    answer: Option<bool>,
+}
+
 impl Room {
     /// The words a person is told for this room at a hold: `pass it on the
     /// left`, `pass it on the right`, `back off 60 units, then pass it on
@@ -3191,6 +3213,141 @@ impl Walker {
     pub fn keys_fall(&self, feet: [f64; 3], heading: f64, units: f64) -> Option<bool> {
         self.keys_walk_from_falls(feet, &[(heading, 1.0, units)])
             .map(|(_, _, fell)| fell.is_some())
+    }
+
+    /// [`Walker::keys_fall`]'s walk begun, to be walked a number of ticks
+    /// at a time ([`Walker::keys_fall_on`]): the copy, the run key and the
+    /// speed as they are now. `None` before the walker stands.
+    pub fn keys_fall_begin(&self, feet: [f64; 3], heading: f64, units: f64) -> Option<FallWalk> {
+        let c = self.character.as_ref()?;
+        let mut c = c.clone();
+        if ground2(c.feet, feet) > 1.0 || (c.feet[2] - feet[2]).abs() > 1.0 {
+            c.feet = feet;
+            c.velocity = [0.0; 3];
+            c.grounded = true;
+        }
+        let tick = self.opts.settings.tick;
+        c.settings.tick = tick;
+        let run = self.controls.run;
+        let speed = if run {
+            self.opts.params.run_speed
+        } else {
+            self.opts.params.walk_speed
+        };
+        let ticks = if speed > 0.0 && tick > 0.0 {
+            (1.25 * units / (speed * tick)).ceil().clamp(1.0, 4000.0) as usize
+        } else {
+            0
+        };
+        let (sn, cs) = heading.to_radians().sin_cos();
+        Some(FallWalk {
+            from: c.feet,
+            c,
+            heading,
+            dir: [cs, sn],
+            run,
+            units,
+            ticks,
+            walked: 0,
+            got: 0.0,
+            aloft: None,
+            settled: None,
+            answer: None,
+        })
+    }
+
+    /// Walks a begun [`FallWalk`] on by at most `most` ticks (the walk's
+    /// own, then those of letting a copy in the air come down); its answer
+    /// once it has ended, the same as [`Walker::keys_fall`]'s for the same
+    /// walking world (a viewer's bound since W3: in the vault's pod room
+    /// one such walk took 1.5 s on the Mac and a line asks up to twenty).
+    pub fn keys_fall_on(&self, w: &mut FallWalk, most: usize) -> Option<bool> {
+        if w.answer.is_some() {
+            return w.answer;
+        }
+        let world = &self.way_space();
+        let r = w.c.params.radius;
+        let mut left = most;
+        while w.settled.is_none() && w.walked < w.ticks {
+            if left == 0 {
+                return None;
+            }
+            left -= 1;
+            w.walked += 1;
+            let (before, z0) = (w.got, w.c.feet[2]);
+            let s = w.c.tick(
+                world,
+                fo4_walk::Input {
+                    forward: 1.0,
+                    right: 0.0,
+                    heading: w.heading.to_radians(),
+                    run: w.run,
+                },
+            );
+            w.got = (w.c.feet[0] - w.from[0]) * w.dir[0] + (w.c.feet[1] - w.from[1]) * w.dir[1];
+            if s.grounded {
+                w.aloft = None;
+            } else if w.aloft.is_none() {
+                w.aloft = Some((before, z0));
+            }
+            if let Some((g, z)) = w.aloft {
+                if z - w.c.feet[2] > KEYS_FALL {
+                    w.got = (g - r).max(0.0);
+                    w.answer = Some(true);
+                    return w.answer;
+                }
+            }
+            if w.got >= w.units {
+                break;
+            }
+        }
+        // The leg ended: feet still in the air are let come down.
+        let Some((_, z)) = w.aloft else {
+            w.answer = Some(false);
+            return w.answer;
+        };
+        let settled = w.settled.get_or_insert(0);
+        while *settled < KEYS_FALL_SETTLE {
+            if left == 0 {
+                return None;
+            }
+            left -= 1;
+            *settled += 1;
+            let s = w.c.tick(
+                world,
+                fo4_walk::Input {
+                    forward: 0.0,
+                    right: 0.0,
+                    heading: 0.0,
+                    run: false,
+                },
+            );
+            if z - w.c.feet[2] > KEYS_FALL {
+                w.answer = Some(true);
+                return w.answer;
+            }
+            if s.grounded {
+                break;
+            }
+        }
+        w.answer = Some(false);
+        w.answer
+    }
+
+    /// A token of what [`Walker::keys_fall`]'s answers depend on besides
+    /// their start, bearing and length: the walking world's pieces and
+    /// hidden sources, the live world's decisions and held doors so far,
+    /// and the run key. Equal tokens: the walks answer as before (a
+    /// window's cache of them, [`crate::words::EdgeCache::set_world`]).
+    pub fn walks_token(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        let set = self.live.space();
+        (set.len(), set.entries(), set.hidden_count()).hash(&mut h);
+        let s = &self.live.stats;
+        (s.entered, s.left, s.moved, s.held, s.released).hash(&mut h);
+        self.controls.run.hash(&mut h);
+        h.finish()
     }
 
     /// Whether a way shown (`shown`) is kept over a newer answer (`new`)
@@ -9062,6 +9219,71 @@ mod tests {
             let (_, _, fell) = w.keys_walk_from_falls(feet, &legs).unwrap();
             assert_eq!(fell, None, "{g:?}");
         }
+    }
+
+    /// W3: the objective aid's walks of the forward key are walked a few
+    /// ticks at a time (in the vault's pod room one walk took 1.5 s of a
+    /// slice). Walked to its end in steps of any size, a begun walk gives
+    /// `keys_fall`'s answer: off the deck's side, along it, into the wall
+    /// across it, from the feet and from a copy set down elsewhere.
+    #[test]
+    fn a_walk_of_the_keys_in_steps_answers_as_one_walk() {
+        for (x0, half, wall) in [(-1000.0, 100.0, false), (-1000.0, 100.0, true)] {
+            let w = decked(x0, half, wall);
+            let feet = w.character.as_ref().unwrap().feet;
+            let elsewhere = [feet[0] + 300.0, feet[1] + 40.0, feet[2]];
+            let mut seen = std::collections::BTreeSet::new();
+            for from in [feet, elsewhere] {
+                for (heading, units) in [(90.0, 300.0), (0.0, 300.0), (0.0, 1200.0), (-90.0, 600.0)]
+                {
+                    let whole = w.keys_fall(from, heading, units);
+                    seen.insert(whole);
+                    for most in [1, 3, 7, 50, usize::MAX] {
+                        let mut k = w.keys_fall_begin(from, heading, units).unwrap();
+                        let mut calls = 0;
+                        let got = loop {
+                            calls += 1;
+                            if let Some(x) = w.keys_fall_on(&mut k, most) {
+                                break Some(x);
+                            }
+                            assert!(calls < 100_000);
+                        };
+                        assert_eq!(got, whole, "{x0} {wall} {from:?} {heading} {units} {most}");
+                        // Asked again once ended: the same answer, no tick.
+                        assert_eq!(w.keys_fall_on(&mut k, 0), whole);
+                        if most == 1 {
+                            assert!(
+                                calls > 1,
+                                "a walk of one tick at a time takes several calls"
+                            );
+                        }
+                    }
+                }
+            }
+            assert!(seen.contains(&Some(true)) && seen.contains(&Some(false)));
+        }
+        // No ticks given: no answer yet, nothing walked.
+        let w = decked(-1000.0, 100.0, false);
+        let feet = w.character.as_ref().unwrap().feet;
+        let mut k = w.keys_fall_begin(feet, 90.0, 300.0).unwrap();
+        assert_eq!(w.keys_fall_on(&mut k, 0), None);
+        assert_eq!(k.walked, 0);
+    }
+
+    /// The walks' token stays while nothing they read changes, and changes
+    /// with a hidden source and with the run key.
+    #[test]
+    fn the_walks_token_follows_the_world_and_the_run_key() {
+        let mut w = decked(-1000.0, 100.0, true);
+        let t = w.walks_token();
+        assert_eq!(w.walks_token(), t);
+        assert!(w.live.space_mut().set_hidden(&crate::live::BASE, 0, true));
+        let hidden = w.walks_token();
+        assert_ne!(hidden, t);
+        assert!(w.live.space_mut().set_hidden(&crate::live::BASE, 0, false));
+        assert_eq!(w.walks_token(), t);
+        w.controls.run = !w.controls.run;
+        assert_ne!(w.walks_token(), t);
     }
 
     /// The 45th B read `back off 200 units`, moved 21 units and read

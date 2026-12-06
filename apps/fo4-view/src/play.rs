@@ -1868,6 +1868,9 @@ mod enabled {
         confirm: Confirming,
         /// The references whose activation also opens them.
         opens: Vec<FormKey>,
+        /// When the run's thread started and the seconds its walking world
+        /// took, said with its first slice ([`start_line`], since W3).
+        started: Option<(std::time::Instant, f64)>,
         /// The held doors' states at the last look (`confirm_door`).
         confirm_doors: BTreeMap<FormKey, bool>,
         /// An activation read but not yet confirmed ([`confirm_ready`]).
@@ -1976,6 +1979,81 @@ mod enabled {
         }
     }
 
+    /// The wall time the objective aid's drop-words walks may take in one
+    /// slice of the run's thread (viewer policy, since W3): past it a walk
+    /// not ended waits for the next slice. In the vault's pod room one walk
+    /// of [`fo4_play::walker::Walker::keys_fall`] took 1.5 s on the Mac, a
+    /// line asked up to twenty, and the play clock stood meanwhile.
+    pub const AID_WALK_SECONDS: f64 = 0.02;
+    /// The ticks a drop-words walk is walked between looks at the clock;
+    /// at least these are walked in a slice, so every walk ends.
+    pub const AID_WALK_TICKS: usize = 4;
+    /// The most drop-words walks kept begun (the oldest go first).
+    pub const AID_WALKS_OPEN: usize = 4;
+
+    /// The drop words' walk `walk` (start, bearing, length) walked on from
+    /// where it stood (begun if new, [`fo4_play::walker::Walker::keys_fall_begin`])
+    /// until it ends or [`AID_WALK_SECONDS`] since `began` have passed
+    /// (checked every [`AID_WALK_TICKS`] ticks): its answer, the same as
+    /// `keys_fall(..) == Some(true)`, or `None` while it goes on. A walk
+    /// begun from no more than [`fo4_play::words::EDGE_AGAIN`] units away,
+    /// its bearing within [`fo4_play::words::EDGE_AGAIN_TURN`] degrees and
+    /// its length within `EDGE_AGAIN` units, stands for it (a person
+    /// walking asks each slice from new feet; the line's drop words are
+    /// kept over that much already, [`fo4_play::words::EdgeCache`]).
+    fn aid_walk_on(
+        walker: &fo4_play::walker::Walker,
+        open: &mut Vec<(fo4_play::words::EdgeWalk, fo4_play::walker::FallWalk)>,
+        walk: fo4_play::words::EdgeWalk,
+        began: std::time::Instant,
+    ) -> Option<bool> {
+        use fo4_play::words::{EDGE_AGAIN, EDGE_AGAIN_TURN};
+        let near = |k: &fo4_play::words::EdgeWalk| {
+            (k.0[0] - walk.0[0]).hypot(k.0[1] - walk.0[1]) <= EDGE_AGAIN
+                && (k.0[2] - walk.0[2]).abs() <= EDGE_AGAIN
+                && ((k.1 - walk.1 + 180.0).rem_euclid(360.0) - 180.0).abs() <= EDGE_AGAIN_TURN
+                && (k.2 - walk.2).abs() <= EDGE_AGAIN
+        };
+        let i = match open
+            .iter()
+            .position(|(k, _)| *k == walk)
+            .or_else(|| open.iter().position(|(k, _)| near(k)))
+        {
+            Some(i) => i,
+            None => {
+                let Some(w) = walker.keys_fall_begin(walk.0, walk.1, walk.2) else {
+                    return Some(false);
+                };
+                if open.len() >= AID_WALKS_OPEN {
+                    open.remove(0);
+                }
+                open.push((walk, w));
+                open.len() - 1
+            }
+        };
+        loop {
+            if let Some(x) = walker.keys_fall_on(&mut open[i].1, AID_WALK_TICKS) {
+                open.remove(i);
+                return Some(x);
+            }
+            if began.elapsed().as_secs_f64() >= AID_WALK_SECONDS {
+                return None;
+            }
+        }
+    }
+
+    /// The run thread's start, said once at its first slice (since W3: on
+    /// the two-core machine the play clock first ran about four minutes
+    /// after launch and nothing said where the run's thread spent them):
+    /// the seconds from its start to its first slice, of them its walking
+    /// world's, and the rest (the game's records and its new start).
+    pub fn start_line(walk: f64, first: f64) -> String {
+        format!(
+            "play: the run's thread reached its first slice {first:.2} s after it started (its walking world {walk:.2} s, the game's records and new start {:.2} s)",
+            (first - walk).max(0.0)
+        )
+    }
+
     /// What the objective aid reads once and keeps (`--play-objective-aim`):
     /// the placements' index, each objective's target aliases, the quest
     /// records the run has not cached, each reference's stored place, the
@@ -2054,6 +2132,9 @@ mod enabled {
         /// The drop words about the shown way's next turn
         /// (`fo4_play::words::EdgeCache`, since the forty-eighth round).
         edges: fo4_play::words::EdgeCache,
+        /// The drop words' walks being walked, a few ticks a slice
+        /// ([`aid_walk_on`], since W3), by their start, bearing and length.
+        fall_walks: Vec<(fo4_play::words::EdgeWalk, fo4_play::walker::FallWalk)>,
         /// `--play-turn-passed` (`play_turn_passed_cut_v1`, since the
         /// fifty-sixth round): the shown way's next turn and the feet where
         /// a cut there was last tried and not walked (not tried again
@@ -2079,12 +2160,43 @@ mod enabled {
         waits_asked: Option<fo4_play::waits::Ask>,
         waits_got: Option<WaitsGot>,
         waits_said: String,
+        /// Measurement only: this slice's parts ([`Laps`]).
+        laps: Laps,
     }
 
     type WaitsGot = (
         fo4_play::waits::Ask,
         Result<Vec<fo4_play::waits::Want>, String>,
     );
+
+    /// Measurement only: the wall seconds of the named parts of one
+    /// slice's objective aid, summed by name ([`Laps::lap`]: the time since
+    /// the last mark goes to the name given), said with a slow slice of
+    /// the window's status.
+    #[derive(Default)]
+    pub struct Laps {
+        at: Option<std::time::Instant>,
+        pub parts: Vec<(&'static str, f64)>,
+    }
+
+    impl Laps {
+        /// Starts the laps afresh (the parts of the last slice dropped).
+        pub fn start(&mut self) {
+            self.parts.clear();
+            self.at = Some(std::time::Instant::now());
+        }
+
+        /// The time since the last mark (or the start) added to `name`.
+        pub fn lap(&mut self, name: &'static str) {
+            let now = std::time::Instant::now();
+            let s = self.at.map_or(0.0, |a| (now - a).as_secs_f64());
+            self.at = Some(now);
+            match self.parts.iter_mut().find(|p| p.0 == name) {
+                Some(p) => p.1 += s,
+                None => self.parts.push((name, s)),
+            }
+        }
+    }
 
     /// The waits' rows built by a process of their own: this viewer run
     /// again with `--play-waits-rows MANIFEST` ([`waits_rows_main`]), its
@@ -2093,7 +2205,7 @@ mod enabled {
     /// build) go with that process; the window keeps the rows alone.
     fn waits_rows_in_a_process(manifest: String) -> fo4_play::waits::RowsBuilder {
         Box::new(move |_| {
-            let exe = std::env::current_exe().map_err(|e| format!("PlayWaitsRows: {e}"))?;
+            let exe = waits_rows_exe().map_err(|e| format!("PlayWaitsRows: {e}"))?;
             let started = std::time::Instant::now();
             let out = std::process::Command::new(exe)
                 .arg(WAITS_ROWS_FLAG)
@@ -2121,6 +2233,23 @@ mod enabled {
 
     /// The flag that runs this viewer as the waits' rows' process.
     pub const WAITS_ROWS_FLAG: &str = "--play-waits-rows";
+
+    /// The viewer that builds the waits' rows: this one.
+    #[cfg(not(test))]
+    fn waits_rows_exe() -> std::io::Result<std::path::PathBuf> {
+        std::env::current_exe()
+    }
+
+    /// In the tests (a test binary is not the viewer): the viewer
+    /// `FO4_VIEW_WAITS_ROWS_EXE` names, else this binary (whose rows'
+    /// process then fails and the aid has no waits' line).
+    #[cfg(test)]
+    fn waits_rows_exe() -> std::io::Result<std::path::PathBuf> {
+        match std::env::var_os("FO4_VIEW_WAITS_ROWS_EXE") {
+            Some(x) => Ok(x.into()),
+            None => std::env::current_exe(),
+        }
+    }
 
     /// `--play-waits-rows MANIFEST`: builds the stage-setter table of the
     /// manifest's records and scripts and writes the waits' rows to
@@ -3977,6 +4106,8 @@ mod enabled {
             let Some(a) = self.aim.as_mut() else {
                 return;
             };
+            a.laps.start();
+            let slice_began = std::time::Instant::now();
             let mut key = self.link.objective_key().cloned();
             // No objective displayed: the quest whose stage the run set
             // last, its next stages' acts named as at a target
@@ -4047,10 +4178,12 @@ mod enabled {
                         blocked_again,
                         again_asked,
                         edges,
+                        fall_walks,
                         passed,
                         way_changed,
                         opening,
                         guide,
+                        laps,
                     } = &mut *a;
                     let cells = cells.get_or_insert_with(|| fo4_vm::track::Cells::read(store));
                     let ids = targets.entry((q.clone(), o)).or_insert_with(|| {
@@ -4203,6 +4336,7 @@ mod enabled {
                         | Some(fo4_play::objective::Aim::Door(p)) => Some(*p),
                         _ => None,
                     };
+                    laps.lap("targets");
                     // At the target: what the quest's next stages wait for.
                     let here = match (&aim, &info) {
                         (Some(fo4_play::objective::Aim::Target(p)), Some(info))
@@ -4395,6 +4529,7 @@ mod enabled {
                         }
                         _ => None,
                     };
+                    laps.lap("waits");
                     match (to, *route && !latest) {
                         _ if here.is_some() => here,
                         (Some(to), true) => {
@@ -4411,12 +4546,14 @@ mod enabled {
                                     // Corners kept a walker's width clear of
                                     // the walking world's solids, loops cut
                                     // (`Walker::settle_way`), before the check.
+                                    laps.lap("route");
                                     let settled = match &mut got {
                                         Ok(w) if ask.space == space => {
                                             Some(self.walker.settle_way(&mut w.points))
                                         }
                                         _ => None,
                                     };
+                                    laps.lap("settle");
                                     if let Some(st) =
                                         settled.filter(|x| x.moved + x.crowded + x.loops > 0)
                                     {
@@ -4477,6 +4614,7 @@ mod enabled {
                                         }
                                         _ => None,
                                     };
+                                    laps.lap("check");
                                     let check = walk.as_ref().map(|k| k.0.out.clone());
                                     let refusal = check.as_ref().and_then(|c| c.refused.clone());
                                     if let (Ok(w), Some(c), Some(_)) = (&got, &check, &refusal) {
@@ -4681,6 +4819,7 @@ mod enabled {
                                                 }
                                                 _ => (false, false),
                                             };
+                                            laps.lap("keep");
                                             if stays {
                                                 // Quiet: most answers asked
                                                 // again as the walker walks on.
@@ -4744,9 +4883,11 @@ mod enabled {
                                                 *way_check = check;
                                                 *way_walk = walk;
                                             }
+                                            laps.lap("narrows");
                                         }
                                     }
                                 }
+                                laps.lap("route");
                                 // The shown way's check walked on a step.
                                 let on = match (way.as_ref(), way_walk.as_mut()) {
                                     (Some((ask, Ok(w))), Some((k, until)))
@@ -4765,6 +4906,7 @@ mod enabled {
                                     }
                                     _ => None,
                                 };
+                                laps.lap("check");
                                 if let Some((ask, c)) = on {
                                     if let (Some((_, Ok(w))), Some(_)) = (way.as_ref(), &c.refused)
                                     {
@@ -4895,6 +5037,7 @@ mod enabled {
                                     *asked = Some(q);
                                 }
                             }
+                            laps.lap("route");
                             // A next turn the person walked past is cut
                             // when a copy walks on to the turn after it
                             // (`play_turn_passed_cut_v1`, since the
@@ -4922,6 +5065,7 @@ mod enabled {
                                     }
                                 }
                             }
+                            laps.lap("turn passed");
                             let answer = way.as_ref().filter(|(q, _)| {
                                 q.space == space && ground(q.to, to) <= ROUTE_SAME_GOAL
                             });
@@ -4953,6 +5097,7 @@ mod enabled {
                                     }
                                 }
                             }
+                            laps.lap("room");
                             let check = answer.and(way_check.as_ref());
                             let kept = hold_kept(hold_said, &space, feet, answer, check);
                             let said = kept.as_ref().or(check);
@@ -4983,6 +5128,7 @@ mod enabled {
                             // `play_drop_literal_walk_v1` (since the
                             // fifty-ninth round).
                             edges.set_literal(walker.options().drop_literal);
+                            edges.set_world(walker.walks_token());
                             let now = run.now();
                             let changed = *way_changed;
                             aim.map(|x| {
@@ -4995,9 +5141,12 @@ mod enabled {
                                     door,
                                     opening,
                                     |h, at, last| {
-                                        Some(edges.get(feet, h, at, last, |f, hh, u| {
-                                            walker.keys_fall(f, hh, u) == Some(true)
-                                        }))
+                                        // Bounded since W3: the walks
+                                        // are walked on a few ticks a
+                                        // slice and their answers kept.
+                                        edges.get_within(feet, h, at, last, |f, hh, u| {
+                                            aid_walk_on(walker, fall_walks, (f, hh, u), slice_began)
+                                        })
                                     },
                                 );
                                 fo4_play::words::aid_words(
@@ -5016,6 +5165,7 @@ mod enabled {
                 }
                 _ => None,
             };
+            a.laps.lap("words");
             let line = if latest {
                 line.and_then(|l| latest_line(&l))
             } else {
@@ -5079,6 +5229,7 @@ mod enabled {
                 }
                 _ => line,
             };
+            a.laps.lap("distance");
             // Where the walker, held, gets past what holds it (since the
             // forty-fifth round), with the way shown in this space.
             let go = match (feet, space.as_ref()) {
@@ -5178,6 +5329,7 @@ mod enabled {
                 }
                 _ => None,
             };
+            a.laps.lap("way round");
             if let Ok(mut s) = self.seen.lock() {
                 s.objective_aim = line;
                 s.go_round = go;
@@ -5217,6 +5369,9 @@ mod enabled {
 
     impl Driver for Paced {
         fn next(&mut self, run: &View<'_, '_>) -> Next {
+            if let Some((t, walk)) = self.started.take() {
+                println!("{}", start_line(walk, t.elapsed().as_secs_f64()));
+            }
             // Measurement only: the window's own part of a slice on the
             // run's thread, said when it stands the play clock.
             let mut phases: Vec<(&'static str, f64)> = Vec::new();
@@ -5253,6 +5408,9 @@ mod enabled {
             mark(&mut phases, "confirm");
             self.publish_cue(run);
             mark(&mut phases, "cue");
+            if let Some(a) = self.aim.as_mut() {
+                a.laps.parts.clear();
+            }
             if !seeking {
                 self.publish_objective_aim(run);
             }
@@ -5264,6 +5422,14 @@ mod enabled {
                     run.now(),
                     fo4_play::walker::phases_line(&phases)
                 );
+                // The objective aid's own parts (measurement only).
+                if let Some(a) = self.aim.as_ref().filter(|a| !a.laps.parts.is_empty()) {
+                    eprintln!(
+                        "play: objective aid parts at {:.3} s: {}",
+                        run.now(),
+                        fo4_play::walker::phases_line(&a.laps.parts)
+                    );
+                }
             }
             let walked = std::time::Instant::now();
             let mut n = self.walker.next(run);
@@ -5580,7 +5746,7 @@ mod enabled {
             }))?;
         }
         let (feed, from_walker) = channel();
-        let paced = Paced {
+        let mut paced = Paced {
             walker,
             log: log.clone(),
             gate,
@@ -5628,8 +5794,10 @@ mod enabled {
                 .iter()
                 .map(fo4_scene::timeline::norm)
                 .collect(),
+            started: None,
         };
         let prepared = started.elapsed().as_secs_f64();
+        paced.started = Some((started, prepared));
         let timeline = fo4_play::situation::timeline_of(&args);
         let given = fo4_play::situation::Given::of(&args);
         let (_, counts) =
@@ -5890,6 +6058,97 @@ mod enabled {
                     v.measure(eye, look, t0)
                 );
             }
+        }
+
+        /// Measurement only, with the game data (outputs outside git): a
+        /// session's record driven through the window's run thread headless
+        /// (`scripted_run`: the walker, the window's status and its
+        /// objective aid, [`Paced`]), the window's clock never holding it,
+        /// so each slow slice of the window's status (and the objective
+        /// aid's parts) is said on standard error as the window says it.
+        /// No window and no drawing. `FO4_VIEW_PLAY_AID` names a local
+        /// list: `args FILE` (the window's argument files, in order),
+        /// `record FILE` (the session's `record.input`, given as the
+        /// scripted input) and `out DIR` (the run's outputs);
+        /// `FO4_VIEW_WAITS_ROWS_EXE` a viewer for the waits' rows.
+        #[test]
+        #[ignore = "needs the game data and a session's files named by FO4_VIEW_PLAY_AID (measurement only)"]
+        fn measure_the_objective_aid() {
+            let list = std::env::var("FO4_VIEW_PLAY_AID").expect("FO4_VIEW_PLAY_AID");
+            let text = std::fs::read_to_string(&list).unwrap();
+            let (mut args, mut record, mut out) = (Vec::new(), None, None);
+            for line in text.lines() {
+                let w: Vec<&str> = line.split_whitespace().collect();
+                match w.as_slice() {
+                    ["args", f] => args.extend(["--args".to_string(), f.to_string()]),
+                    ["record", f] => record = Some(f.to_string()),
+                    ["out", d] => out = Some(d.to_string()),
+                    _ => {}
+                }
+            }
+            let args = crate::cli::expand_args(&args, &|f| {
+                std::fs::read_to_string(f).map_err(|e| format!("{f}: {e}"))
+            })
+            .unwrap();
+            let crate::cli::Command::Window {
+                scene: s,
+                play: Some(mut p),
+                ..
+            } = crate::cli::parse(&args).unwrap()
+            else {
+                panic!("not the play window's arguments")
+            };
+            p.input = Some(crate::cli::Input::Script(record.expect("record FILE")));
+            p.out = out.expect("out DIR");
+            std::fs::create_dir_all(&p.out).unwrap();
+            // The run's switches as `start` makes them.
+            let text = std::fs::read_to_string(&p.run).unwrap();
+            let switches: Vec<String> = text
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty() && !l.starts_with('#'))
+                .map(String::from)
+                .collect();
+            let switches = match p.switches.situation.as_ref() {
+                Some(sit) => sit.expand(switches, std::path::Path::new(&p.out)).unwrap(),
+                None => switches,
+            };
+            let measured = fo4_vm::preset::Measured::of(&switches).map(|m| m.lines());
+            let track = switches
+                .iter()
+                .position(|x| x == "--track")
+                .and_then(|i| switches.get(i + 1))
+                .expect("--track FILE");
+            let track =
+                fo4_vm::track::Track::parse(&std::fs::read_to_string(track).unwrap()).unwrap();
+            let mut run = vec![s.manifest.clone(), "new-game".to_string(), p.out.clone()];
+            run.extend(switches);
+            let run = p.switches.run_args(run);
+            let gate = Arc::new(Gate::default());
+            gate.state.lock().unwrap().horizon = f64::INFINITY;
+            let seen = Arc::new(Mutex::new(Seen::default()));
+            let (status, _kept) = channel();
+            let started = std::time::Instant::now();
+            let counts = scripted_run(
+                &s.manifest,
+                p.input.as_ref().unwrap(),
+                &s.data,
+                &p.out,
+                &p.switches,
+                run,
+                measured,
+                &track,
+                gate,
+                seen,
+                status,
+                s.play_cast.is_some(),
+            )
+            .unwrap();
+            println!(
+                "measure: the run ended in {:.1} s, {} counts",
+                started.elapsed().as_secs_f64(),
+                counts.len()
+            );
         }
 
         /// Measurement only, with the game data (outputs outside git): a
@@ -6262,6 +6521,104 @@ mod enabled {
                 .iter()
                 .all(|e| !matches!(e.command, fo4_play::input::Command::End)));
             assert_eq!(after_look(&events[1..2]), None);
+        }
+
+        /// W3: the objective aid's drop-words walks held the play clock 2
+        /// to 9 s in the vault's pod room. A walk is walked on a few ticks
+        /// at a time once the slice's time is spent, kept begun between
+        /// slices, and answers as the whole walk does.
+        #[test]
+        fn the_aids_walks_go_on_across_slices_and_answer_as_one_walk() {
+            use fo4_core::Budget;
+            let b = Budget::new(1 << 24);
+            let mut world = fo4_walk::World::new();
+            let sq = |x0: f64, x1: f64, z: f64| {
+                [
+                    [[x0, -2000.0, z], [x1, -2000.0, z], [x1, 2000.0, z]],
+                    [[x0, -2000.0, z], [x1, 2000.0, z], [x0, 2000.0, z]],
+                ]
+            };
+            world
+                .add_triangles(&sq(-3000.0, 3000.0, 0.0), "ground", &b)
+                .unwrap();
+            let hull: Vec<[f64; 3]> = (0..8)
+                .map(|i| {
+                    [
+                        if i & 1 == 0 { -2000.0 } else { 0.0 },
+                        if i & 2 == 0 { -1000.0 } else { 1000.0 },
+                        if i & 4 == 0 { 0.0 } else { 200.0 },
+                    ]
+                })
+                .collect();
+            world.add_hull(&hull, 0.0, "deck", &b).unwrap();
+            world.rebuild(256.0, &b).unwrap();
+            let mut w = fo4_play::walker::Walker::new(
+                world,
+                vec![None, None],
+                fo4_play::input::Script::parse("0 face 0\n2 end\n").unwrap(),
+                fo4_play::walker::Options::default(),
+            )
+            .unwrap();
+            let start = fo4_play::Point {
+                t: 0.0,
+                space: FormKey {
+                    plugin: "a.esm".into(),
+                    object_id: 1,
+                },
+                pos: [-300.0, 0.0, 205.0],
+                facing: None,
+            };
+            let _ = w.step(0.0, Some(&start)).unwrap();
+            let feet = w.live().space().ray_down(-300.0, 0.0, 300.0).map(|h| h.z);
+            assert!(feet.is_some_and(|z| (z - 200.0).abs() < 1.0), "{feet:?}");
+            let from = [-300.0, 0.0, 200.0];
+            let mut open = Vec::new();
+            let spent = std::time::Instant::now() - std::time::Duration::from_secs(1);
+            for (heading, units) in [(0.0, 600.0), (180.0, 600.0)] {
+                let whole = w.keys_fall(from, heading, units) == Some(true);
+                // The slice's time spent: AID_WALK_TICKS a call.
+                let mut calls = 0;
+                let got = loop {
+                    calls += 1;
+                    if let Some(x) = aid_walk_on(&w, &mut open, (from, heading, units), spent) {
+                        break x;
+                    }
+                    assert_eq!(open.len(), 1);
+                    assert!(calls < 10_000);
+                };
+                assert_eq!(got, whole, "{heading}");
+                assert!(calls > 1, "{heading}: {calls}");
+                assert!(open.is_empty());
+                // Time left: the whole walk in one call.
+                let now = std::time::Instant::now();
+                assert_eq!(
+                    aid_walk_on(&w, &mut open, (from, heading, units), now),
+                    Some(whole)
+                );
+            }
+            assert!(w.keys_fall(from, 0.0, 600.0) == Some(true));
+            assert!(w.keys_fall(from, 180.0, 600.0) == Some(false));
+            // A walk asked from feet a step on stands for the one begun.
+            assert_eq!(aid_walk_on(&w, &mut open, (from, 0.0, 600.0), spent), None);
+            let on = [from[0] + 10.0, from[1], from[2]];
+            assert_eq!(aid_walk_on(&w, &mut open, (on, 3.0, 590.0), spent), None);
+            assert_eq!(open.len(), 1);
+            open.clear();
+            // At most AID_WALKS_OPEN walks are kept begun.
+            for i in 0..AID_WALKS_OPEN + 2 {
+                let _ = aid_walk_on(&w, &mut open, (from, 30.0 * i as f64, 600.0), spent);
+            }
+            assert_eq!(open.len(), AID_WALKS_OPEN);
+        }
+
+        /// W3: the run thread's start is said with its parts.
+        #[test]
+        fn the_runs_start_is_said_with_its_parts() {
+            assert_eq!(
+                start_line(4.09, 9.5),
+                "play: the run's thread reached its first slice 9.50 s after it started (its walking world 4.09 s, the game's records and new start 5.41 s)"
+            );
+            assert!(start_line(3.0, 2.0).ends_with("new start 0.00 s)"));
         }
 
         /// The seek's line is said at the slice that reaches the second
