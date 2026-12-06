@@ -337,6 +337,12 @@ mod tests {
         assert!(a.take(&[0, 1]).is_none());
         // Not asked: the caller builds it.
         assert!(a.take(&[5, 5]).is_none());
+        // The dropped [0, 1] may still be queued or being built on the
+        // thread: a build waited for behind it (built or skipped) leaves the
+        // thread idle before the gate is taken again, else that build would
+        // wait on the gate while the test waits for [1, 1] behind it (the
+        // Windows runner's hang).
+        let _ = a.build_waiting(&[9, 9]).unwrap();
         // Queued behind another build: `take` leaves it to the caller.
         let held = gate.lock().unwrap();
         a.ask([1, 1]);
