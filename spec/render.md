@@ -624,6 +624,8 @@ paths; 1.7 MiB of meshes repeat (not shared: not under the bound).
 Engineering, no reading: a path asked for under the other cap whose first kept level is the same as the entry
 already kept (`fo4_render::draw::block_level`) now takes that entry. That frame then needs 525.3 MiB, and 539.0 MiB
 with this step's switches on (more actors drawn); the bound is a viewer bound, not a claim about the game, and is
-now 640 MiB. Every frame drawn before is drawn as before (a bound only refuses; a shared entry holds the same blocks);
+now 640 MiB. With the actor's seeded pick mixed (`actor-draws`, spec/actor.md) the cast wears other pieces and the frame
+needs 523.0 MiB (blocks), 551.3 MiB with the poses step's switches; the commit before gave 525.3 and 553.6 MiB (the
+drift from 539.0 came with later steps and was not traced). Every frame drawn before is drawn as before (a bound only refuses; a shared entry holds the same blocks);
 the earlier frame sets compare byte for byte (the step's report). The two town frames of the owner's sheet now use
 the default caps with every actor the readings allow drawn.

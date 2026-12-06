@@ -155,8 +155,8 @@ tests only.
 
 ## Races without entries of flag word 0 (the poses step)
 
-On the museum step's furthest run, at the faces step's two town seconds (1345 s and 1470 s), 17 of the 44 characters
-kept the rest pose, all refused at the swap generator (`GraphSubgraphEntry`). Census `poses_census`
+On the museum step's furthest run, at the faces step's two town seconds (1345 s and 1470 s), 17 of the 41 characters
+(44 with the seeded pick before `actor-draws`) kept the rest pose, all refused at the swap generator (`GraphSubgraphEntry`). Census `poses_census`
 ([poses-census.txt](poses-census.txt), section 1; keys outside git): all 17 are creatures of six races (dogs,
 insects, a quadruped and a crustacean among them), every one with its keywords settled by the template bits; none
 of the six races holds an entry of flag word 0 without target keywords. Their movement entries are flag word 1

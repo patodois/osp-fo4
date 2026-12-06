@@ -198,17 +198,17 @@ agree (vault frame at 560 s: coverage 1.000000, same tag on every pixel). What i
    `--actor-leveled-use-all`) the template slot of bits 0, 8 and 12 gives the traits, outfit and keywords, and
    the caller's seed picks one entry of each leveled list (a caller assumption: only play knows the game's
    pick); of the furthest run's 226 actors those without a plan fall from 122 to 8. Of the six sheet seconds,
-   1345 s and 1470 s keep 40 markers each: outfit pieces, hair and insects' wings whose controllers no rest
+   1345 s and 1470 s keep 43 markers each (40 before `actor-draws`): outfit pieces, hair and insects' wings whose controllers no rest
    reading settles (effect shaders run by a manager, behaviour graphs, lag bones, moving transforms). Next:
    those controller families (the `effect-idle` family of `spec/coverage.md`), a level filter for the pick (the
    LVLO levels are read, not used), and which seed or entry the run's world model chose, if it ever chooses.
    Poses step (`spec/poses-census.txt`): the 17 characters of the town frames in the rest pose are creatures of six
    races without subgraph entries of flag word 0; `--actor-subgraph-flag-one` takes their flag word 1 entries and
    poses 11 (the 6 dogs stop at an unread `hkbLayerGenerator`). Of the markers, the part models naming an effects
-   graph whose start state plays no sequence are drawn as stored behind `--actor-model-graph-idle` (town frames 40
-   to 35 markers; 4 more are refused by the build for effect falloff on a skinned shape). Next: the layer
-   generator's layout (the dogs), posed normals for skinned effect surfaces, a sequence player for effect fields
-   (the 15 flying insects' start sequence), the lag-bone controller's field (9 mole rats).
+   graph whose start state plays no sequence are drawn as stored behind `--actor-model-graph-idle` (town frames 43
+   to 41 markers, 40 to 35 before `actor-draws`; 4 more are refused by the build for effect falloff on a skinned
+   shape). Next: the layer generator's layout (the dogs), posed normals for skinned effect surfaces, a sequence
+   player for effect fields (the 15 flying insects' start sequence), the lag-bone controller's field (12 actors).
 2. Sitting and death (seen step, `spec/timeline.md`, Deaths and furniture): behind switches a dead actor is
    left out or drawn lying (a placeholder: the race's death clips are chosen on events the run does not raise,
    the ragdoll is physics), and an actor the run seats stands at its furniture's nearest marker (FURN SNAM)
@@ -587,14 +587,25 @@ cases and of first-forms with the rules fixed first.
 
 The declared random source made fair (`seeded-draws`; spec/items.md, Draws): `invstore::draw`, behind
 `--item-leveled-seed` and `--effect-addiction-seed`, now mixes its FNV-1a hash with SplitMix64's 64-bit finaliser
-(`invstore::mix`). FNV-1a's lowest bit is the parity of the input bytes, so a pick between two entries alternated with
+(`invstore::mix`, now `fo4_core::mix64`). FNV-1a's lowest bit is the parity of the input bytes, so a pick between two entries alternated with
 the draw number (and with the seed), and its low bits followed only the inputs' low bits. `tests::draws` checks picks
 `% 2, 3, 4, 7, 10` over consecutive draw numbers and seeds (chi-square of the counts and of consecutive pairs, a runs
 test, each at 0.001); FNV-1a alone fails them. The item census (`items_real`) no longer counts a holder whose every ammo
 count is open as determined. Every seeded count of holders in spec/items.md and above moved by at most 37 (the items
-held by at most 125 of 8,104, the draws by at most 280 of 33,344); the unseeded runs and the replays are unchanged. Not changed: the actor's seeded pick of `--actor-leveled-seed`
-(`fo4_scene::actor::pick_index`, in the play preset), which has the same low-bit fault (a two-entry pick alternates with
-the seed and with the reference's object id); changing it changes the preset's cast, so it waits for a decision.
+held by at most 125 of 8,104, the draws by at most 280 of 33,344); the unseeded runs and the replays are unchanged.
+
+The actor's seeded pick made fair (`actor-draws`; spec/actor.md, Picked looks): `fo4_scene::actor::pick_index` and
+`chance_roll` (`--actor-leveled-seed`, seed 1 in the play preset) had the same fault, a two-entry pick alternating
+with the seed and with the placed reference's object id. They now mix their FNV-1a hash with the items' finaliser,
+one function for both (`fo4_core::mix64`; fo4-vm depends on fo4-scene, so the function sits below both).
+`tests::draws` runs its battery over consecutive object ids and seeds: the old pick fails 11 of 22, the new one
+passes. Regenerated: `spec/faces-census.txt` (section 1 only; with the preset's readings, template bits and the
+seed, the museum run's ready actors 122 to 120, no plan 25 either way) and `spec/poses-census.txt` (town frames 44
+to 41 characters, 40 to 43 markers, 54 to 57 distinct marker actors; the 17 in the rest pose unchanged), and the
+counts in spec/actor.md and spec/character-graph.md. On the two replays' own timelines the preset's readings give
+27 of 131 and 27 of 135 actors another look, none another class. The headless replays (537 s record, W2-B) do not
+read the actor seed: their outputs are unchanged apart from timing lines. Other entries are picked, so other pieces
+are worn (moving transforms and lag bones mostly); no rule changed.
 
 Eighteenth-session fixes: the play preset draws the cast with `--actor-template-bits` and `--actor-leveled-seed 1`
 (owner's order; pending, on `docs/unmeasured.md`), and keeps an actor drawn at the walker clear of it

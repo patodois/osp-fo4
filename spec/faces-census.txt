@@ -48,20 +48,20 @@ actors placed by the timeline	226
 ### --actor-leveled-seed
   5	a plan, blocked: MissingTexture + RejectedVfsPath
   4	a plan, blocked: MissingTexture + RejectedVfsPath + RuntimeEnableParent
-  40	a plan, blocked: RuntimeEnableParent
+  39	a plan, blocked: RuntimeEnableParent
   1	a plan, blocked: RuntimeEnableParent + UnsupportedAnimationRuntime
-  8	a plan, blocked: UnsupportedAnimationRuntime
-  74	a plan, ready under hypotheses (drawn unless the build refuses it)
+  10	a plan, blocked: UnsupportedAnimationRuntime
+  75	a plan, ready under hypotheses (drawn unless the build refuses it)
   1	no plan: addon K: no model (MOD3) for section 2; actor not drawn
-  1	no plan: leveled list: outfit: N candidates
+  3	no plan: leveled list: outfit: N candidates
   10	no plan: leveled list: race: N candidates, skin: N candidates
   3	no plan: leveled list: race: N candidates, skin: N candidates, outfit: N candidates
-  6	no plan: leveled list: section (ACBS bit 0): N candidates
+  8	no plan: leveled list: section (ACBS bit 0): N candidates
   3	no plan: leveled list: section (ACBS bit 0): N candidates, skin: N candidates
   3	no plan: leveled list: section (ACBS bit 0): N candidates, skin: N candidates, outfit: N candidates
-  28	no plan: leveled list: skin: N candidates
-  11	no plan: leveled list: skin: N candidates, outfit: N candidates
-  6	no plan: outfit: leveled item list K with LVLD or LVLM not zero (meaning not established); outfit: unresolved; actor not drawn
+  24	no plan: leveled list: skin: N candidates
+  8	no plan: leveled list: skin: N candidates, outfit: N candidates
+  7	no plan: outfit: leveled item list K with LVLD or LVLM not zero (meaning not established); outfit: unresolved; actor not drawn
   2	no plan: outfit: none declared; addon K: no model (MOD2) for section 1; actor not drawn
   2	no plan: skin: none (NPC_ and RACE WNAM absent); outfit: none declared; no model to draw
   10	no plan: template: outfit: N candidates
@@ -69,54 +69,54 @@ actors placed by the timeline	226
   3	no plan: template: skin: N candidates
   3	no plan: template: skin: N candidates, outfit: N candidates
   ready actors relying on keywords' NPC_ settled (for the start clip)	102
-  ready actors relying on npc_appearance_candidates_agree_v1	23
-  ready actors relying on npc_leveled_entry_seeded_pick_v1	21
-  ready actors relying on npc_leveled_list_flags_v1	16
-  ready actors relying on npc_template_all_bits_v1	2
+  ready actors relying on npc_appearance_candidates_agree_v1	24
+  ready actors relying on npc_leveled_entry_seeded_pick_v1	22
+  ready actors relying on npc_leveled_list_flags_v1	15
+  ready actors relying on npc_template_all_bits_v1	4
 ### --actor-leveled-seed --actor-leveled-chance-none --actor-leveled-use-all
   5	a plan, blocked: MissingTexture + RejectedVfsPath
   4	a plan, blocked: MissingTexture + RejectedVfsPath + RuntimeEnableParent
-  40	a plan, blocked: RuntimeEnableParent
+  39	a plan, blocked: RuntimeEnableParent
   1	a plan, blocked: RuntimeEnableParent + UnsupportedAnimationRuntime
-  11	a plan, blocked: UnsupportedAnimationRuntime
-  2	a plan, blocked: UnsupportedAnimationRuntime + UnsupportedNifField
+  13	a plan, blocked: UnsupportedAnimationRuntime
+  4	a plan, blocked: UnsupportedAnimationRuntime + UnsupportedNifField
   75	a plan, ready under hypotheses (drawn unless the build refuses it)
   1	no plan: addon K: no model (MOD3) for section 2; actor not drawn
-  1	no plan: leveled list: outfit: N candidates
+  3	no plan: leveled list: outfit: N candidates
   10	no plan: leveled list: race: N candidates, skin: N candidates
   3	no plan: leveled list: race: N candidates, skin: N candidates, outfit: N candidates
-  6	no plan: leveled list: section (ACBS bit 0): N candidates
+  8	no plan: leveled list: section (ACBS bit 0): N candidates
   3	no plan: leveled list: section (ACBS bit 0): N candidates, skin: N candidates
   3	no plan: leveled list: section (ACBS bit 0): N candidates, skin: N candidates, outfit: N candidates
-  28	no plan: leveled list: skin: N candidates
-  11	no plan: leveled list: skin: N candidates, outfit: N candidates
+  24	no plan: leveled list: skin: N candidates
+  8	no plan: leveled list: skin: N candidates, outfit: N candidates
   2	no plan: outfit: none declared; addon K: no model (MOD2) for section 1; actor not drawn
   2	no plan: skin: none (NPC_ and RACE WNAM absent); outfit: none declared; no model to draw
   10	no plan: template: outfit: N candidates
   2	no plan: template: section (ACBS bit 0): N candidates, skin: N candidates
   3	no plan: template: skin: N candidates
   3	no plan: template: skin: N candidates, outfit: N candidates
-  ready actors relying on keywords' NPC_ settled (for the start clip)	104
+  ready actors relying on keywords' NPC_ settled (for the start clip)	105
   ready actors relying on npc_appearance_candidates_agree_v1	23
   ready actors relying on npc_leveled_entry_seeded_pick_v1	22
-  ready actors relying on npc_leveled_item_chance_none_seeded_v1	2
-  ready actors relying on npc_leveled_item_flag_use_all_v1	16
-  ready actors relying on npc_leveled_list_flags_v1	16
-  ready actors relying on npc_template_all_bits_v1	3
+  ready actors relying on npc_leveled_item_chance_none_seeded_v1	3
+  ready actors relying on npc_leveled_item_flag_use_all_v1	14
+  ready actors relying on npc_leveled_list_flags_v1	14
+  ready actors relying on npc_template_all_bits_v1	6
 ### --actor-template-bits --actor-leveled-seed
   5	a plan, blocked: MissingTexture + RejectedVfsPath
   4	a plan, blocked: MissingTexture + RejectedVfsPath + RuntimeEnableParent
   40	a plan, blocked: RuntimeEnableParent
   1	a plan, blocked: RuntimeEnableParent + UnsupportedAnimationRuntime
-  29	a plan, blocked: UnsupportedAnimationRuntime
-  122	a plan, ready under hypotheses (drawn unless the build refuses it)
+  31	a plan, blocked: UnsupportedAnimationRuntime
+  120	a plan, ready under hypotheses (drawn unless the build refuses it)
   1	no plan: addon K: no model (MOD3) for section 2; actor not drawn
   20	no plan: outfit: leveled item list K with LVLD or LVLM not zero (meaning not established); outfit: unresolved; actor not drawn
   2	no plan: outfit: none declared; addon K: no model (MOD2) for section 1; actor not drawn
   2	no plan: skin: none (NPC_ and RACE WNAM absent); outfit: none declared; no model to draw
   ready actors relying on keywords' NPC_ settled (for the start clip)	201
   ready actors relying on npc_appearance_candidates_agree_v1	62
-  ready actors relying on npc_leveled_entry_seeded_pick_v1	56
+  ready actors relying on npc_leveled_entry_seeded_pick_v1	54
   ready actors relying on npc_leveled_list_flags_v1	25
   ready actors relying on npc_template_bits_traits_inventory_v1	62
 ### all four
@@ -125,19 +125,19 @@ actors placed by the timeline	226
   40	a plan, blocked: RuntimeEnableParent
   1	a plan, blocked: RuntimeEnableParent + UnsupportedAnimationRuntime
   37	a plan, blocked: UnsupportedAnimationRuntime
-  9	a plan, blocked: UnsupportedAnimationRuntime + UnsupportedNifField
-  122	a plan, ready under hypotheses (drawn unless the build refuses it)
+  12	a plan, blocked: UnsupportedAnimationRuntime + UnsupportedNifField
+  119	a plan, ready under hypotheses (drawn unless the build refuses it)
   1	no plan: addon K: no model (MOD3) for section 2; actor not drawn
   3	no plan: outfit: leveled item list K with LVLD or LVLM not zero (meaning not established); outfit: unresolved; actor not drawn
   2	no plan: outfit: none declared; addon K: no model (MOD2) for section 1; actor not drawn
   2	no plan: skin: none (NPC_ and RACE WNAM absent); outfit: none declared; no model to draw
   ready actors relying on keywords' NPC_ settled (for the start clip)	218
-  ready actors relying on npc_appearance_candidates_agree_v1	61
-  ready actors relying on npc_leveled_entry_seeded_pick_v1	56
+  ready actors relying on npc_appearance_candidates_agree_v1	60
+  ready actors relying on npc_leveled_entry_seeded_pick_v1	53
   ready actors relying on npc_leveled_item_chance_none_seeded_v1	3
   ready actors relying on npc_leveled_item_flag_use_all_v1	22
   ready actors relying on npc_leveled_list_flags_v1	24
-  ready actors relying on npc_template_bits_traits_inventory_v1	61
+  ready actors relying on npc_template_bits_traits_inventory_v1	60
 
 ## 2. The chains of the timeline's actors
 bases of the timeline's actors:

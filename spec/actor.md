@@ -497,41 +497,48 @@ settle for them (`Actor::keyword_base`), so its start clip can be reached.
 | --- | ---: | ---: | ---: |
 | every reading off | 122 | 104 | 53 (+39) |
 | `--actor-template-bits` | 108 | 118 | 66 (+39) |
-| `--actor-leveled-seed` | 94 | 132 | 74 (+40) |
-| the seed, chance and use-all | 88 | 138 | 75 (+40) |
-| the template bits and the seed | 25 | 201 | 122 (+40) |
-| all four | 8 | 218 | 122 (+40) |
+| `--actor-leveled-seed` | 92 | 134 | 75 (+39) |
+| the seed, chance and use-all | 85 | 141 | 75 (+39) |
+| the template bits and the seed (the play preset's) | 25 | 201 | 120 (+40) |
+| all four | 8 | 218 | 119 (+40) |
+
+The rows with the seed are the mixed pick's (`actor-draws`). With FNV-1a alone they were 94, 132, 74 (+40); 88, 138,
+75 (+40); 25, 201, 122 (+40); 8, 218, 122 (+40), and the blocked count below was 56 (47 and 9). Other entries are
+picked, so other pieces are worn: no rule changed.
 
 With all four, the 8 left without a plan are an outfit list with LVLM 4 (3), an addon without the section's model
-(3) and no skin and no outfit (2); 56 more have a plan their models block: 47 for an outfit piece or hair whose
+(3) and no skin and no outfit (2); 59 more have a plan their models block: 50 for an outfit piece or hair whose
 controllers no rest reading settles (effect shaders run by a manager, moving transforms, a behaviour graph, a lag
 bone controller), 9 for a texture path the archives refuse. Which entry and piece the game shows is
 not claimed: another seed gives other people.
 
 ## Part models with a graph of their own (the poses step)
 
-At the faces step's six sheet seconds the two town frames kept 40 markers each and the vault frames 6. Census
-`poses_census` ([poses-census.txt](poses-census.txt), section 2; keys outside git), every look reading on: of the 54
+At the faces step's six sheet seconds the two town frames keep 43 markers each and the vault frames 6. Census
+`poses_census` ([poses-census.txt](poses-census.txt), section 2; keys outside git), every look reading on: of the 57
 distinct marker actors, 7 have no plan (an outfit list with LVLM 4, an addon without the section's model, no skin
 and no outfit), 9 are blocked by a texture path the archives refuse, and 34 by a behaviour graph named in one of
-their models: 20 creatures whose body model also has effect-shader controllers its manager runs (`effect-idle`), 9
+their models: 19 creatures whose body model also has effect-shader controllers its manager runs (`effect-idle`), 12
 whose outfit piece also has a lag-bone controller (with a field the reader does not decode) and a moving transform,
-5 by the graph alone; 4 more by a moving transform on an outfit piece. None of those graphs is the race's character
-graph: each model names a small effects graph of its own. Its root state machine's start state (read as
-`crate::anim_graph::model_graph` reads a model's graph) plays no NIF sequence in 20 (actor, model) pairs and a
-sequence driving an effect controller in 15 (the flying insects' bodies).
+2 by the graph alone, 1 by the graph and effect-shader controllers on an outfit piece; 7 more by a moving transform
+on an outfit piece. None of those graphs is the race's character graph: each model names a small effects graph of
+its own. Its root state machine's start state (read as `crate::anim_graph::model_graph` reads a model's graph) plays
+no NIF sequence in 22 (actor, model) pairs and a sequence driving an effect controller in 15 (the flying insects'
+bodies). These counts are the mixed pick's (`actor-draws`); with FNV-1a alone the town frames kept 40 markers, of 54
+distinct actors (20, 9, 5 and none by a graph; 4 by a moving transform), and 20 pairs played no sequence.
 
 | Switch | Rule | Reading |
 | --- | --- | --- |
 | `--actor-model-graph-idle` (with `--timeline-cast`) | `actor_model_graph_start_no_sequence_v1` | an actor's skin or outfit piece model naming a graph whose root start state plays no sequence is drawn as stored: its graph extra data and the effect-shader controllers its manager runs are settled (their blockers retagged `graph-start-idle`, `fo4_scene::rest::GRAPH_START_IDLE`), the effect fields at their stored values, drawn by the effect surface rules |
 | `--actor-effect-stored` (with `--timeline-cast`) | `actor_effect_controller_stored_v1` | an effect-shader float controller a manager runs in an actor's skin or outfit piece model, left refused by the other readings (`effect-idle`), is not run: its blocker, and those of the float interpolators and data feeding it and of the model's behaviour graph extra data in the same model file (the graph is not run), are retagged `actor-effect-stored` (`fo4_scene::rest::ACTOR_EFFECT_STORED`), the field drawn at its stored value; the play window's cast log counts the actors and controllers |
 
-At 1345 s and 1470 s this settles the controllers of 9 actors: 5 (mole rats whose outfit piece names an idle graph)
-are drawn as characters; the build refuses the other 4 (`UnsupportedSkinnedFalloff`: an effect surface with falloff
-on a skinned shape needs posed normals, which the skinning does not produce). Markers there: 40 to 35. What stays:
-15 flying insects (their graph starts a sequence driving effect fields: a sequence player for those fields is missing), 9
-mole rats (a lag-bone controller, a field not decoded), 2 moving transforms on an outfit piece, the 4 refused by the
-build, 5 without a plan. The vault frames' 6 markers each are unchanged (at 418 s 4 texture paths refused, an effect-shader controller, no
+At 1345 s and 1470 s this settles the controllers of 6 actors: 2 (whose outfit piece names an idle graph) are drawn
+as characters; the build refuses the other 4 (`UnsupportedSkinnedFalloff`: an effect surface with falloff on a
+skinned shape needs posed normals, which the skinning does not produce). Markers there: 43 to 41. What stays: 15
+flying insects (their graph starts a sequence driving effect fields: a sequence player for those fields is missing),
+12 actors with a lag-bone controller (a field not decoded), 5 moving transforms on an outfit piece, the 4 refused by
+the build, 5 without a plan. With FNV-1a alone (before `actor-draws`) it settled 9 (5 drawn), markers 40
+to 35, and 9 lag-bone controllers and 2 moving transforms stayed: other entries picked wear other pieces. The vault frames' 6 markers each are unchanged (at 418 s 4 texture paths refused, an effect-shader controller, no
 skin and no outfit; at 560 s 5 texture paths refused and a transform controller).
 
 ## Height against the ground

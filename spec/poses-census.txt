@@ -7,11 +7,11 @@ second 418: 37 characters
   37	posed
 second 560: 23 characters
   23	posed
-second 1345: 44 characters
-  27	posed
+second 1345: 41 characters
+  24	posed
   17	rest pose: its start clip refused, GraphSubgraphEntry
-second 1470: 44 characters
-  27	posed
+second 1470: 41 characters
+  24	posed
   17	rest pose: its start clip refused, GraphSubgraphEntry
 second 1650: 10 characters
   10	posed
@@ -32,62 +32,65 @@ second 17: 1 markers
   1	skin: none (NPC_ and RACE WNAM absent); outfit: none declared; no model to draw
 second 418: 6 markers
   4	Blocked: RejectedVfsPath (a path); MissingTexture (a path)
-  1	Blocked: UnsupportedAnimationRuntime BSEffectShaderPropertyFloatController
+  1	Blocked: UnsupportedAnimationRuntime BSEffectShaderPropertyFloatController rest=effect-idle
   1	skin: none (NPC_ and RACE WNAM absent); outfit: none declared; no model to draw
 second 560: 6 markers
   5	Blocked: RejectedVfsPath (a path); MissingTexture (a path)
-  1	Blocked: UnsupportedAnimationRuntime NiTransformController
-second 1345: 40 markers
-  6	Blocked: UnsupportedAnimationRuntime BSBehaviorGraphExtraData
-  7	Blocked: UnsupportedAnimationRuntime BSBehaviorGraphExtraData; UnsupportedNifField BSLagBoneController.Controller Body
-  18	Blocked: UnsupportedAnimationRuntime BSEffectShaderPropertyFloatController
-  2	Blocked: UnsupportedAnimationRuntime BSLagBoneController; UnsupportedNifField BSLagBoneController.Controller Body
-  2	Blocked: UnsupportedAnimationRuntime NiTransformController
+  1	Blocked: UnsupportedAnimationRuntime NiTransformController rest=transform-varies
+second 1345: 43 markers
+  4	Blocked: UnsupportedAnimationRuntime BSBehaviorGraphExtraData rest=behavior-graph
+  8	Blocked: UnsupportedAnimationRuntime BSBehaviorGraphExtraData rest=behavior-graph; UnsupportedNifField BSLagBoneController.Controller Body
+  17	Blocked: UnsupportedAnimationRuntime BSEffectShaderPropertyFloatController rest=effect-idle
+  4	Blocked: UnsupportedAnimationRuntime BSLagBoneController rest=other; UnsupportedNifField BSLagBoneController.Controller Body
+  5	Blocked: UnsupportedAnimationRuntime NiTransformController rest=transform-varies
   2	outfit: leveled item list N with LVLD or LVLM not zero (meaning not established); outfit: unresolved; actor not drawn
   2	outfit: none declared; addon N: no model (MOD2) for section N; actor not drawn
   1	skin: none (NPC_ and RACE WNAM absent); outfit: none declared; no model to draw
-second 1470: 40 markers
-  6	Blocked: UnsupportedAnimationRuntime BSBehaviorGraphExtraData
-  7	Blocked: UnsupportedAnimationRuntime BSBehaviorGraphExtraData; UnsupportedNifField BSLagBoneController.Controller Body
-  18	Blocked: UnsupportedAnimationRuntime BSEffectShaderPropertyFloatController
-  2	Blocked: UnsupportedAnimationRuntime BSLagBoneController; UnsupportedNifField BSLagBoneController.Controller Body
-  2	Blocked: UnsupportedAnimationRuntime NiTransformController
+second 1470: 43 markers
+  4	Blocked: UnsupportedAnimationRuntime BSBehaviorGraphExtraData rest=behavior-graph
+  8	Blocked: UnsupportedAnimationRuntime BSBehaviorGraphExtraData rest=behavior-graph; UnsupportedNifField BSLagBoneController.Controller Body
+  17	Blocked: UnsupportedAnimationRuntime BSEffectShaderPropertyFloatController rest=effect-idle
+  4	Blocked: UnsupportedAnimationRuntime BSLagBoneController rest=other; UnsupportedNifField BSLagBoneController.Controller Body
+  5	Blocked: UnsupportedAnimationRuntime NiTransformController rest=transform-varies
   2	outfit: leveled item list N with LVLD or LVLM not zero (meaning not established); outfit: unresolved; actor not drawn
   2	outfit: none declared; addon N: no model (MOD2) for section N; actor not drawn
   1	skin: none (NPC_ and RACE WNAM absent); outfit: none declared; no model to draw
 second 1650: 2 markers
-  1	Blocked: UnsupportedAnimationRuntime NiTransformController
+  1	Blocked: UnsupportedAnimationRuntime NiTransformController rest=transform-varies
   1	skin addon N: hidden by worn armour slots; addon N: no model (MOD3) for section N; actor not drawn
-distinct actors drawn as markers	54
+distinct actors drawn as markers	57
 marker actors by the open blocker families of their models (family on part):
   9	(a path) on a texture or another file + (a path) on an outfit piece
-  9	(a path) on an outfit piece + rest behavior-graph on an outfit piece + rest other on an outfit piece + rest transform-varies on an outfit piece
+  12	(a path) on an outfit piece + rest behavior-graph on an outfit piece + rest other on an outfit piece + rest transform-varies on an outfit piece
   7	no plan
-  5	rest behavior-graph on an outfit piece
-  20	rest behavior-graph on the skin (body) + rest effect-idle on the skin (body)
-  4	rest transform-varies on an outfit piece
+  2	rest behavior-graph on an outfit piece
+  1	rest behavior-graph on an outfit piece + rest effect-idle on an outfit piece
+  19	rest behavior-graph on the skin (body) + rest effect-idle on the skin (body)
+  7	rest transform-varies on an outfit piece
 actors per family and part:
   9	(a path) on a texture or another file
-  18	(a path) on an outfit piece
-  14	rest behavior-graph on an outfit piece
-  20	rest behavior-graph on the skin (body)
-  20	rest effect-idle on the skin (body)
-  9	rest other on an outfit piece
-  13	rest transform-varies on an outfit piece
+  21	(a path) on an outfit piece
+  15	rest behavior-graph on an outfit piece
+  19	rest behavior-graph on the skin (body)
+  1	rest effect-idle on an outfit piece
+  19	rest effect-idle on the skin (body)
+  12	rest other on an outfit piece
+  19	rest transform-varies on an outfit piece
 behaviour graph extra data of those actors' models (per actor and model):
-  14	an outfit piece model (with a controller manager): names another graph file; its graph's start state plays no sequence; controls base skeleton U8(0)
-  1	the skin (body) model (no controller manager): names another graph file; its graph's start state plays no sequence; controls base skeleton U8(0)
+  1	an outfit piece model (no controller manager): names another graph file; its graph's start state plays no sequence; controls base skeleton U8(0)
+  15	an outfit piece model (with a controller manager): names another graph file; its graph's start state plays no sequence; controls base skeleton U8(0)
+  2	the skin (body) model (no controller manager): names another graph file; its graph's start state plays no sequence; controls base skeleton U8(0)
   15	the skin (body) model (with a controller manager): names another graph file; its graph's start state plays a sequence driving an effect controller; controls base skeleton U8(0)
-  5	the skin (body) model (with a controller manager): names another graph file; its graph's start state plays no sequence; controls base skeleton U8(0)
+  4	the skin (body) model (with a controller manager): names another graph file; its graph's start state plays no sequence; controls base skeleton U8(0)
 open blockers by family and code (over those actors):
   9	(a path)	MissingTexture
   9	(a path)	RejectedVfsPath
   4	(a path)	RuntimeEnableParent
   17	(a path)	UnsupportedNifField
-  35	rest behavior-graph	UnsupportedAnimationRuntime
+  37	rest behavior-graph	UnsupportedAnimationRuntime
   324	rest effect-idle	UnsupportedAnimationRuntime
   17	rest other	UnsupportedAnimationRuntime
-  105	rest transform-varies	UnsupportedAnimationRuntime
+  96	rest transform-varies	UnsupportedAnimationRuntime
 
 ### Races of the load order holding subgraph entries (SAKD/STKD/SGNM/SAPT/SRAF runs)
 RACE records	110
