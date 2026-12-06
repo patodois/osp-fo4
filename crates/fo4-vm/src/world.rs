@@ -189,6 +189,9 @@ pub struct World {
     pub perks: crate::perks::Perks,
     /// Globals, locks and item counts the run holds (`crate::runstate`).
     pub runstate: crate::runstate::RunState,
+    /// The pending rules the measured preset holds (`crate::preset`,
+    /// `--measured`): none without it.
+    pub preset: crate::preset::Held,
 }
 
 impl World {

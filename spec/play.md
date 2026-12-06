@@ -4229,6 +4229,53 @@ The real game: the measuring harness (`osp-f4se-measure`, `tools/situation.py`, 
 file into console commands (`coc`, `player.setpos`, `player.setangle`, `setstage`, ...; the read-outs as `getstage`,
 `getquestrunning`, `player.getpos` ...). The console's angle is assumed to be `(90 - HEADING) mod 360`, not measured.
 
+## The measured preset (`--measured`)
+
+One switch of `quest_run new-game` (and so of `play_run` and the window, whose run switches it joins) turns on
+every rule the registry (`hypotheses.tsv`) marks `supported` that has a switch, and the switches those rules need;
+never a `pending` rule (`fo4_vm::preset`). It is a switch rather than an argument file because the set is read from
+the registry when the run starts: a rule that becomes `supported` turns its switch on in the next build without an
+edit, and a file of switches would be a hand list that drifts.
+
+- **What it turns on.** `fo4_vm::preset::ENTRIES` says, for each switch of the models (the actor-value store, the
+  inventory model and its readings, the damage model and its readings, the conditions state step's
+  `--cond-fn-N`, C1's readings, the base readings of the run state), the rules it turns on and the switches it
+  needs. A switch with a `supported` rule is on, and so is every switch it needs, closed. With today's registry:
+  33 rules on, by model actor values 7, inventories 9, damage 1, conditions state step 7, C1 readings 4, base
+  readings 5. The 11 `supported` rules without a switch are the drawing side's 10 (always on in the window) and
+  IT1's sums of a container never opened, which the run does not read yet (`preset::NO_SWITCH`).
+- **Held parts.** The models those rules sit in have pending parts: an inventory starts from the records
+  (`inventory_start_records_v1`), the store's values start from the records (`av_base_records_v1`) and its
+  natives are `av_natives_store_v1`, a hit's loss is taken off the health by `damage_hit_health_damage_v1`, the
+  functions 67 and 359 under C1's current place are the state step's pending readings. The preset turns those
+  switches on with their pending rules **held**: a value, a condition, a native's answer or change, a read-out
+  that would rest on a held rule is left undetermined, as with the switch off (the store's `value`, `base_value`
+  and `level`, an inventory, a condition, `IsDead`, a hit's health; a change the store's natives would make opens
+  the value). A base reading the preset adds whose every rule is pending (`--player-base-object`,
+  `--keywords-records`, `--global-values`, `--dead-state`) reads as off; given by the caller it stays the
+  caller's. A new game's XP is 0 and its level the curve's (`av_xp_level_curve_v1`, measured), not the record's.
+  A `RewardPlayerXP` follows `av_reward_xp_av1_v1` (measured). The census's own check says whether a held rule was
+  relied on (its `preset` lines, `check: ...`).
+- **Refused beside it**: the switches of pending rules of those models (`--item-equip-settle`, the damage model's
+  pending readings, `--cond-fn-45`, `--av-npc-attributes-plus-four`, the caller's `--set-item-count`,
+  `--set-actor-value`, `--player-level`), and the effect and perk models whole (`--effect*`, `--perks`,
+  `--perk-*`, `--set-perk`), every rule of which is pending. The run's other switches (the opening's) are the
+  caller's, as without the preset.
+- **What only the caller gives.** The models need values naming the person's records: `--player-base`, the
+  store's six `--actor-value-role` lines, the damage model's `--damage-resist-av`. The preset never makes them up:
+  a switch whose values are missing stays off with the switches that need it, and the outputs say so
+  (`MEASURED switch off: ...`).
+- **Seen in every output.** The run's outputs start with `MEASURED` lines (the preset, its rules on by model, each
+  rule on, each switch left off; in a track file and the timeline as `# ` comments), as a jump's start with `JUMP`
+  lines; the census lists each switch on, each rule on and each rule held. The window prints a `play: measured
+  preset: ...` line first and its title starts `MEASURED preset: N measured rules on, M pending held`.
+- **With a situation.** A jump never turns a pending rule on through the preset: with `--measured` among the
+  run's switches a situation's `item`, `av`, `level` and `perk` lines are `not applied` (what the caller sets
+  rests on pending rules), and the jump adds no model switch. `play.ps1 -Measured [-MeasuredLocal FILE]` adds
+  `--measured` (and the caller's lines) to the session's run switches, so `replay.ps1` replays it the same way.
+  `apps/fo4-view/presets/measured-w1.situation` names no game record: the run starts at the local file's opening.
+- **Without it** nothing changes: the 537 s record's replay is byte for byte the same apart from the timing lines.
+
 ## What the play mode does not do yet
 
 - The elevators ride only those the caller names (`--play-elevator`), headless and in the scripted window;

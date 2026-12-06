@@ -1452,6 +1452,9 @@ impl Facts for RunFacts<'_, '_> {
     fn store(&self) -> &Store {
         self.data.store
     }
+    fn preset(&self) -> Option<&crate::preset::Held> {
+        (!self.w.preset.rules.is_empty()).then_some(&self.w.preset)
+    }
     fn quest_running(&mut self, q: &FormKey) -> Result<bool, &'static str> {
         self.state(q)?
             .running
@@ -1843,6 +1846,9 @@ impl Facts for RunFacts<'_, '_> {
             let o = o.ok_or("the actor could not be read")?;
             let got = crate::damage::is_dead(store, max, self.w, o);
             match got {
+                Ok((_, rule)) if self.w.preset.holds(rule) => {
+                    return Err(crate::preset::HELD);
+                }
                 Ok((v, rule)) => {
                     self.w.damage.used.push(rule);
                     self.w
@@ -3058,8 +3064,8 @@ impl QuestHost<'_> {
     }
 }
 
-impl Host for QuestHost<'_> {
-    fn call(&mut self, c: &NativeCall, w: &mut World) -> Reply {
+impl QuestHost<'_> {
+    fn call_open(&mut self, c: &NativeCall, w: &mut World) -> Reply {
         let full = c.full_name();
         // Collection aliases, when a caller turned the reading on
         // (`quest_collection_alias_location_refs_v1`); off, recorded as
@@ -3260,6 +3266,33 @@ impl Host for QuestHost<'_> {
         };
         *self.answers.entry((full, answer)).or_default() += 1;
         reply
+    }
+}
+
+impl Host for QuestHost<'_> {
+    /// A native call. Under the measured preset (`crate::preset`) each
+    /// model holds its pending parts before it answers; should an answer
+    /// still rest on a held rule, it is withheld here and counted (a gate
+    /// the model missed).
+    fn call(&mut self, c: &NativeCall, w: &mut World) -> Reply {
+        if w.preset.rules.is_empty() {
+            return self.call_open(c, w);
+        }
+        let before = self.used.len();
+        let reply = self.call_open(c, w);
+        let Some(rule) = w.preset.among(&self.used[before.min(self.used.len())..]) else {
+            return reply;
+        };
+        self.used.retain(|u| !w.preset.holds(u));
+        w.runstate.count(format!(
+            "preset\t{} withheld after the call: it rested on {rule}, held",
+            c.full_name()
+        ));
+        if c.return_type == "none" {
+            Reply::Value(Val::None)
+        } else {
+            Reply::Undetermined
+        }
     }
     fn rules(&self) -> &[&'static str] {
         &self.used

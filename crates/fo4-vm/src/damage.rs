@@ -159,7 +159,7 @@ pub struct Switches {
     pub events: bool,
 }
 
-const FLAGS: [(&str, &str); 6] = [
+pub(crate) const FLAGS: [(&str, &str); 6] = [
     ("--damage-outside-e2", "physical damage outside E2's conditions follows E2's formula and settings, the reduction held to 0.05 and 0.99 (pending)"),
     ("--damage-armour", "the worn armours' ratings, or their amounts of the damage type, add to the resistance actor value (pending)"),
     ("--damage-death-at-zero", "an actor whose health reaches 0 or less dies; one an alias holds is left open (pending)"),
@@ -436,6 +436,12 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
     };
     match full.as_str() {
         "actor.isdead" => match is_dead(store, max, w, o) {
+            Ok((_, rule)) if w.preset.holds(rule) => {
+                w.damage.count(format!(
+                    "IsDead not answered by the model: the measured preset holds {rule}"
+                ));
+                None
+            }
             Ok((v, rule)) => {
                 w.damage.using(rule);
                 w.damage.count(format!("IsDead answered by the model: {v}"));
@@ -903,8 +909,25 @@ pub fn attack(
                 store, world, attacker, target, &who, kind, &mut used, &mut eval,
             )
         };
+        let held = vm.world.preset.holds(rules::DAMAGE_HIT_HEALTH);
         let avs = &mut vm.world.runstate.avs;
         let (text, health) = match &calc {
+            // The measured preset holds the loss's taking off the health
+            // (`damage_hit_health_damage_v1`, pending): the health is open.
+            Ok(c) if held => {
+                avs.open(&who, &hk);
+                (
+                    format!(
+                        "D {} at resistance {}: loss {:.6} ({}); not taken off the health: the measured preset holds {}",
+                        c.d,
+                        c.r,
+                        c.loss,
+                        c.rules.join(", "),
+                        rules::DAMAGE_HIT_HEALTH
+                    ),
+                    Err(crate::preset::HELD),
+                )
+            }
             Ok(c) => {
                 avs.damage(&who, &hk, c.loss as f32);
                 used.insert(rules::DAMAGE_HIT_HEALTH);

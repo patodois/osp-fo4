@@ -164,8 +164,9 @@ mod enabled {
         /// `--debug-walk-lines` (a debug tool): the walking world's shapes
         /// near the walker drawn over the picture ([`WalkLines`]).
         pub walk_lines: bool,
-        /// `--play-situation FILE`: the title's first words, so a jumped
-        /// session can never pass for a played one.
+        /// `--measured` among the run's switches and `--play-situation
+        /// FILE`: the title's first words, so a session under the measured
+        /// preset says so and a jumped one can never pass for a played one.
         pub jump: Option<String>,
     }
 
@@ -683,6 +684,18 @@ mod enabled {
         if let Some(cell) = sit.and_then(|x| x.start().and(x.window_cell())) {
             s.cell = cell;
         }
+        // The measured preset (`--measured` among the run's switches,
+        // `fo4_vm::preset`): said first, in plain words, and in the title.
+        let measured = fo4_vm::preset::Measured::of(&switches);
+        if let Some(m) = &measured {
+            println!(
+                "play: {} (--measured): every rule the registry marks supported that has a switch is on, nothing pending; what rests on a pending rule stays undetermined",
+                m.plain()
+            );
+            for o in &m.off {
+                println!("play: measured preset: {} is off: {}", o.flag, o.why);
+            }
+        }
         let track = switches
             .iter()
             .position(|x| x == "--track")
@@ -907,7 +920,21 @@ mod enabled {
             pad,
             hud: p.hud,
             walk_lines: p.walk_lines,
-            jump: sit.map(|x| format!("JUMP {} (test aid, not game behaviour)", x.name)),
+            jump: {
+                let parts: Vec<String> = measured
+                    .as_ref()
+                    .map(|m| {
+                        format!(
+                            "MEASURED preset: {} measured rules on, {} pending held",
+                            m.rules_on.len(),
+                            m.held.rules.len()
+                        )
+                    })
+                    .into_iter()
+                    .chain(sit.map(|x| format!("JUMP {} (test aid, not game behaviour)", x.name)))
+                    .collect();
+                (!parts.is_empty()).then(|| parts.join(" | "))
+            },
         })
     }
 

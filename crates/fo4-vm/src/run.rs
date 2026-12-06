@@ -200,6 +200,9 @@ pub struct Options {
 /// running it, and the census says when they were made.
 #[derive(Default)]
 pub struct Then {
+    /// The measured preset (`--measured`, `crate::preset`): what it turned
+    /// on and the pending rules it holds.
+    pub measured: Option<crate::preset::Measured>,
     /// What the caller makes happen from outside any script, in
     /// command-line order: stages set (`--then`) and player actions
     /// (`--assume-activate`, `--assume-trigger-enter`,

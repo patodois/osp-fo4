@@ -244,6 +244,9 @@ struct BaseRead {
 /// The store (kept in `crate::runstate::RunState`).
 #[derive(Debug, Default, Clone)]
 pub struct ActorValues {
+    /// The pending rules the measured preset holds (`crate::preset`): a
+    /// value, a base value or a level that rests on one is not answered.
+    pub preset: crate::preset::Held,
     /// `quest_run --actor-values`.
     pub on: bool,
     /// The actor-value record of each role, by record key.
@@ -430,8 +433,36 @@ impl ActorValues {
         Ok(i32::from(r.level.level))
     }
 
-    /// An actor's level: the player's state, else its base's ACBS.
+    /// An actor's level: the player's state, else its base's ACBS; not
+    /// answered when it rests on a rule the measured preset holds.
     pub fn level(
+        &mut self,
+        store: &Store,
+        max: u64,
+        who: &Holder,
+        used: &mut Used,
+    ) -> Result<i32, &'static str> {
+        let mut mine = Used::new();
+        let got = self.level_open(store, max, who, &mut mine);
+        self.checked(got, mine, used)
+    }
+
+    /// The rules `mine` relied on join `used` unless the measured preset
+    /// holds one: then the answer is not given.
+    fn checked<T>(
+        &self,
+        got: Result<T, &'static str>,
+        mine: Used,
+        used: &mut Used,
+    ) -> Result<T, &'static str> {
+        if self.preset.among(&mine).is_some() {
+            return Err(crate::preset::HELD);
+        }
+        used.extend(mine);
+        got
+    }
+
+    fn level_open(
         &mut self,
         store: &Store,
         max: u64,
@@ -475,8 +506,22 @@ impl ActorValues {
 
     /// The value of an actor value: its base plus its modifier less its
     /// damage (`av_value_layers_av1_v1`); the player's XP actor value is the
-    /// running total.
+    /// running total. Not answered when it rests on a rule the measured
+    /// preset holds.
     pub fn value(
+        &mut self,
+        store: &Store,
+        max: u64,
+        who: &Holder,
+        av: &str,
+        used: &mut Used,
+    ) -> Result<f32, &'static str> {
+        let mut mine = Used::new();
+        let got = self.value_open(store, max, who, av, &mut mine);
+        self.checked(got, mine, used)
+    }
+
+    fn value_open(
         &mut self,
         store: &Store,
         max: u64,
@@ -517,6 +562,19 @@ impl ActorValues {
     /// The base value: what a `SetValue` gave, else what the records give.
     /// A derived role has no measured base.
     pub fn base_value(
+        &mut self,
+        store: &Store,
+        max: u64,
+        who: &Holder,
+        av: &str,
+        used: &mut Used,
+    ) -> Result<f32, &'static str> {
+        let mut mine = Used::new();
+        let got = self.base_value_open(store, max, who, av, &mut mine);
+        self.checked(got, mine, used)
+    }
+
+    fn base_value_open(
         &mut self,
         store: &Store,
         max: u64,

@@ -135,6 +135,11 @@ pub struct Given {
     pub roles: bool,
     /// `--perks` is among the switches (the perk model, `fo4_vm::perks`).
     pub perks: bool,
+    /// `--measured` is among the switches (`fo4_vm::preset`): the models
+    /// are the preset's, and a line the run would hold only by a pending
+    /// rule (a count, a value, a level or a perk the caller sets) is not
+    /// applied.
+    pub measured: bool,
 }
 
 impl Given {
@@ -148,6 +153,7 @@ impl Given {
             .collect();
         Given {
             perks: switches.iter().any(|x| x == "--perks"),
+            measured: switches.iter().any(|x| x == fo4_vm::preset::FLAG),
             player_base: switches.iter().any(|x| x == "--player-base"),
             roles: fo4_vm::avstore::Role::ALL
                 .iter()
@@ -172,6 +178,10 @@ const NO_PERKS: &str = "the perk model is the run's --perks (with --actor-values
 const NO_BASE: &str = "the inventory model needs the run's --player-base EDITOR_ID, which play_setup's data does not give (MISSING.txt, item 4)";
 /// Why an `av` or `level` line is not applied without the store's needs.
 const NO_STORE: &str = "the actor-value store needs the run's --player-base EDITOR_ID and its six --actor-value-role lines, which play_setup's data does not give (MISSING.txt, items 4 and 12)";
+
+/// Why an `item`, `av`, `level` or `perk` line is not applied under the
+/// measured preset.
+const NO_MEASURED: &str = "the measured preset (--measured) turns no pending rule on, and what a caller sets rests on one (inventory_set_by_caller_v1, av_set_by_caller_v1, the perk model)";
 
 /// What a jump did with one directive.
 #[derive(Debug, Clone, PartialEq)]
@@ -484,6 +494,10 @@ impl Situation {
     pub fn models(&self, given: Given) -> Vec<(&'static str, &'static str)> {
         let (items, store) = self.needs();
         let mut out = Vec::new();
+        if given.measured {
+            // The preset turns its models on itself; a jump line adds none.
+            return out;
+        }
         if items && given.inventories() {
             out.push((
                 "--inventories",
@@ -514,6 +528,11 @@ impl Situation {
                     ]),
                     Directive::Cell(_) => Applied::Window("the window's start cell; headless, the start's space alone"),
                     Directive::Stage(q, n) => Applied::Forced(vec!["--then".into(), format!("{q}:{n}")]),
+                    Directive::Item(..) | Directive::Av(..) | Directive::Level(_) | Directive::Perk(_)
+                        if given.measured =>
+                    {
+                        Applied::NotApplied(NO_MEASURED)
+                    }
                     Directive::Item(..) if !given.inventories() => Applied::NotApplied(NO_BASE),
                     Directive::Av(..) | Directive::Level(_) if !given.actor_values() => {
                         Applied::NotApplied(NO_STORE)
@@ -772,6 +791,7 @@ mod tests {
         player_base: true,
         roles: true,
         perks: false,
+        measured: false,
     };
 
     fn scratch(tag: &str) -> PathBuf {
@@ -794,6 +814,66 @@ mod tests {
         assert_eq!(s.window_cell().as_deref(), Some("test.esm:00000A02"));
         assert!(s.directives.iter().any(|(_, d)| matches!(d,
             Directive::Av(Holder::Player, r, x) if r.editor_id.as_deref() == Some("Health") && *x == 100.0)));
+    }
+
+    #[test]
+    fn under_the_measured_preset_no_line_turns_a_pending_rule_on() {
+        let s = Situation::parse("room.situation", FILE).unwrap();
+        let mut sw = store_switches();
+        sw.push("--perks".into());
+        sw.push(fo4_vm::preset::FLAG.into());
+        let given = Given::of(&sw);
+        assert!(given.measured);
+        assert!(s.models(given).is_empty());
+        let lines = s.jump_lines(given);
+        assert!(!lines.iter().any(|l| l.starts_with("JUMP model: ")));
+        assert!(!lines.iter().any(|l| l.starts_with("JUMP applied: ")));
+        for l in [
+            "item player test.esm:00000B01 3",
+            "level 5",
+            "perk test.esm:00000F01",
+        ] {
+            assert!(
+                lines.contains(&format!("JUMP not applied: {l} ({NO_MEASURED})")),
+                "{l}"
+            );
+        }
+        let out = s.expand(sw.clone(), &scratch("measured")).unwrap();
+        for x in [
+            "--set-item-count",
+            "--set-actor-value",
+            "--player-level",
+            "--set-perk",
+        ] {
+            assert!(!out.iter().any(|y| y == x), "{x}");
+        }
+        assert_eq!(out.iter().filter(|x| *x == "--inventories").count(), 0);
+        // The preset refuses the perk model beside it, and accepts what the
+        // jump gives it without.
+        assert!(fo4_vm::preset::Measured::expand(&mut out.clone()).is_err());
+        let mut run = out;
+        run.retain(|x| x != "--perks");
+        let m = fo4_vm::preset::Measured::expand(&mut run).unwrap().unwrap();
+        assert!(m.rules_on.iter().all(|(_, r)| fo4_vm::preset::supported(r)));
+    }
+
+    #[test]
+    fn the_w1_file_names_no_record() {
+        let s = Situation::parse(
+            "measured-w1.situation",
+            include_str!("../../../apps/fo4-view/presets/measured-w1.situation"),
+        )
+        .unwrap();
+        assert!(s.start().is_none());
+        assert!(s
+            .directives
+            .iter()
+            .all(|(_, d)| matches!(d, Directive::Label(_) | Directive::Read(_))));
+        let mut sw = store_switches();
+        sw.push(fo4_vm::preset::FLAG.into());
+        let lines = s.jump_lines(Given::of(&sw));
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert!(lines[1].starts_with("JUMP read-outs: 4 "));
     }
 
     #[test]
@@ -895,6 +975,7 @@ mod tests {
             player_base: true,
             roles: false,
             perks: false,
+            measured: false,
         };
         let lines = s.jump_lines(base);
         assert_eq!(not(&lines), 6 + 2);
@@ -976,7 +1057,8 @@ mod tests {
             Given {
                 player_base: true,
                 roles: false,
-                perks: false
+                perks: false,
+                measured: false
             }
         );
         let t = fo4_vm::track::Track::parse(&std::fs::read_to_string(&track).unwrap()).unwrap();

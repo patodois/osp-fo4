@@ -127,6 +127,15 @@ fn native_in(
             }
         }
     }
+    if w.preset.holds(rules::INVENTORY_NATIVES) {
+        // The measured preset holds the item natives
+        // (`inventory_item_natives_v1`): none is answered or followed; the
+        // model's inventories are open (`crate::preset`).
+        w.runstate.count(format!(
+            "items\t{name} not answered: the measured preset holds inventory_item_natives_v1"
+        ));
+        return None;
+    }
     if name == "getcontainer" {
         let Some(hk) = holder.filter(|h| is_placed(store, h)) else {
             w.runstate

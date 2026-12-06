@@ -200,7 +200,7 @@ pub struct C1 {
 }
 
 /// C1's switches, each with its census words.
-const C1_SWITCHES: [(&str, &str); 4] = [
+pub(crate) const C1_SWITCHES: [(&str, &str); 4] = [
     ("--faction-rank-not-member", "function 73 and GetFactionRank give -2 for a faction the actor's base does not list and the run did not change (C1, measured)"),
     ("--cond-place-current", "functions 67 and 359 read where the run knows the subject is now; a placed actor the run has not placed is open, its record place not read (C1, measured)"),
     ("--cond-fn-359-parents", "function 359 is 1 for the parent and the grandparent of the current location; further up is open (C1, measured)"),
@@ -378,6 +378,10 @@ pub fn is_added(function: u16) -> bool {
 /// globals. An `Err` is the reason the state does not settle it.
 pub trait Facts {
     fn store(&self) -> &Store;
+    /// The rules the measured preset holds (`crate::preset`), when it is on.
+    fn preset(&self) -> Option<&crate::preset::Held> {
+        None
+    }
     /// Which added evaluators are on.
     fn switches(&self) -> &Switches {
         &ALL_ON
@@ -1180,7 +1184,29 @@ pub fn eval_condition(
     eval_with_text(&c.ctda, c.cis2.as_deref(), ctx, file, facts, used)
 }
 
+/// One condition; under the measured preset (`crate::preset`) a value that
+/// rests on a held rule leaves the condition undetermined.
 fn eval_with_text(
+    c: &Ctda,
+    cis2: Option<&[u8]>,
+    ctx: Context<'_>,
+    file: &str,
+    facts: &mut dyn Facts,
+    used: &mut BTreeSet<&'static str>,
+) -> Truth {
+    let Some(held) = facts.preset().cloned() else {
+        return eval_with_text_open(c, cis2, ctx, file, facts, used);
+    };
+    let mut mine = BTreeSet::new();
+    let t = eval_with_text_open(c, cis2, ctx, file, facts, &mut mine);
+    if held.among(&mine).is_some() {
+        return Truth::open(c.function, crate::preset::HELD);
+    }
+    used.extend(mine);
+    t
+}
+
+fn eval_with_text_open(
     c: &Ctda,
     cis2: Option<&[u8]>,
     ctx: Context<'_>,

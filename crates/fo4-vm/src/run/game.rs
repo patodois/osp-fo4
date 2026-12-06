@@ -594,6 +594,13 @@ pub(super) fn new_game(
             );
         }
     }
+    // The measured preset (`crate::preset`): the pending rules it holds.
+    if let Some(m) = &then.measured {
+        vm.world.preset = m.held.clone();
+        for l in m.census_lines() {
+            bump(&mut c, l);
+        }
+    }
     // The actor-value store (`crate::avstore`), when the caller turns it on.
     if let Some((avs, used)) = av_setup(store, max, player_base.clone(), then)? {
         vm.world.runstate.avs = avs;
@@ -961,6 +968,27 @@ pub(super) fn new_game(
     }
     for r in &vm.rules {
         bump(&mut c, format!("rules relied on\t{r}"));
+    }
+    // The measured preset's own check: no rule it holds was relied on.
+    if let Some(m) = &then.measured {
+        let relied: Vec<&str> = vm
+            .rules
+            .iter()
+            .copied()
+            .filter(|r| m.held.holds(r))
+            .collect();
+        if relied.is_empty() {
+            bump(
+                &mut c,
+                "preset	check: no held rule among the rules relied on",
+            );
+        }
+        for r in relied {
+            bump(
+                &mut c,
+                format!("preset	check FAILED: a held rule was relied on: {r}"),
+            );
+        }
     }
     for (k, v) in &vm.world.place.counts {
         *c.entry(format!("world model\t{k}")).or_default() += v;
@@ -2350,13 +2378,26 @@ pub(super) fn av_setup(
     s.on = true;
     s.roles = then.av_roles.iter().cloned().collect();
     s.player_base = player_base;
+    let preset = then
+        .measured
+        .as_ref()
+        .map(|m| m.held.clone())
+        .unwrap_or_default();
     s.player_level = match then.player_level {
         Some(n) => {
             used.insert(crate::rules::AV_SET_BY_CALLER);
             Some(n)
         }
+        // Under the measured preset the record's level is held: a new game
+        // starts at 0 XP, at the level the curve gives it
+        // (`av_xp_level_curve_v1`).
+        None if preset.holds(crate::rules::AV_LEVEL_RECORD) => {
+            used.insert(crate::rules::AV_XP_LEVEL_CURVE);
+            crate::avstore::level_for_xp(0.0).ok()
+        }
         None => s.start_level(store, max, &mut used).ok(),
     };
+    s.preset = preset;
     // AV1: XP 0 at level 1 from the records (a new game); after the
     // caller's level it is not known (the XP after setlevel is reported,
     // not judged).
@@ -2424,6 +2465,11 @@ pub(super) fn items_setup(
     s.on = true;
     s.seed = then.item_seed;
     s.readings = then.item_readings;
+    s.preset = then
+        .measured
+        .as_ref()
+        .is_some_and(|m| m.held.holds(crate::rules::INVENTORY_START))
+        .then_some(crate::preset::HELD);
     s.player_base = player_base;
     s.max = max;
     for ((h, item), n) in &then.set_item_counts {

@@ -1,0 +1,13 @@
+osp-situation 1
+# W1, the first window session with the measured preset (spec/play.md, The measured preset).
+# A jump is a test aid, never game behaviour: every output of the run says so.
+# This file names no game record: it moves nothing and forces nothing. The run starts where the
+# local file's opening starts (play_setup writes that file from the person's own data), the place
+# where the opening gives the player its first items, equips them and asks for levels: the
+# inventory model, the actor-value store and the conditions on factions, perks and keywords all
+# read there. With --measured each of them answers only what rests on measured rules.
+label W1: the opening's start under the measured preset
+read x
+read y
+read z
+read angle

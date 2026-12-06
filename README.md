@@ -505,6 +505,33 @@ file needs a hand edit for the jump to run. The measuring harness
 commands for the real game, so both sides can be compared from the same
 situation.
 
+#### The measured preset (`--measured`)
+
+One switch of the run turns on every rule the registry marks `supported`
+that has a switch (the actor-value store's E1 and AV1 rules, the inventory
+model's IT1 and C1 readings, E2's damage, the measured condition
+functions and base readings) and nothing pending (spec/play.md, The
+measured preset). The models those rules sit in have pending parts (an
+inventory starts from the records by a pending rule, the store's natives
+are pending): the preset turns them on with those parts held, so an answer
+that would rest on one stays undetermined, as with the model off. Switches
+of pending rules given beside it are refused. Every output then starts
+with `MEASURED` lines, the census lists each rule on and each rule held,
+and the window's title and first `play:` line say so. The models need
+values naming your game's records (the player's base, the store's six
+roles, the damage model's resistance actor value): give them in your own
+files; without them those models stay off and the run says which.
+
+```sh
+# headless: --measured among the run's switches, with your own file of role lines
+play_run MANIFEST INPUT OUT -- ${(f)"$(grep -v '^#' SWITCHES_FILE)"} --measured ${(f)"$(cat ~/fo4-local/measured-local.args)"}
+```
+
+```powershell
+# Windows: the window, with apps\fo4-view\presets\measured-w1.situation (it names no game record)
+.\scripts\windows\play.ps1 -LocalArgs "$env:LOCALAPPDATA\osp-fo4\opening\opening.local.args" -Measured -MeasuredLocal C:\fo4-local\measured-local.args -Situation apps\fo4-view\presets\measured-w1.situation
+```
+
 ### Command-line tool
 
 `fo4-unpack` reports on an installation without rendering: `inventory`,

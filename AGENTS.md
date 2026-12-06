@@ -42,6 +42,14 @@ engine state behind it is reported as `not applied`: when a mechanic gains its s
 (`JUMP applied`, as `level` and `av` set the actor-value store and `item` the inventory model) and change its row in `docs/unmeasured.md`. Situation files name records and stay outside the repository; tests
 use `examples/synthetic.situation` and synthetic records.
 
+## The measured preset
+
+`--measured` (`crates/fo4-vm/src/preset.rs`; spec/play.md, The measured preset) turns on every `supported` rule
+that has a switch and holds the pending parts of the models they need. When you add a switch to a model, give it
+an entry in `preset::ENTRIES` (its rules and the switches it needs); the preset's tests fail otherwise for the
+models' own tables. A pending part a measured reading rests on is held where the model answers (its value, its
+native, its read-out), never by dropping the switch; with `--measured` off the run must not change by a byte.
+
 ## Rules of evidence
 
 - A **format fact** needs a public source: cite the URL and its exact scope in

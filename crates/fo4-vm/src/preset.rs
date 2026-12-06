@@ -1,0 +1,997 @@
+//! The measured preset (`--measured`, `spec/play.md`, The measured preset):
+//! one switch of `quest_run new-game` that turns on every rule the registry
+//! (`spec/hypotheses.tsv`) marks `supported` and that has a switch, and the
+//! switches those rules need. It never turns a `pending` rule on: a switch
+//! it turns on because a measured rule needs it (the actor-value store, the
+//! inventory model, the damage model, the state step's functions 67 and
+//! 359, …) runs with its pending parts **held**: an answer, a change or a
+//! read-out that would rest on a held rule is left undetermined, as it is
+//! with the switch off.
+//!
+//! The set is derived from the registry when the run starts
+//! ([`rules::status`]), not written by hand: [`ENTRIES`] says which rules
+//! each switch turns on and which switches it needs; whether each rule is
+//! measured is the registry's. A rule that becomes `supported` turns its
+//! switch on in the next build without an edit here.
+//!
+//! Why a switch and not an argument file: an argument file is a hand list
+//! that drifts from the registry; the switch reads the registry, refuses
+//! the switches of pending rules given beside it, and names itself in every
+//! output.
+use crate::rules;
+use std::collections::BTreeSet;
+use std::fmt::Write as _;
+use std::path::Path;
+
+/// The switch.
+pub const FLAG: &str = "--measured";
+
+/// Why an answer that rests on a held rule is left undetermined.
+pub const HELD: &str = "it rests on a pending rule the measured preset holds (--measured)";
+
+/// One switch the preset reads: the rules it turns on, the switches it
+/// needs, and what only the caller can give it.
+#[derive(Debug, Clone, Copy)]
+pub struct Entry {
+    /// The switch (a word of `quest_run`'s command line).
+    pub flag: &'static str,
+    /// The model the switch belongs to (for the census's counts).
+    pub model: &'static str,
+    /// The rules the switch turns on.
+    pub rules: &'static [&'static str],
+    /// The switches it needs on (`quest_run` refuses it without them, or it
+    /// reads nothing without them).
+    pub needs: &'static [&'static str],
+    /// What the caller's own switches must give: values that name records
+    /// of the person's game (`--player-base EDITOR_ID`, the store's six
+    /// `--actor-value-role` lines, `--damage-resist-av PLUGIN:OBJECTID`).
+    /// The preset never makes them up: without them the switch stays off.
+    pub local: &'static [&'static str],
+    /// A reading of the run's state the caller's own switches commonly
+    /// carry (the opening's run switches give `--player-base-object` and
+    /// `--keywords-records`): given by the caller it is the caller's, not
+    /// held, and given beside the preset it is not refused.
+    pub base: bool,
+    /// The switch takes values (refused by its presence alone).
+    pub valued: bool,
+}
+
+const fn e(
+    flag: &'static str,
+    model: &'static str,
+    rules: &'static [&'static str],
+    needs: &'static [&'static str],
+) -> Entry {
+    Entry {
+        flag,
+        model,
+        rules,
+        needs,
+        local: &[],
+        base: false,
+        valued: false,
+    }
+}
+
+const AV: &str = "actor values";
+const ITEMS: &str = "inventories";
+const DAMAGE: &str = "damage";
+const STATE: &str = "conditions state step";
+const C1: &str = "C1 readings";
+const BASES: &str = "base readings";
+
+/// Every switch the preset reads. A test keeps it whole against the
+/// models' own tables (`invstore`, `damage`, `cond`).
+pub const ENTRIES: &[Entry] = &[
+    // The actor-value store (`crate::avstore`).
+    Entry {
+        local: &["--player-base", "--actor-value-role"],
+        ..e(
+            "--actor-values",
+            AV,
+            &[
+                rules::AV_BASE_RECORDS,
+                rules::AV_BASE_AVIF_DEFAULT,
+                rules::AV_LEVEL_RECORD,
+                rules::AV_LEVEL_RELATIVE,
+                rules::AV_LEVEL_RELATIVE_ZERO,
+                rules::AV_DERIVED_OUTSIDE_E1,
+                rules::AV_PLAYER_HEALTH_E1,
+                rules::AV_PLAYER_ACTION_POINTS_E1,
+                rules::AV_PLAYER_CARRY_WEIGHT_E1,
+                rules::AV_VALUE_LAYERS,
+                rules::AV_XP_LEVEL_CURVE,
+                rules::AV_REWARD_XP,
+                rules::AV_NATIVES,
+                rules::COND_FN_14,
+                rules::COND_FN_80,
+            ],
+            &[],
+        )
+    },
+    e(
+        "--av-npc-attributes-plus-four",
+        AV,
+        &[rules::AV_NPC_ATTRIBUTES_PLUS_FOUR],
+        &["--actor-values"],
+    ),
+    e(
+        "--av-level-relative-floor",
+        AV,
+        &[rules::AV_LEVEL_RELATIVE_FLOOR],
+        &["--actor-values"],
+    ),
+    Entry {
+        valued: true,
+        ..e(
+            "--player-level",
+            AV,
+            &[rules::AV_SET_BY_CALLER],
+            &["--actor-values"],
+        )
+    },
+    Entry {
+        valued: true,
+        ..e(
+            "--set-actor-value",
+            AV,
+            &[rules::AV_SET_BY_CALLER],
+            &["--actor-values"],
+        )
+    },
+    // The inventory model (`crate::invstore`).
+    Entry {
+        local: &["--player-base"],
+        ..e(
+            "--inventories",
+            ITEMS,
+            &[
+                rules::INVENTORY_START,
+                rules::INVENTORY_OUTFIT,
+                rules::INVENTORY_LEVELED,
+                rules::INVENTORY_NATIVES,
+                rules::INVENTORY_EQUIP,
+                rules::INVENTORY_WEIGHT,
+                rules::INVENTORY_UNOPENED_COUNTS,
+                rules::COND_FN_47,
+            ],
+            &[],
+        )
+    },
+    Entry {
+        valued: true,
+        ..e(
+            "--item-leveled-seed",
+            ITEMS,
+            &[rules::INVENTORY_DRAW_SEEDED],
+            &["--inventories"],
+        )
+    },
+    Entry {
+        valued: true,
+        ..e(
+            "--set-item-count",
+            ITEMS,
+            &[rules::INVENTORY_SET_BY_CALLER],
+            &["--inventories"],
+        )
+    },
+    e(
+        "--item-entry-chance",
+        ITEMS,
+        &[rules::INVENTORY_ENTRY_CHANCE],
+        &["--inventories"],
+    ),
+    e(
+        "--item-list-global",
+        ITEMS,
+        &[rules::INVENTORY_LIST_GLOBAL],
+        &["--inventories"],
+    ),
+    e(
+        "--item-list-max-count",
+        ITEMS,
+        &[rules::INVENTORY_MAX_COUNT_FIRST],
+        &["--inventories"],
+    ),
+    Entry {
+        valued: true,
+        ..e(
+            "--item-list-max-count-open",
+            ITEMS,
+            &[
+                rules::INVENTORY_MAX_COUNT_PICK_FIRST,
+                rules::INVENTORY_MAX_COUNT_CAP_AFTER,
+                rules::INVENTORY_MAX_COUNT_FIRST_GAVE,
+            ],
+            &["--item-list-max-count"],
+        )
+    },
+    e(
+        "--item-list-fields-no-effect",
+        ITEMS,
+        &[rules::INVENTORY_FIELDS_NO_EFFECT],
+        &["--inventories"],
+    ),
+    e(
+        "--item-listed-weapon-ammo",
+        ITEMS,
+        &[rules::INVENTORY_LISTED_WEAPON_AMMO],
+        &["--inventories"],
+    ),
+    e(
+        "--item-template-own",
+        ITEMS,
+        &[rules::INVENTORY_TEMPLATE_OWN],
+        &["--inventories"],
+    ),
+    e(
+        "--item-equip-settle",
+        ITEMS,
+        &[rules::INVENTORY_EQUIP_SETTLE],
+        &["--inventories"],
+    ),
+    e(
+        "--item-over-encumbered",
+        ITEMS,
+        &[rules::INVENTORY_OVER_ENCUMBERED],
+        &["--inventories", "--actor-values"],
+    ),
+    e(
+        "--item-weapon-own-ammo",
+        ITEMS,
+        &[rules::INVENTORY_WEAPON_OWN_AMMO_C1],
+        &["--inventories"],
+    ),
+    e(
+        "--item-template-inventory-own",
+        ITEMS,
+        &[rules::INVENTORY_TEMPLATE_INVENTORY_OWN_C1],
+        &["--inventories"],
+    ),
+    // The damage model (`crate::damage`).
+    Entry {
+        local: &["--damage-resist-av"],
+        ..e(
+            "--damage-model",
+            DAMAGE,
+            &[rules::DAMAGE_PHYSICAL_E2, rules::DAMAGE_HIT_HEALTH],
+            &["--actor-values", "--inventories"],
+        )
+    },
+    e(
+        "--damage-outside-e2",
+        DAMAGE,
+        &[
+            rules::DAMAGE_PHYSICAL_OUTSIDE_E2,
+            rules::DAMAGE_REDUCTION_BOUNDS,
+        ],
+        &["--damage-model"],
+    ),
+    e(
+        "--damage-armour",
+        DAMAGE,
+        &[rules::DAMAGE_ARMOUR_SUM],
+        &["--damage-model"],
+    ),
+    e(
+        "--damage-death-at-zero",
+        DAMAGE,
+        &[rules::DAMAGE_DEATH_AT_ZERO],
+        &["--damage-model"],
+    ),
+    e(
+        "--damage-kill-native",
+        DAMAGE,
+        &[rules::DAMAGE_KILL_NATIVE],
+        &["--damage-model"],
+    ),
+    e(
+        "--damage-alive-at-start",
+        DAMAGE,
+        &[rules::DAMAGE_ALIVE_AT_START],
+        &["--damage-model"],
+    ),
+    e(
+        "--damage-events",
+        DAMAGE,
+        &[rules::DAMAGE_MODEL_EVENTS],
+        &["--damage-model"],
+    ),
+    Entry {
+        valued: true,
+        ..e(
+            "--damage-type",
+            DAMAGE,
+            &[rules::DAMAGE_TYPED_FORMULA],
+            &["--damage-model"],
+        )
+    },
+    // The conditions state step (`cond::STATE`), one switch a function.
+    e("--cond-fn-45", STATE, &[rules::COND_FN_45_DETECTION], &[]),
+    e(
+        "--cond-fn-46",
+        STATE,
+        &[rules::COND_FN_46_RUN_DEAD],
+        &["--dead-state"],
+    ),
+    e("--cond-fn-67", STATE, &[rules::COND_FN_67_CELL], &[]),
+    e("--cond-fn-70", STATE, &[rules::COND_FN_70_BASE_SEX], &[]),
+    e(
+        "--cond-fn-71",
+        STATE,
+        &[rules::COND_FN_71_FACTION_BASE],
+        &["--factions-base"],
+    ),
+    e(
+        "--cond-fn-73",
+        STATE,
+        &[rules::COND_FN_73_FACTION_RANK],
+        &["--factions-base"],
+    ),
+    e(
+        "--cond-fn-74",
+        STATE,
+        &[rules::COND_FN_74_RUN_VALUE],
+        &["--global-values"],
+    ),
+    e("--cond-fn-359", STATE, &[rules::COND_FN_359_LOCATION], &[]),
+    e(
+        "--cond-fn-448",
+        STATE,
+        &[rules::COND_FN_448_PERK_BASE],
+        &["--perks-base"],
+    ),
+    e(
+        "--cond-fn-560",
+        STATE,
+        &[rules::COND_FN_560_KEYWORD_RECORDS],
+        &["--keywords-records"],
+    ),
+    e(
+        "--cond-fn-214",
+        STATE,
+        &[rules::COND_FN_214_MAGIC_EFFECT],
+        &[],
+    ),
+    e("--cond-fn-264", STATE, &[rules::COND_FN_264_SPELL], &[]),
+    e(
+        "--cond-fn-391",
+        STATE,
+        &[rules::COND_FN_391_FIRST_PERSON],
+        &[],
+    ),
+    e(
+        "--cond-fn-277",
+        STATE,
+        &[rules::COND_FN_277_BASE_ACTOR_VALUE],
+        &["--actor-values"],
+    ),
+    // C1's readings (`cond::C1`).
+    e(
+        "--faction-rank-not-member",
+        C1,
+        &[rules::FACTION_RANK_NOT_MEMBER_C1],
+        &["--faction-ranks", "--cond-fn-73"],
+    ),
+    e(
+        "--cond-place-current",
+        C1,
+        &[rules::PLACE_CURRENT_C1],
+        &["--cond-fn-67", "--cond-fn-359"],
+    ),
+    e(
+        "--cond-fn-359-parents",
+        C1,
+        &[rules::LOCATION_PARENTS_C1],
+        &["--cond-fn-359"],
+    ),
+    e(
+        "--keywords-base-form",
+        C1,
+        &[rules::KEYWORD_BASE_FORM_C1],
+        &["--keywords-records"],
+    ),
+    // The base readings of the run state (`crate::runstate`).
+    e("--factions-base", BASES, &[rules::FACTION_BASE_LIST], &[]),
+    e(
+        "--faction-ranks",
+        BASES,
+        &[rules::FACTION_RANK_NATIVE],
+        &["--factions-base"],
+    ),
+    e("--base-sex", BASES, &[rules::BASE_SEX_NATIVE], &[]),
+    e(
+        "--perks-base",
+        BASES,
+        &[rules::PERK_BASE_LIST],
+        &["--player-base-object"],
+    ),
+    e(
+        "--perks-actors",
+        BASES,
+        &[rules::PERK_ACTOR_BASE_LIST],
+        &["--perks-base"],
+    ),
+    Entry {
+        local: &["--player-base"],
+        base: true,
+        ..e(
+            "--player-base-object",
+            BASES,
+            &[rules::PLAYER_BASE_OBJECT],
+            &[],
+        )
+    },
+    Entry {
+        base: true,
+        ..e("--keywords-records", BASES, &[rules::KEYWORD_RECORDS], &[])
+    },
+    Entry {
+        base: true,
+        ..e(
+            "--global-values",
+            BASES,
+            &[rules::GLOBAL_RUNTIME_VALUE],
+            &[],
+        )
+    },
+    Entry {
+        base: true,
+        ..e("--dead-state", BASES, &[rules::DEAD_STATE], &[])
+    },
+];
+
+/// Switch families whose every rule is pending (the effect and perk
+/// models, `crate::effects`, `crate::perks`): refused beside the preset. A
+/// test checks that every registry rule of theirs is still pending.
+pub const PENDING_FAMILIES: [&str; 4] = ["--effect", "--perk-", "--perks", "--set-perk"];
+
+/// The registry's `supported` rules no switch turns on: the drawing side's
+/// rules (always on in the window) and IT1's sums of a container never
+/// opened (a documented fact of the model the run does not read yet). A
+/// test fails when the registry gains a `supported` rule that is neither
+/// here nor in [`ENTRIES`].
+pub const NO_SWITCH: [&str; 11] = [
+    "modt_not_in_frame_v1",
+    "editor_marker_hidden_v1",
+    "refr_absent_xscl_identity_v1",
+    "asset_path_data_prefix_strip_v1",
+    "asset_path_missing_root_v1",
+    "nif_editor_marker_export_suffix_v1",
+    "refr_rotation_zyx_v2",
+    "asset_path_data_relative_strip_v1",
+    "nif_editor_marker_named_hidden_v1",
+    "nif_visibility_editor_marker_hidden_v1",
+    rules::INVENTORY_UNOPENED_SUMS,
+];
+
+/// Whether the registry marks a rule measured.
+pub fn supported(rule: &str) -> bool {
+    rules::status(rule) == Some("supported")
+}
+
+fn entry(flag: &str) -> Option<&'static Entry> {
+    ENTRIES.iter().find(|e| e.flag == flag)
+}
+
+/// The switches the registry selects: every entry with a measured rule,
+/// and the switches those need, closed (in [`ENTRIES`] order).
+pub fn selected() -> Vec<&'static Entry> {
+    let mut on: BTreeSet<&str> = ENTRIES
+        .iter()
+        .filter(|e| e.rules.iter().any(|r| supported(r)))
+        .map(|e| e.flag)
+        .collect();
+    loop {
+        let more: Vec<&str> = on
+            .iter()
+            .filter_map(|f| entry(f))
+            .flat_map(|e| e.needs.iter().copied())
+            .filter(|n| !on.contains(n))
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        on.extend(more);
+    }
+    ENTRIES.iter().filter(|e| on.contains(e.flag)).collect()
+}
+
+/// The rules held: the pending rules of every selected switch.
+pub fn held_of(entries: &[&Entry]) -> BTreeSet<&'static str> {
+    entries
+        .iter()
+        .flat_map(|e| e.rules.iter().copied())
+        .filter(|r| !supported(r))
+        .collect()
+}
+
+/// The rules held while the run goes: a run without the preset holds none.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Held {
+    pub rules: BTreeSet<&'static str>,
+}
+
+impl Held {
+    /// Whether `rule` is held.
+    pub fn holds(&self, rule: &str) -> bool {
+        self.rules.contains(rule)
+    }
+    /// The first held rule among `used`.
+    pub fn among<'a>(
+        &self,
+        used: impl IntoIterator<Item = &'a &'static str>,
+    ) -> Option<&'static str> {
+        used.into_iter().copied().find(|r| self.rules.contains(r))
+    }
+}
+
+/// A switch the preset left off, and why.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Off {
+    pub flag: &'static str,
+    pub why: String,
+}
+
+/// What the preset did to one command line.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Measured {
+    /// The switches on under the preset (added or the caller's), in
+    /// [`ENTRIES`] order.
+    pub on: Vec<&'static str>,
+    /// The switches the preset added to the command line.
+    pub added: Vec<&'static str>,
+    /// Selected switches left off: what the caller's switches lack.
+    pub off: Vec<Off>,
+    /// The measured rules on, each with its model, in [`ENTRIES`] order.
+    pub rules_on: Vec<(&'static str, &'static str)>,
+    /// The pending rules held.
+    pub held: Held,
+}
+
+fn roles_given(a: &[String]) -> bool {
+    let roles: Vec<&str> = a
+        .windows(2)
+        .filter(|w| w[0] == "--actor-value-role")
+        .map(|w| w[1].as_str())
+        .collect();
+    crate::avstore::Role::ALL
+        .iter()
+        .all(|r| roles.contains(&r.word()))
+}
+
+fn local_given(a: &[String], what: &str) -> bool {
+    if what == "--actor-value-role" {
+        roles_given(a)
+    } else {
+        a.iter().any(|x| x == what)
+    }
+}
+
+impl Measured {
+    /// Takes `--measured` out of `a` and, when it was there, puts in the
+    /// switches it turns on (after refusing the switches of pending rules
+    /// given beside it). `None` without the switch: `a` is unchanged.
+    pub fn expand(a: &mut Vec<String>) -> Result<Option<Measured>, String> {
+        if !a.iter().any(|x| x == FLAG) {
+            return Ok(None);
+        }
+        a.retain(|x| x != FLAG);
+        let selected = selected();
+        let chosen: BTreeSet<&str> = selected.iter().map(|e| e.flag).collect();
+        for x in a.iter() {
+            if !x.starts_with("--") {
+                continue;
+            }
+            let refused = match entry(x) {
+                Some(e) => !e.base && !chosen.contains(e.flag),
+                None => {
+                    PENDING_FAMILIES
+                        .iter()
+                        .any(|p| x.starts_with(p) && !x.starts_with("--perks-"))
+                        || x.starts_with("--cond-fn-")
+                            && x["--cond-fn-".len()..].parse::<u16>().is_ok()
+                }
+            };
+            if refused {
+                return Err(format!(
+                    "{x}: --measured turns on measured rules only, and {x} turns on pending ones (take it out, or run without --measured)"
+                ));
+            }
+        }
+        let mut m = Measured::default();
+        let mut on: BTreeSet<&str> = BTreeSet::new();
+        // In ENTRIES order a switch's needs may come later: settle the
+        // locals first, then drop what needs a switch left off.
+        let mut off: BTreeSet<&str> = BTreeSet::new();
+        for e in &selected {
+            if let Some(l) = e.local.iter().find(|l| !local_given(a, l)) {
+                off.insert(e.flag);
+                m.off.push(Off {
+                    flag: e.flag,
+                    why: format!("the caller's switches lack {l} (a value naming the person's own records; the preset never makes it up)"),
+                });
+            }
+        }
+        loop {
+            let more: Vec<&Entry> = selected
+                .iter()
+                .filter(|e| !off.contains(e.flag))
+                .filter(|e| e.needs.iter().any(|n| off.contains(n)))
+                .copied()
+                .collect();
+            if more.is_empty() {
+                break;
+            }
+            for e in more {
+                let n = e
+                    .needs
+                    .iter()
+                    .find(|n| off.contains(*n))
+                    .copied()
+                    .unwrap_or("");
+                off.insert(e.flag);
+                m.off.push(Off {
+                    flag: e.flag,
+                    why: format!("it needs {n}, which is off"),
+                });
+            }
+        }
+        let mut held = BTreeSet::new();
+        for e in &selected {
+            if off.contains(e.flag) {
+                continue;
+            }
+            on.insert(e.flag);
+            m.on.push(e.flag);
+            let given = a.iter().any(|x| x == e.flag);
+            if !given {
+                a.push(e.flag.to_string());
+                m.added.push(e.flag);
+            }
+            for r in e.rules {
+                if supported(r) {
+                    m.rules_on.push((e.model, r));
+                } else if !(e.base && given) {
+                    held.insert(*r);
+                }
+            }
+        }
+        m.held = Held { rules: held };
+        Ok(Some(m))
+    }
+
+    /// What the preset does when it reads `switches` (a copy: the run's
+    /// own reading is [`Measured::expand`]); `None` without `--measured`.
+    pub fn of(switches: &[String]) -> Option<Measured> {
+        let mut a = switches.to_vec();
+        Measured::expand(&mut a).ok().flatten()
+    }
+
+    /// The measured rules on, counted by model, in [`ENTRIES`] order.
+    pub fn by_model(&self) -> Vec<(&'static str, usize)> {
+        let mut out: Vec<(&str, usize)> = Vec::new();
+        for (m, _) in &self.rules_on {
+            match out.iter_mut().find(|(x, _)| x == m) {
+                Some((_, n)) => *n += 1,
+                None => out.push((m, 1)),
+            }
+        }
+        out
+    }
+
+    /// One plain line for a person (the window's title and hello line).
+    pub fn plain(&self) -> String {
+        format!(
+            "measured preset: {} measured rules on, {} pending rules held (left undetermined)",
+            self.rules_on.len(),
+            self.held.rules.len()
+        )
+    }
+
+    /// The `MEASURED` lines every output of the run starts with: the
+    /// preset, its rules on by model, each rule on, the switches left off.
+    pub fn lines(&self) -> Vec<String> {
+        let mut out = vec![format!(
+            "MEASURED preset (--measured): every rule the registry marks supported that has a switch, nothing pending; {} rules on, {} pending rules held, {} switches on",
+            self.rules_on.len(),
+            self.held.rules.len(),
+            self.on.len()
+        )];
+        let models: Vec<String> = self
+            .by_model()
+            .iter()
+            .map(|(m, n)| format!("{m} {n}"))
+            .collect();
+        out.push(format!("MEASURED rules on by model: {}", models.join(", ")));
+        out.push(format!(
+            "MEASURED rules on: {}",
+            self.rules_on
+                .iter()
+                .map(|(_, r)| *r)
+                .collect::<Vec<_>>()
+                .join(" ")
+        ));
+        for o in &self.off {
+            out.push(format!("MEASURED switch off: {} ({})", o.flag, o.why));
+        }
+        out
+    }
+
+    /// The census lines: the preset, each switch on, each measured rule on,
+    /// each held rule, each switch left off.
+    pub fn census_lines(&self) -> Vec<String> {
+        let mut out = vec![format!("preset\t{}", self.plain())];
+        for (m, n) in self.by_model() {
+            out.push(format!("preset\tmeasured rules on: {m}: {n}"));
+        }
+        for f in &self.on {
+            let whole =
+                entry(f).is_some_and(|e| e.base && e.rules.iter().all(|r| self.held.holds(r)));
+            let how = if whole {
+                "needed, every rule of it pending and held: the run reads as with it off"
+            } else if self.added.contains(f) {
+                "added by the preset"
+            } else {
+                "the caller's, kept"
+            };
+            out.push(format!("preset\tswitch on: {f} ({how})"));
+        }
+        for (m, r) in &self.rules_on {
+            out.push(format!("preset\trule on: {r} ({m})"));
+        }
+        for r in &self.held.rules {
+            out.push(format!(
+                "preset\trule held (pending; what rests on it is left undetermined): {r}"
+            ));
+        }
+        for o in &self.off {
+            out.push(format!("preset\tswitch off: {} ({})", o.flag, o.why));
+        }
+        out
+    }
+}
+
+/// The outputs of a run the `MEASURED` lines head, when they exist.
+pub const STAMPED: [&str; 6] = [
+    "play.txt",
+    "play-track.txt",
+    "quest-run-census.txt",
+    "quest-run-names.txt",
+    "quest-run-next-blockers.txt",
+    "quest-run-next-blockers-names.txt",
+];
+
+/// Puts `lines` at the head of the outputs in `out_dir` [`STAMPED`] names
+/// (a track file with `# ` before each, as its comments) and of the
+/// timeline right after its first line, as its comments. An output already
+/// stamped is left as it is.
+pub fn stamp(out_dir: &Path, timeline: Option<&Path>, lines: &[String]) -> Result<(), String> {
+    let plain: String = lines.iter().map(|l| format!("{l}\n")).collect();
+    let hashed: String = lines.iter().map(|l| format!("# {l}\n")).collect();
+    let marked = |body: &str| {
+        body.lines()
+            .take(64)
+            .any(|l| l.trim_start_matches("# ").starts_with("MEASURED "))
+    };
+    for name in STAMPED {
+        let p = out_dir.join(name);
+        if !p.is_file() {
+            continue;
+        }
+        let body = std::fs::read_to_string(&p).map_err(|e| format!("{}: {e}", p.display()))?;
+        if marked(&body) {
+            continue;
+        }
+        let head = if name == "play-track.txt" {
+            &hashed
+        } else {
+            &plain
+        };
+        std::fs::write(&p, format!("{head}{body}")).map_err(|e| format!("{}: {e}", p.display()))?;
+    }
+    if let Some(t) = timeline.filter(|t| t.is_file()) {
+        let body = std::fs::read_to_string(t).map_err(|e| format!("{}: {e}", t.display()))?;
+        if !marked(&body) {
+            let (first, rest) = match body.split_once('\n') {
+                Some((f, r)) => (f, r),
+                None => (body.as_str(), ""),
+            };
+            let mut s = String::new();
+            let _ = write!(s, "{first}\n{hashed}{rest}");
+            std::fs::write(t, s).map_err(|e| format!("{}: {e}", t.display()))?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn registry() -> Vec<(&'static str, &'static str)> {
+        rules::REGISTRY
+            .lines()
+            .skip(1)
+            .filter_map(|row| {
+                let c: Vec<&str> = row.split('\t').collect();
+                (c.len() >= 6).then(|| (c[0], c[5]))
+            })
+            .collect()
+    }
+
+    /// The caller's locals: the player's base, the six roles, the
+    /// resistance actor value (synthetic records).
+    fn locals() -> Vec<String> {
+        let mut a: Vec<String> = vec!["--player-base".into(), "PlayerBase".into()];
+        for r in crate::avstore::Role::ALL {
+            a.push("--actor-value-role".into());
+            a.push(r.word().into());
+            a.push("test.esm:00000A01".into());
+        }
+        a.push("--damage-resist-av".into());
+        a.push("test.esm:00000A02".into());
+        a
+    }
+
+    #[test]
+    fn the_preset_turns_on_no_pending_rule() {
+        let mut a = locals();
+        a.push(FLAG.into());
+        let m = Measured::expand(&mut a).unwrap().unwrap();
+        assert!(m.off.is_empty(), "{:?}", m.off);
+        for (_, r) in &m.rules_on {
+            assert_eq!(
+                rules::status(r),
+                Some("supported"),
+                "{r} is on and not measured"
+            );
+        }
+        // Every pending rule of a switch on is held.
+        for f in &m.on {
+            for r in entry(f).unwrap().rules {
+                assert!(
+                    supported(r) || m.held.holds(r),
+                    "{r} of {f} is neither measured nor held"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_preset_misses_no_measured_rule_with_a_switch() {
+        let mut a = locals();
+        a.push(FLAG.into());
+        let m = Measured::expand(&mut a).unwrap().unwrap();
+        let on: BTreeSet<&str> = m.rules_on.iter().map(|(_, r)| *r).collect();
+        for e in ENTRIES {
+            for r in e.rules.iter().filter(|r| supported(r)) {
+                assert!(on.contains(r), "{r} ({}) is measured and not on", e.flag);
+                assert!(
+                    a.iter().any(|x| x == e.flag),
+                    "{} not on the command line",
+                    e.flag
+                );
+            }
+        }
+        // Every measured rule of the registry has a switch here or is
+        // named as having none.
+        for (r, s) in registry() {
+            if s == "supported" {
+                assert!(
+                    on.contains(r) || NO_SWITCH.contains(&r),
+                    "{r} is measured: give it its switch in ENTRIES, or name it in NO_SWITCH"
+                );
+            }
+        }
+        for r in NO_SWITCH {
+            assert_eq!(rules::status(r), Some("supported"), "{r}");
+        }
+    }
+
+    #[test]
+    fn the_entries_follow_the_models_tables() {
+        for (f, r) in crate::cond::STATE {
+            let flag = format!("--cond-fn-{f}");
+            let e = entry(&flag).unwrap_or_else(|| panic!("{flag} has no entry"));
+            assert_eq!(e.rules, &[r], "{flag}");
+        }
+        for f in crate::invstore::READING_SWITCHES.iter().map(|(f, _)| f) {
+            assert!(entry(f).is_some(), "{f} has no entry");
+        }
+        for f in crate::damage::FLAGS.iter().map(|(f, _)| f) {
+            assert!(entry(f).is_some(), "{f} has no entry");
+        }
+        for f in crate::cond::C1_SWITCHES.iter().map(|(f, _)| f) {
+            assert!(entry(f).is_some(), "{f} has no entry");
+        }
+        for e in ENTRIES {
+            for r in e.rules {
+                assert!(
+                    rules::status(r).is_some(),
+                    "{r} of {} is not in the registry",
+                    e.flag
+                );
+            }
+            for n in e.needs {
+                assert!(
+                    entry(n).is_some(),
+                    "{n}, needed by {}, has no entry",
+                    e.flag
+                );
+            }
+        }
+        // The families refused whole are still wholly pending.
+        for (r, s) in registry() {
+            if r.starts_with("perk_") || r.starts_with("effect_") {
+                assert_ne!(s, "supported", "{r} is measured: give its switch an entry");
+            }
+        }
+    }
+
+    #[test]
+    fn without_the_switch_nothing_changes() {
+        let mut a = locals();
+        let before = a.clone();
+        assert_eq!(Measured::expand(&mut a).unwrap(), None);
+        assert_eq!(a, before);
+    }
+
+    #[test]
+    fn pending_switches_beside_the_preset_are_refused() {
+        for x in [
+            "--item-equip-settle",
+            "--damage-armour",
+            "--cond-fn-45",
+            "--effects",
+            "--perks",
+            "--perk-xp-gain",
+            "--av-npc-attributes-plus-four",
+            "--set-item-count",
+            "--player-level",
+        ] {
+            let mut a = locals();
+            a.push(FLAG.into());
+            a.push(x.into());
+            assert!(Measured::expand(&mut a).is_err(), "{x} was not refused");
+        }
+        // The caller's base readings stay the caller's, unheld.
+        let mut a = locals();
+        a.extend([FLAG.to_string(), "--keywords-records".into()]);
+        let m = Measured::expand(&mut a).unwrap().unwrap();
+        assert!(!m.held.holds(rules::KEYWORD_RECORDS));
+        assert!(m.held.holds(rules::PLAYER_BASE_OBJECT));
+        assert!(!m.added.contains(&"--keywords-records"));
+        // `--perks-base` and `--perks-actors` are base readings, not the
+        // perk model.
+        let mut a = locals();
+        a.extend([FLAG.to_string(), "--perks-base".into()]);
+        assert!(Measured::expand(&mut a).is_ok());
+    }
+
+    #[test]
+    fn a_switch_whose_locals_are_missing_stays_off_with_its_dependants() {
+        let mut a = vec![FLAG.to_string()];
+        let m = Measured::expand(&mut a).unwrap().unwrap();
+        let off: Vec<&str> = m.off.iter().map(|o| o.flag).collect();
+        for f in [
+            "--actor-values",
+            "--inventories",
+            "--damage-model",
+            "--item-entry-chance",
+            "--player-base-object",
+            "--perks-base",
+            "--perks-actors",
+            "--cond-fn-448",
+        ] {
+            assert!(off.contains(&f), "{f} should be off: {off:?}");
+            assert!(!a.iter().any(|x| x == f), "{f} was added");
+        }
+        assert!(a.iter().any(|x| x == "--factions-base"));
+        for (_, r) in &m.rules_on {
+            assert!(supported(r));
+        }
+        assert!(m.lines()[0].starts_with("MEASURED preset"));
+    }
+}

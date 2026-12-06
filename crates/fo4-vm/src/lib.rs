@@ -50,6 +50,7 @@ pub mod matchfill;
 pub mod menu;
 pub mod perks;
 pub mod player;
+pub mod preset;
 pub mod program;
 pub mod quest;
 pub mod rules;

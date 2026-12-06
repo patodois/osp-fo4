@@ -3,7 +3,7 @@
 Plays the opening in the window (fo4-view --play-keys with the play preset), keeping one session folder.
 
 .DESCRIPTION
-play.ps1 -LocalArgs opening.local.args [-Data DIR] [-Name NAME] [-ShotEvery SECONDS] [-Situation FILE] [-- more window arguments]
+play.ps1 -LocalArgs opening.local.args [-Data DIR] [-Name NAME] [-ShotEvery SECONDS] [-Situation FILE] [-Measured [-MeasuredLocal FILE]] [-- more window arguments]
 
 The local argument file is yours (the repository keeps no game record ids): one argument a line, as README.md,
 "Play the opening", describes. @DATA@ in it (and in a manifest it names whose text holds @DATA@) stands for the
@@ -13,6 +13,14 @@ game's Data folder, found from -Data, FO4_DATA or the Steam libraries. The run s
 Everything goes to build\play\NAME (NAME defaults to the date and time): local.args, preset.args, run.args (what
 the window read), record.input (your commands, for replay.ps1), out\ and run.timeline (the run's outputs and
 stages), frames.tsv, window.log, window.err, and shots\ with -ShotEvery.
+
+-Measured adds --measured to the run's switches (spec/play.md, The measured preset): every rule the registry marks
+supported that has a switch is on, nothing pending; the window's title and first play: line say so, and every output
+starts with MEASURED lines. The models it turns on need values that name your game's records: the player's base
+(--player-base EDITOR_ID), the actor-value store's six --actor-value-role lines and the damage model's
+--damage-resist-av. play_setup does not find them by a rule (its MISSING.txt); -MeasuredLocal FILE adds the ones your
+run switches lack, one argument a line, from a file of yours. Without them those models stay off and the window's
+first lines say which.
 
 Keys: W A S D move, Shift runs, hold the left mouse button and move the mouse (or the arrow keys) to look, E uses
 what the crosshair meets, P pauses, Escape ends the input (the run writes its outputs, then the window closes).
@@ -29,6 +37,8 @@ param(
     [string]$View,
     [double]$ShotEvery = 0,
     [string]$Situation,
+    [switch]$Measured,
+    [string]$MeasuredLocal,
     [Parameter(ValueFromRemainingArguments = $true)][string[]]$Rest
 )
 $ErrorActionPreference = 'Stop'
@@ -81,6 +91,10 @@ for ($i = 0; $i -lt $lines.Count; $i++) {
         $run = @(Read-ArgLines $lines[$i + 1] | ForEach-Object { $_.Replace('@DATA@', $dataDir) })
         $kept = New-Object System.Collections.Generic.List[string]
         for ($j = 0; $j -lt $run.Count; $j++) { if ($run[$j] -eq '--timeline') { $j++ } else { $kept.Add($run[$j]) } }
+        if ($Measured) {
+            $kept.Add('--measured')
+            if ($MeasuredLocal) { foreach ($ml in @(Read-ArgLines (Resolve-Path -LiteralPath $MeasuredLocal).Path)) { $kept.Add($ml) } }
+        }
         $kept.Add('--timeline'); $kept.Add((Join-Path $session 'run.timeline'))
         Write-Lines (Join-Path $session 'run.args') $kept.ToArray()
         $local.Add('--play-run'); $local.Add((Join-Path $session 'run.args')); $i++; $sawRun = $true; continue
@@ -101,6 +115,8 @@ if ($Situation) {
     $local.Add('--play-situation'); $local.Add($sitCopy)
     Write-Host "JUMP: $Situation (a test aid, not game behaviour); every output of this session says so"
 }
+if ($MeasuredLocal -and -not $Measured) { throw "-MeasuredLocal goes with -Measured." }
+if ($Measured) { Write-Host "MEASURED: the run's switches get --measured (measured rules only; every output of this session says so)" }
 Write-Lines (Join-Path $session 'local.args') $local.ToArray()
 Write-Lines (Join-Path $session 'preset.args') @(Get-Content -LiteralPath $Preset | ForEach-Object { $_.TrimEnd() })
 

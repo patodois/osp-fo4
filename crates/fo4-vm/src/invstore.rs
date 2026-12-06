@@ -116,7 +116,7 @@ pub struct Readings {
 }
 
 /// The switches of [`Readings`], each with its census words.
-const READING_SWITCHES: [(&str, &str); 10] = [
+pub(crate) const READING_SWITCHES: [(&str, &str); 10] = [
     ("--item-entry-chance", "an LVLO entry's byte 10, b, is that entry's chance of nothing of b/100 when b is at most 100, ignored above (IT1, measured)"),
     ("--item-list-global", "a list's LVLG global's live value replaces its LVLD (IT1, measured)"),
     ("--item-list-max-count", "LVLM M on a use-all list whose eligible entries each give an item for certain gives the first M in record order (IT1, measured)"),
@@ -290,6 +290,10 @@ impl Inv {
 /// The model (kept in `crate::runstate::RunState`).
 #[derive(Debug, Default, Clone)]
 pub struct Inventories {
+    /// Set when the measured preset holds the model's start
+    /// (`inventory_start_records_v1`, pending): every inventory is open,
+    /// for that reason (`crate::preset`).
+    pub preset: Option<&'static str>,
     /// `quest_run --inventories`.
     pub on: bool,
     /// `--item-leveled-seed SEED`: the declared random source.
@@ -425,6 +429,13 @@ impl Inventories {
         used: &mut Used,
     ) -> &mut Inv {
         let k = hkey(who);
+        if let (Some(why), false) = (self.preset, self.held.contains_key(&k)) {
+            let inv = Inv {
+                all_open: Some(why),
+                ..Inv::default()
+            };
+            self.held.insert(k.clone(), inv);
+        }
         if !self.held.contains_key(&k) {
             self.starting = true;
             let inv = self.read_start(store, max, who, avs, used);

@@ -402,7 +402,11 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
             }
             match got {
                 Ok(_) => {
-                    w.runstate.using(rules::AV_NATIVES);
+                    // Under the measured preset the reward rests on
+                    // av_reward_xp_av1_v1 and the curve alone (measured).
+                    if !w.preset.holds(rules::AV_NATIVES) {
+                        w.runstate.using(rules::AV_NATIVES);
+                    }
                     w.runstate
                         .count("actor values\tRewardPlayerXP held by the store");
                     Some(Reply::Value(Val::None))
@@ -414,6 +418,11 @@ pub fn native(store: &Store, max: u64, c: &NativeCall, w: &mut World) -> Option<
                     None
                 }
             }
+        }
+        "actor.getlevel" if w.runstate.avs.on && w.preset.holds(rules::AV_NATIVES) => {
+            w.runstate
+                .count("actor values\tGetLevel not answered: the measured preset holds av_natives_store_v1");
+            None
         }
         "actor.getlevel" if w.runstate.avs.on => {
             let Some(who) = receiver_key(c, w)
@@ -742,6 +751,25 @@ fn av_native(
         return None;
     }
     let who = Holder::of_key(&holder)?;
+    if w.preset.holds(rules::AV_NATIVES) {
+        // The measured preset holds the natives' answers from the store:
+        // a read is not answered, a change leaves the value open.
+        let s = &mut w.runstate;
+        if matches!(
+            full,
+            "objectreference.getvalue" | "objectreference.getbasevalue"
+        ) {
+            s.count("actor values	not answered: the measured preset holds av_natives_store_v1");
+        } else {
+            if s.avs.is_xp(&who, &av) {
+                s.avs.open_xp();
+            } else {
+                s.avs.open(&who, &av);
+            }
+            s.count("actor values	a change left the value open: the measured preset holds av_natives_store_v1");
+        }
+        return None;
+    }
     let s = &mut w.runstate;
     let mut used = crate::avstore::Used::new();
     let amount = match c.args.get(1) {

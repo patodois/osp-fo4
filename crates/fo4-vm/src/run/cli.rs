@@ -60,6 +60,9 @@ pub fn parse(mut a: Vec<String>) -> Result<Command, E> {
         a.retain(|x| x != f);
         on
     };
+    // The measured preset (`crate::preset`, `--measured`): its switches
+    // join the command line before anything reads it.
+    let measured = crate::preset::Measured::expand(&mut a)?;
     let mut timeline = None;
     if let Some(i) = a.iter().position(|x| x == "--timeline") {
         let f = a.get(i + 1).cloned().ok_or("--timeline FILE")?;
@@ -1282,6 +1285,19 @@ pub fn parse(mut a: Vec<String>) -> Result<Command, E> {
     } else {
         0
     };
+    if measured.is_some() && mode != "new-game" {
+        return Err(format!("{mode}: --measured is new-game's").into());
+    }
+    // A base reading the preset added whose every rule is held reads as
+    // off: what rests on it stays undetermined (`crate::preset`).
+    if let Some(m) = &measured {
+        let held = |r| m.held.holds(r);
+        then.global_values &= !held(crate::rules::GLOBAL_RUNTIME_VALUE);
+        then.dead_state &= !held(crate::rules::DEAD_STATE);
+        then.keywords_records &= !held(crate::rules::KEYWORD_RECORDS);
+        then.player_base_object &= !held(crate::rules::PLAYER_BASE_OBJECT);
+    }
+    then.measured = measured;
     if new_game_words > sweep_words && mode != "new-game" {
         return Err(format!(
             "{mode}: the new-game switches and assumptions given ({new_game_words} words) are new-game's; this mode would ignore them"
@@ -1393,7 +1409,14 @@ impl Command {
         let out = Path::new(&arg);
         match mode.as_str() {
             "stages" => stages(&m, vfs, store, out, opts, &settings, &then),
-            "new-game" => game::new_game((&m, vfs, store), out, opts, &then, &settings, stepper),
+            "new-game" => {
+                game::new_game((&m, vfs, store), out, opts, &then, &settings, stepper)?;
+                // Every output of a run under the measured preset says so.
+                if let Some(p) = &then.measured {
+                    crate::preset::stamp(out, settings.timeline.as_deref(), &p.lines())?;
+                }
+                Ok(())
+            }
             "fragments" => fragments(&m, vfs, store, out, opts, &settings),
             "scenes" => scenes(&m, vfs, store, out, opts, then.scene_clock, &settings),
             q => one(&m, vfs, store, q, arg.parse()?, opts, &settings),

@@ -342,6 +342,14 @@ start (the executable starts the opening's quest; nothing in the records names i
 and for the acts the hand file times; until then the play cannot start from generated files alone, and `play.ps1`
 says so.
 
+The measured preset (`--measured`, `fo4_vm::preset`; spec/play.md, The measured preset): one switch turns on every
+rule the registry marks `supported` that has a switch (33 today: actor values 7, inventories 9, damage 1, the state
+step's functions 7, C1's readings 4, base readings 5) and the models they need with their pending parts held (an
+answer that would rest on one stays undetermined); switches of pending rules beside it are refused, a situation's
+`item`, `av`, `level` and `perk` lines are not applied under it, and every output starts with `MEASURED` lines. With
+it the 537 s record keeps its 172 stages; a branch of a later quest's start changes because `IsInFaction` on the
+player is answered from the base's list. Next: the first window session with it on Windows (W1).
+
 Jump to a situation (a test aid, never game behaviour): a situation file (`fo4-play`, `situation`;
 `--play-situation` in `play_run` and the window; `play.ps1 -Situation`; spec/play.md, Jumping to a situation) names a
 start, forced stages, items, actor values, a level, placed actors and more, and expands into the run's switches

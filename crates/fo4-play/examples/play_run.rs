@@ -74,6 +74,8 @@
 //! situation): its start replaces the switches' `--track` by a one-point
 //! track in OUT_DIR, its stages and answers are added to the switches, and
 //! every output starts with its `JUMP` lines.
+//! `--measured` among the new-game switches is the measured preset
+//! (`fo4_vm::preset`): every output starts with its `MEASURED` lines.
 //! `--probe-ray X Y Z HEADING PITCH REACH --probe-ref KEY` prints what a ray
 //! from that eye meets and where the reference's collision is, then stops
 //! (an aid for choosing where an input aims).
@@ -195,6 +197,7 @@ fn run() -> Result<(), E> {
     std::fs::create_dir_all(&out)?;
     let timeline = fo4_play::situation::timeline_of(&switches);
     let given = fo4_play::situation::Given::of(&switches);
+    let measured = fo4_vm::preset::Measured::of(&switches);
     let mut args = vec![manifest.clone(), "new-game".to_string(), out.clone()];
     args.extend(switches);
     let args = play.run_args(args);
@@ -245,6 +248,11 @@ fn run() -> Result<(), E> {
         )?;
     }
     std::fs::write(Path::new(&out).join("play.txt"), report)?;
+    // Every output of a run under the measured preset says so (the run
+    // stamped its own; these are the play mode's).
+    if let Some(m) = &measured {
+        fo4_vm::preset::stamp(Path::new(&out), timeline.as_deref(), &m.lines())?;
+    }
     // Every output of a jumped run says so.
     if let Some(sit) = &play.situation {
         sit.stamp(Path::new(&out), timeline.as_deref(), given)?;
