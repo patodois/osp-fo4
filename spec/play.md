@@ -2630,6 +2630,22 @@ from shortly before it (the eye still at the crossing's feet, from the frame log
 4.0 s in B and 5.5 s in A without it, 1.2 s with it (the drawing load and upload). A headless replay runs the clock
 faster than the wall, so there the thread is often still building at the crossing and the gain is small.
 
+**A ride's load door built ahead (W2).** On the Windows machine the crossing at the end of the ride up out of the
+vault held the play clock 32 s: the walker built the exterior walking world about the door's destination cold, at
+the crossing, while the window loaded the same cell for drawing (4.0 s headless on the Mac). The game shows a
+loading screen at a load door, so a wait there is the game's; its length is the engine's. With
+`--play-build-ahead` and the end door reading (`--play-elevator-door`), while a ride carries the walker the walking
+world beyond each load door its end can take it through (the doors inside the platform's box grown by the reach,
+`elevator::doors_inside`, the onward reading applied as at the end) is asked of the same thread
+(`Walker::ask_ride_doors_ahead`, keyed by the destination's space, square and the world options); the crossing
+takes it from there when it was asked (waiting for it when it is still being built), else builds in place as
+before. A play-mode policy, no rule: the world is the one a build in place gives, nothing the run writes counts
+the asks, and the asks and the hand-over are said on the error stream only (`play: build ahead: a ride carries the
+walker ...`, `play: build ahead: the world beyond load door ...`). The ride up is asked about 9.5 s of play before
+its crossing; headless (faster than the wall) the crossing still waited 2.6 s of the 4.0 s. The Windows session's record of the ride up and
+the 537 s record replay byte for byte (`play.txt` apart from its timing lines). The window's own drawing load of the
+cell still starts at the crossing.
+
 ### The objective's way, the side of the hold, the eye under the water and the recentre (the thirty-third-session step)
 
 **Where the objective is.** The 33rd session's A walked the postwar town's lower forks for 24 minutes with only the

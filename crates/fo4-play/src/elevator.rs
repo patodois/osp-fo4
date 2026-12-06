@@ -1504,6 +1504,38 @@ pub fn onward(
         .collect()
 }
 
+/// The load doors among `doors` whose stored position in `space` lies
+/// inside `bounds` grown by `reach` on every side: those a ride's end
+/// ([`nearest_door`]) can take the walker through, in `doors`' order
+/// (`--play-build-ahead` asks for the walking world beyond each while the
+/// ride carries the walker; a play-mode policy, no rule).
+pub fn doors_inside<'d>(
+    store: &Store,
+    max: u64,
+    doors: &'d BTreeMap<FormKey, crate::world::LoadDoor>,
+    space: &FormKey,
+    bounds: ([f64; 3], [f64; 3]),
+    reach: f64,
+) -> Vec<(&'d FormKey, &'d crate::world::LoadDoor)> {
+    doors
+        .iter()
+        .filter(|(k, _)| {
+            let Ok((s, p)) = fo4_vm::track::stored_position(store, max, k) else {
+                return false;
+            };
+            fo4_vm::bind::record_key(&s) == fo4_vm::bind::record_key(space)
+                && inside(p, bounds, reach)
+        })
+        .collect()
+}
+
+/// Whether `p` lies inside `bounds` grown by `reach` on every side (the
+/// test [`nearest_door`] and [`doors_inside`] share).
+pub fn inside(p: [f64; 3], bounds: ([f64; 3], [f64; 3]), reach: f64) -> bool {
+    let (lo, hi) = bounds;
+    !(0..3).any(|i| p[i] < lo[i] - reach || p[i] > hi[i] + reach)
+}
+
 /// The load door nearest `feet` among `doors` whose stored position in
 /// `space` lies inside `bounds` grown by `reach` on every side
 /// (`play_elevator_end_load_door_v1`): (door, its teleport, distance).
@@ -1517,7 +1549,6 @@ pub fn nearest_door<'d>(
     reach: f64,
 ) -> Option<(&'d FormKey, &'d crate::world::LoadDoor, f64)> {
     let mut best: Option<(&FormKey, &crate::world::LoadDoor, f64)> = None;
-    let (lo, hi) = bounds;
     for (k, d) in doors {
         let Ok((s, p)) = fo4_vm::track::stored_position(store, max, k) else {
             continue;
@@ -1525,7 +1556,7 @@ pub fn nearest_door<'d>(
         if fo4_vm::bind::record_key(&s) != fo4_vm::bind::record_key(space) {
             continue;
         }
-        if (0..3).any(|i| p[i] < lo[i] - reach || p[i] > hi[i] + reach) {
+        if !inside(p, bounds, reach) {
             continue;
         }
         let dist = (0..3).map(|i| (p[i] - feet[i]).powi(2)).sum::<f64>().sqrt();
@@ -1540,6 +1571,21 @@ pub fn nearest_door<'d>(
 mod tests {
     use super::*;
     use fo4_walk::{Params, Settings};
+
+    /// A door's place counts within the platform's box grown by the reach
+    /// on every side, the edge included: the test a ride's end
+    /// ([`nearest_door`]) and the asks while it rides ([`doors_inside`])
+    /// share.
+    #[test]
+    fn a_door_counts_inside_the_box_grown_by_the_reach() {
+        let b = ([0.0, 0.0, 0.0], [100.0, 100.0, 300.0]);
+        assert!(inside([50.0, 50.0, 150.0], b, 0.0));
+        assert!(inside([100.0, 0.0, 300.0], b, 0.0));
+        assert!(!inside([101.0, 50.0, 150.0], b, 0.0));
+        assert!(inside([101.0, 50.0, 150.0], b, 10.0));
+        assert!(inside([-10.0, 110.0, 310.0], b, 10.0));
+        assert!(!inside([50.0, 50.0, -10.5], b, 10.0));
+    }
 
     fn key(n: u32) -> FormKey {
         FormKey {

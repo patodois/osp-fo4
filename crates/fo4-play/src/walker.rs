@@ -1895,7 +1895,7 @@ pub struct Walker {
     /// The walking worlds last built, as built (before the live world
     /// and the platforms take them), by cell and build options: the
     /// present one and the one before it. A world built again about a cell
-    /// the walker just left is the kept one ([`Walker::load`]): the same
+    /// the walker just left is the kept one ([`Walker::load_with`]): the same
     /// build of the same records, so the same world.
     kept: [Option<(FormKey, crate::world::Options, crate::world::Built)>; 2],
     /// Wall seconds spent waiting for arriving commands (measurement only:
@@ -1907,6 +1907,11 @@ pub struct Walker {
     /// The squares beyond the nearest edge asked since the last crossing,
     /// for play.txt's count ([`Log::ahead`]).
     ahead_counted: Vec<AheadKey>,
+    /// The platforms ([`Walker::elevators`], by index) whose ride carried
+    /// the walker since the last slice looked (`--play-build-ahead`: the
+    /// walking world beyond the doors the ride's end can take it through is
+    /// asked of the thread meanwhile, [`Walker::ask_ride_doors_ahead`]).
+    riding: Vec<usize>,
     /// Told when a walking world is about to be built about a cell
     /// (`Some`) and when it is built (`None`): a window that draws what the
     /// walker walks in can start loading that cell at once.
@@ -2061,6 +2066,7 @@ impl Walker {
             waited: 0.0,
             ahead: None,
             ahead_counted: Vec::new(),
+            riding: Vec::new(),
             on_load: None,
             opens: Vec::new(),
             persons: Vec::new(),
@@ -5549,9 +5555,13 @@ impl Walker {
             }
         }
         let c = self.character.as_mut().ok_or("PlayNoWalker")?;
-        for e in &mut self.elevators {
-            e.advance(self.live.space_mut(), c, to)
+        for (i, e) in self.elevators.iter_mut().enumerate() {
+            let carried = e
+                .advance(self.live.space_mut(), c, to)
                 .map_err(|e| e.to_string())?;
+            if carried != 0.0 && !self.riding.contains(&i) {
+                self.riding.push(i);
+            }
         }
         c.settings.tick = dt;
         let before = (c.feet, c.velocity, c.grounded, c.ground);
@@ -5830,9 +5840,56 @@ impl Walker {
         let started = std::time::Instant::now();
         let (m, _) = run.sources;
         let b = Budget::new(m.limits.max_memory);
-        let cell = crate::world::start_cell(run.store, &to.space, to.pos, &b)
-            .map_err(|e| e.to_string())?;
-        let report = self.load(run, &cell)?;
+        // `--play-build-ahead`: the world beyond a door a ride's end took
+        // the walker through, asked while the ride carried it
+        // ([`Walker::ask_ride_doors_ahead`]), is taken from the thread (the
+        // same world a build here gives); a door not asked is built here,
+        // as before.
+        let key = (
+            to.space.clone(),
+            crate::world::square(to.pos),
+            self.world_options(),
+        );
+        let t = self.t;
+        let asked = self.ahead.as_mut().is_some_and(|a| a.asked(&key));
+        let ahead = match self.ahead.as_mut().filter(|_| asked) {
+            Some(a) => {
+                let ready = a.ready(&key);
+                let waited = std::time::Instant::now();
+                let (got, how) = match a.take(&key) {
+                    Some(g) => (
+                        Some(g),
+                        if ready {
+                            "finished before the crossing".to_string()
+                        } else {
+                            format!("waited for {:.2} s", waited.elapsed().as_secs_f64())
+                        },
+                    ),
+                    None => {
+                        let g = a.build_waiting(&key);
+                        let how = format!(
+                            "queued: built on the thread in {:.2} s",
+                            waited.elapsed().as_secs_f64()
+                        );
+                        (g, how)
+                    }
+                };
+                // How it came depends on the thread's pace: the run's
+                // outputs do not carry it.
+                eprintln!(
+                    "play: build ahead: the world beyond load door {} at {t:.3} s {how}",
+                    fo4_vm::bind::record_key(&door)
+                );
+                got.transpose()?
+            }
+            None => None,
+        };
+        let cell = match &ahead {
+            Some(built) => built.cell.clone(),
+            None => crate::world::start_cell(run.store, &to.space, to.pos, &b)
+                .map_err(|e| e.to_string())?,
+        };
+        let report = self.load_with(run, &cell, ahead)?;
         if let Some(g) = &mut self.grid {
             g.centre = (run.store.signature(&to.space) == Some(*b"WRLD"))
                 .then(|| (to.space.clone(), crate::world::square(to.pos)));
@@ -6022,6 +6079,107 @@ impl Walker {
         if wanted.is_empty() {
             return Ok(());
         }
+        self.ahead_thread(run)?;
+        // play.txt counts the squares beyond the nearest edge asked since
+        // the last crossing, as before the corners were asked too: the
+        // count stays the run's, whatever the thread's pace.
+        if let Some(first) = ahead_square(feet, sq).filter(|f| wanted.contains(f)) {
+            let k = (space.clone(), first, options);
+            if !self.ahead_counted.contains(&k) {
+                self.ahead_counted.push(k);
+                self.log.borrow_mut().ahead += 1;
+            }
+        }
+        if let Some(a) = self.ahead.as_mut() {
+            for next in wanted {
+                a.ask((space.clone(), next, options));
+            }
+        }
+        Ok(())
+    }
+
+    /// `--play-build-ahead` with the end door reading (`--play-elevator-door`):
+    /// while a ride carries the walker, asks the thread for the walking
+    /// world beyond each load door its end can take the walker through
+    /// (the doors [`crate::elevator::doors_inside`] the platform's box, the
+    /// onward reading applied as at the end), so the crossing at the ride's
+    /// end takes it built (W2: the cold build at the ride up's end held the
+    /// window's clock 32 s on a two-core machine). A play-mode policy that
+    /// changes no outcome: the world is the one a build at the crossing
+    /// gives, and nothing the run writes counts these asks.
+    fn ask_ride_doors_ahead(&mut self, run: &View<'_, '_>) -> Result<(), String> {
+        let riding = std::mem::take(&mut self.riding);
+        let door = self.elevator_options.as_ref().is_some_and(|o| o.door);
+        if !self.opts.build_ahead || !door || riding.is_empty() {
+            return Ok(());
+        }
+        let onward = self
+            .elevator_options
+            .as_ref()
+            .is_some_and(|o| o.door_onward);
+        let (Some(space), Some(doors)) = (&self.space, &self.doors) else {
+            return Ok(());
+        };
+        let max = run.sources.0.limits.max_memory;
+        let reach = self.opts.reach.unwrap_or(0.0);
+        let onward_doors;
+        let candidates = match (onward, &self.left) {
+            (true, Some(left)) => {
+                onward_doors = crate::elevator::onward(&doors.doors, left);
+                &onward_doors
+            }
+            _ => &doors.doors,
+        };
+        let options = self.world_options();
+        let mut wanted: Vec<AheadKey> = Vec::new();
+        for i in riding {
+            let Some(bounds) = self.elevators.get(i).and_then(|e| e.bounds()) else {
+                continue;
+            };
+            for (_, d) in
+                crate::elevator::doors_inside(run.store, max, candidates, space, bounds, reach)
+            {
+                let k = (d.space.clone(), crate::world::square(d.pos), options);
+                // A world kept from before is taken as it is.
+                let kept = match run.store.signature(&d.space) {
+                    Some(s) if s == *b"WRLD" => self.kept_square(run, &d.space, k.1, options),
+                    _ => self
+                        .kept
+                        .iter()
+                        .flatten()
+                        .any(|(c, o, _)| *c == d.space && *o == options),
+                };
+                if !kept && !wanted.contains(&k) {
+                    wanted.push(k);
+                }
+            }
+        }
+        if wanted.is_empty() {
+            return Ok(());
+        }
+        self.ahead_thread(run)?;
+        let t = self.t;
+        if let Some(a) = self.ahead.as_mut() {
+            for k in wanted {
+                // Said once a round, on the error stream only: when it was
+                // asked depends on nothing but the run, how soon it is
+                // built on the thread's pace.
+                if !a.asked(&k) {
+                    eprintln!(
+                        "play: build ahead: a ride carries the walker at {t:.3} s: the world beyond its load door into {} at square {:?} asked",
+                        fo4_vm::bind::record_key(&k.0),
+                        k.1
+                    );
+                }
+                a.ask(k);
+            }
+        }
+        Ok(())
+    }
+
+    /// Starts the build-ahead thread at its first need, over the run's own
+    /// records and files (`fo4_plugin::shared`).
+    fn ahead_thread(&mut self, run: &View<'_, '_>) -> Result<(), String> {
         if self.ahead.is_none() {
             let m = run.sources.0.clone();
             self.ahead = Some(crate::ahead::Ahead::spawn_serving(
@@ -6051,25 +6209,10 @@ impl Walker {
                 },
             )?);
         }
-        // play.txt counts the squares beyond the nearest edge asked since
-        // the last crossing, as before the corners were asked too: the
-        // count stays the run's, whatever the thread's pace.
-        if let Some(first) = ahead_square(feet, sq).filter(|f| wanted.contains(f)) {
-            let k = (space.clone(), first, options);
-            if !self.ahead_counted.contains(&k) {
-                self.ahead_counted.push(k);
-                self.log.borrow_mut().ahead += 1;
-            }
-        }
-        if let Some(a) = self.ahead.as_mut() {
-            for next in wanted {
-                a.ask((space.clone(), next, options));
-            }
-        }
         Ok(())
     }
 
-    /// Whether a kept walking world ([`Walker::load`]) was built with
+    /// Whether a kept walking world ([`Walker::load_with`]) was built with
     /// `options` about the cell of grid square `sq` of `space`.
     fn kept_square(
         &self,
@@ -6084,12 +6227,6 @@ impl Walker {
                 && built.space == *space
                 && fo4_scene::grid::grid_of(run.store, cell, &b).ok().flatten() == Some(sq)
         })
-    }
-
-    /// Builds the walking world about `cell` in place of the present one
-    /// (the live world's state applied again); returns its report.
-    fn load(&mut self, run: &View<'_, '_>, cell: &FormKey) -> Result<String, String> {
-        self.load_with(run, cell, None)
     }
 
     /// The options the walking worlds are built with.
@@ -6122,8 +6259,10 @@ impl Walker {
         }
     }
 
-    /// [`Walker::load`], with the world built ahead for it when there is
-    /// one (`--play-build-ahead`): the same world a build here gives.
+    /// Builds the walking world about `cell` in place of the present one
+    /// (the live world's state applied again), or takes the one built ahead
+    /// for it when there is one (`--play-build-ahead`: the same world a
+    /// build here gives); returns its report.
     fn load_with(
         &mut self,
         run: &View<'_, '_>,
@@ -6284,6 +6423,11 @@ impl Driver for Walker {
         mark(&mut phases, "live world");
         if followed.is_ok() {
             self.follow_elevators(run);
+            // Asking changes nothing in the run: a failure leaves the
+            // crossing to build in place, as before.
+            if let Err(why) = self.ask_ride_doors_ahead(run) {
+                eprintln!("play: build ahead: a ride's load doors not asked: {why}");
+            }
             mark(&mut phases, "platforms followed");
             self.arrive();
             self.follow_player_places(run);

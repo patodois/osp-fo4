@@ -181,6 +181,14 @@ where
         }
     }
 
+    /// Whether `k` was asked in this round (its answer waited for, being
+    /// built or arrived): a hand-over of something never asked is left to
+    /// the caller without ending the round.
+    pub fn asked(&mut self, k: &K) -> bool {
+        self.poll();
+        self.asked.contains(k) || self.done.iter().any(|d| d.0 == *k)
+    }
+
     /// Whether the answer for `k` has arrived.
     pub fn ready(&mut self, k: &K) -> bool {
         self.poll();
@@ -391,6 +399,29 @@ mod tests {
         // the waited one is looked for, not taken to be the last.
         assert!(order.iter().skip(1).any(|x| x.0 == [2, 2]));
         assert!(order.windows(2).all(|w| w[1].1 == w[0].1 + 1));
+    }
+
+    /// W2: whether a request was asked in this round (the crossing at a
+    /// ride's end takes the world beyond the door only then); asking about
+    /// one never asked leaves the round's other requests in place.
+    #[test]
+    fn whether_a_request_was_asked_leaves_the_round_as_it_is() {
+        let mut a: Ahead<[i32; 2], World> =
+            Ahead::spawn(move || move |k: &[i32; 2]| square_world(k)).unwrap();
+        assert!(!a.asked(&[9, 9]));
+        a.ask([1, 0]);
+        assert!(a.asked(&[1, 0]));
+        assert!(!a.asked(&[9, 9]));
+        while !a.ready(&[1, 0]) {
+            std::thread::yield_now();
+        }
+        // Arrived: still asked, and the round goes on.
+        assert!(a.asked(&[1, 0]));
+        assert_eq!(a.counts, [1, 0, 0]);
+        let w = a.take(&[1, 0]).unwrap().unwrap();
+        assert_eq!(w.bounds, square_world(&[1, 0]).unwrap().bounds);
+        // Taken: the round ended with it.
+        assert!(!a.asked(&[1, 0]));
     }
 
     /// Every square asked in the newest round is built, in the order asked;
