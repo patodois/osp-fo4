@@ -14,7 +14,7 @@ use crate::{
 use fo4_core::{Budget, Limits, ReadAt};
 use fo4_plugin::{effects as rec, typed::Store};
 
-const MAX: u64 = 1 << 24;
+pub(super) const MAX: u64 = 1 << 24;
 const HP: u32 = 0x900;
 const AP: u32 = 0x901;
 const CW: u32 = 0x902;
@@ -65,10 +65,10 @@ const CELL: u32 = 0x9a0;
 const A1: u32 = 0x9b0;
 const A2: u32 = 0x9b1;
 
-fn w(v: u32) -> Vec<u8> {
+pub(super) fn w(v: u32) -> Vec<u8> {
     v.to_le_bytes().to_vec()
 }
-fn avif(id: u32) -> Vec<u8> {
+pub(super) fn avif(id: u32) -> Vec<u8> {
     record(
         b"AVIF",
         id,
@@ -80,14 +80,14 @@ fn avif(id: u32) -> Vec<u8> {
         .concat(),
     )
 }
-fn acbs() -> Vec<u8> {
+pub(super) fn acbs() -> Vec<u8> {
     let mut d = 0u32.to_le_bytes().to_vec();
     d.extend(0u16.to_le_bytes());
     d.extend(1u16.to_le_bytes());
     d.extend([0u8; 12]);
     sub(b"ACBS", &d)
 }
-fn ctda(function: u16, p1: u32) -> Vec<u8> {
+pub(super) fn ctda(function: u16, p1: u32) -> Vec<u8> {
     let mut d = vec![0u8; 32];
     d[4..8].copy_from_slice(&1.0f32.to_le_bytes());
     d[8..10].copy_from_slice(&function.to_le_bytes());
@@ -95,7 +95,7 @@ fn ctda(function: u16, p1: u32) -> Vec<u8> {
     d[28..32].copy_from_slice(&(-1i32).to_le_bytes());
     sub(b"CTDA", &d)
 }
-fn mgef(id: u32, flags: u32, archetype: u32, av: u32, conds: &[Vec<u8>]) -> Vec<u8> {
+pub(super) fn mgef(id: u32, flags: u32, archetype: u32, av: u32, conds: &[Vec<u8>]) -> Vec<u8> {
     let mut d = vec![0u8; rec::MGEF_DATA_SIZE];
     d[0..4].copy_from_slice(&w(flags));
     d[rec::MGEF_ARCHETYPE_AT..rec::MGEF_ARCHETYPE_AT + 4].copy_from_slice(&w(archetype));
@@ -104,7 +104,7 @@ fn mgef(id: u32, flags: u32, archetype: u32, av: u32, conds: &[Vec<u8>]) -> Vec<
     v.extend(conds.iter().cloned());
     record(b"MGEF", id, &v.concat())
 }
-fn entry(effect: u32, magnitude: f32, duration: u32, conds: &[Vec<u8>]) -> Vec<u8> {
+pub(super) fn entry(effect: u32, magnitude: f32, duration: u32, conds: &[Vec<u8>]) -> Vec<u8> {
     let mut e = magnitude.to_le_bytes().to_vec();
     e.extend(0u32.to_le_bytes());
     e.extend(duration.to_le_bytes());
@@ -117,7 +117,7 @@ fn spel(id: u32, entries: &[Vec<u8>]) -> Vec<u8> {
     v.extend(entries.iter().cloned());
     record(b"SPEL", id, &v.concat())
 }
-fn alch(id: u32, addiction: u32, chance: f32, entries: &[Vec<u8>]) -> Vec<u8> {
+pub(super) fn alch(id: u32, addiction: u32, chance: f32, entries: &[Vec<u8>]) -> Vec<u8> {
     let mut enit = 10i32.to_le_bytes().to_vec();
     enit.extend(0u32.to_le_bytes());
     enit.extend(addiction.to_le_bytes());
@@ -127,7 +127,7 @@ fn alch(id: u32, addiction: u32, chance: f32, entries: &[Vec<u8>]) -> Vec<u8> {
     v.extend(entries.iter().cloned());
     record(b"ALCH", id, &v.concat())
 }
-fn prps(pairs: &[(u32, f32)]) -> Vec<u8> {
+pub(super) fn prps(pairs: &[(u32, f32)]) -> Vec<u8> {
     let mut d = Vec::new();
     for (k, v) in pairs {
         d.extend(k.to_le_bytes());
@@ -264,7 +264,7 @@ fn store() -> Store {
     .unwrap()
 }
 
-fn rk(id: u32) -> String {
+pub(super) fn rk(id: u32) -> String {
     crate::bind::record_key(&key(id))
 }
 
@@ -308,6 +308,7 @@ fn all_on() -> Switches {
         natives: true,
         addspell_constant: true,
         start_spell_lists: true,
+        ..Switches::default()
     }
 }
 
@@ -329,7 +330,7 @@ fn value(
     w.runstate.avs.value(s, MAX, who, &rk(av), &mut Used::new())
 }
 
-fn at(w: &mut crate::world::World, t: f64) {
+pub(super) fn at(w: &mut crate::world::World, t: f64) {
     w.now[crate::world::Clock::Real as usize] = t;
 }
 
@@ -751,9 +752,10 @@ fn headless_timeline_two_chems_and_a_radiation_source() {
             out.push(format!("  {t} s: {l}"));
         }
         if stack.is_some() {
-            // Health: 30 damage healed by 20 over 4 s, rads 30: cut to 75.
+            // Health: 30 damage healed by 20 over 4 s, rads 30 taken off
+            // the maximum (EF1): 105 - 30 - 10.
             assert_eq!(value(&s, &mut w, &p, RADS), Ok(30.0));
-            assert_eq!(value(&s, &mut w, &p, HP), Ok(75.0));
+            assert_eq!(value(&s, &mut w, &p, HP), Ok(65.0));
         }
     }
     let text = out.join("\n");
@@ -795,29 +797,38 @@ fn the_switches_parse_count_their_words_and_need_the_model() {
 }
 
 #[test]
-fn every_rule_of_the_effect_step_is_registered_and_pending() {
+fn every_rule_of_the_effect_step_is_registered_with_ef1s_status() {
     for r in [
-        rules::EFFECT_MODEL,
-        rules::EFFECT_DURATION_REAL,
-        rules::EFFECT_RECOVER_MODIFIER,
-        rules::EFFECT_RATE,
-        rules::EFFECT_INSTANT,
         rules::EFFECT_LAYER_DAMAGE,
         rules::EFFECT_LAYER_MODIFIER,
         rules::EFFECT_SIGN_DETRIMENTAL,
-        rules::EFFECT_STACK_ADD,
-        rules::EFFECT_STACK_REFRESH,
         rules::EFFECT_ORDER_RECORD,
-        rules::EFFECT_CONDITIONS_AT_START,
-        rules::EFFECT_RADS_CUT,
-        rules::EFFECT_ADDICTION_CHANCE,
-        rules::EFFECT_NATIVES,
-        rules::EFFECT_ADDSPELL_CONSTANT,
-        rules::EFFECT_START_SPELL_LISTS,
-        rules::COND_FN_214_MAGIC_EFFECT,
-        rules::COND_FN_264_SPELL,
+        rules::EFFECT_START_EFFECTS,
+        rules::EFFECT_OTHER_ACTORS,
+        rules::EFFECT_STACK_OTHER_SOURCE,
+        rules::EFFECT_ADDSPELL_ABILITY,
+        rules::EFFECT_ADDICTION_ODDS_FIT,
     ] {
         assert_eq!(rules::status(r), Some("pending"), "{r}");
         assert!(rules::ALL.contains(&r), "{r}");
+    }
+    for r in rules::MEASURED_EF1 {
+        assert_eq!(rules::status(r), Some("supported"), "{r}");
+        assert!(
+            rules::MEASURED.contains(&r) && !rules::ALL.contains(&r),
+            "{r}"
+        );
+    }
+    for r in [
+        rules::EFFECT_STACK_REFRESH,
+        rules::EFFECT_CONDITIONS_AT_START,
+        rules::EFFECT_ADDICTION_CHANCE,
+        rules::EFFECT_ADDSPELL_CONSTANT,
+    ] {
+        assert_eq!(rules::status(r), Some("refuted"), "{r}");
+        assert!(
+            !rules::MEASURED.contains(&r) && !rules::ALL.contains(&r),
+            "{r}"
+        );
     }
 }

@@ -68,6 +68,10 @@ pub enum Role {
     Experience,
     /// The rads actor value (`effect_rads_cut_max_health_v1`).
     Rads,
+    /// One addiction odds actor value (`effect_addiction_odds_ef1_v1`).
+    AddictionOdds,
+    /// The addiction count actor value (`effect_addiction_odds_ef1_v1`).
+    AddictionCount,
 }
 impl Role {
     /// The six roles E1 speaks of: `--actor-values` needs each named.
@@ -81,14 +85,17 @@ impl Role {
     ];
     /// Roles the caller may name besides [`Role::ALL`]: the other four
     /// attributes (the plus-four reading and the reward's Intelligence) and
-    /// the XP actor value (AV1) and the rads actor value (the effect model).
-    pub const MORE: [Role; 6] = [
+    /// the XP actor value (AV1), and the rads, one addiction odds and the
+    /// addiction count actor values (the effect model).
+    pub const MORE: [Role; 8] = [
         Role::Perception,
         Role::Charisma,
         Role::Intelligence,
         Role::Luck,
         Role::Experience,
         Role::Rads,
+        Role::AddictionOdds,
+        Role::AddictionCount,
     ];
     /// The seven attributes.
     pub const ATTRIBUTES: [Role; 7] = [
@@ -115,6 +122,8 @@ impl Role {
             Role::Luck => "luck",
             Role::Experience => "experience",
             Role::Rads => "rads",
+            Role::AddictionOdds => "addiction-odds",
+            Role::AddictionCount => "addiction-count",
         }
     }
     pub fn parse(s: &str) -> Option<Role> {
@@ -275,8 +284,8 @@ pub struct ActorValues {
     /// (`av_level_relative_floor_v1`; `--av-level-relative-floor`). Off by
     /// default: it is not answered.
     pub relative_floor: bool,
-    /// The player's health is at most its base plus modifier less the rads
-    /// actor value (`effect_rads_cut_max_health_v1`;
+    /// The player's health is its base plus modifier less the rads actor
+    /// value less its damage (`effect_rads_cut_max_health_v1`, EF1;
     /// `--effect-rads-cut-health`). Off by default.
     pub rads_cut: bool,
     held: BTreeMap<(String, String), Held>,
@@ -412,6 +421,14 @@ impl ActorValues {
     pub fn restore(&mut self, who: &Holder, av: &str, x: f32) {
         let h = self.held_mut(who, av);
         h.damage = (h.damage - x.max(0.0)).max(0.0);
+    }
+    /// The modifier layer of `av` on `who` (0 before any change).
+    pub fn modifier_of(&self, who: &Holder, av: &str) -> f32 {
+        self.held(who, av).modifier
+    }
+    /// The modifier back to 0: the value back to its base less its damage.
+    pub fn clear_modifier(&mut self, who: &Holder, av: &str) {
+        self.held_mut(who, av).modifier = 0.0;
     }
     /// A change the store does not model: the value is undetermined until a
     /// `SetValue`.
@@ -559,8 +576,10 @@ impl ActorValues {
             let rads = self
                 .value(store, max, who, &rk, used)
                 .map_err(|_| "the rads actor value is open: the health's cut is not known")?;
+            // EF1: rads lower the maximum and the damage is taken from
+            // there (900 at 100 rads, 850 with 50 damage on top).
             used.insert(rules::EFFECT_RADS_CUT);
-            return Ok(v.min(base + h.modifier - rads.max(0.0)));
+            return Ok(v - rads.max(0.0));
         }
         Ok(v)
     }

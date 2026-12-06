@@ -13,6 +13,7 @@ mod condstate;
 mod damage;
 mod data;
 mod draws;
+mod ef1;
 mod effects;
 mod events;
 mod fight;

@@ -288,6 +288,27 @@ impl Ingestible {
 /// The record types whose effect lists the model applies.
 pub const EFFECT_HOLDERS: [&[u8; 4]; 3] = [b"SPEL", b"ENCH", b"ALCH"];
 
+/// Where a spell's `SPIT` holds the word EF1's inputs call the spell's
+/// type: byte 8 (word 2). That this word is the type is our reading only,
+/// the one the measuring repository's own record reader made for EF1 (no
+/// published Fallout 4 page names it): EF1's spells read 0 (a plain spell),
+/// 4 (an ability) and 10 (an addiction).
+pub const SPELL_TYPE_AT: usize = 8;
+/// The `SPIT` type values EF1's spells carried (`SPELL_TYPE_AT`).
+pub mod spell_type {
+    pub const PLAIN: u32 = 0;
+    pub const ABILITY: u32 = 4;
+    pub const ADDICTION: u32 = 10;
+}
+
+/// A spell's `SPIT` word at [`SPELL_TYPE_AT`], as stored; `None` for a
+/// record without a `SPIT` of at least 12 bytes.
+pub fn spell_type_word(r: &Record) -> Option<u32> {
+    let s = r.subrecords.iter().find(|s| s.signature == *b"SPIT")?;
+    let d = r.data(s);
+    (d.len() >= SPELL_TYPE_AT + 4).then(|| u32_at(d, SPELL_TYPE_AT))
+}
+
 /// The spells an actor base or a race lists (`SPLO`, each a FormID of a
 /// SPEL in fopdoc's Fallout New Vegas NPC_ page; 4 bytes in every one of
 /// the census), in stored order.

@@ -4,34 +4,47 @@
 //! the effects end on the run's clock; `HasMagicEffect`, `HasSpell` and
 //! condition functions 214 and 264 are answered from the model.
 //!
-//! Off by default (`quest_run --effects`, with `--actor-values`). Nothing
-//! about effects is measured. What the records give (read by
-//! `fo4_plugin::effects`, cited there): a magic effect's archetype, actor
-//! value and flags, an entry's magnitude, area and duration and its
-//! conditions, an ingestible's addiction spell and chance. Every use of
-//! them is a pending rule behind its own switch:
+//! Off by default (`quest_run --effects`, with `--actor-values`). EF1
+//! (results/ef1-windows-2026-12-06.json of the measuring repository)
+//! measured the rules the preset (`--measured`) turns on, each within the
+//! cases it covered on the player; what it did not cover stays pending
+//! behind its own switch or held by the preset. What the records give
+//! (read by `fo4_plugin::effects`, cited there): a magic effect's
+//! archetype, actor value and flags, an entry's magnitude, area and
+//! duration and its conditions, an ingestible's addiction spell and
+//! chance, a spell's type word.
 //!
 //! - `rules::EFFECT_MODEL` (`--effects`): consuming (`Actor.EquipItem` of
 //!   an ALCH) or casting (`Spell.Cast`, `RemoteCast`) applies the list; an
 //!   archetype 0 entry changes its actor value under the rules below, any
 //!   other archetype changes nothing the model knows and leaves the actor
-//!   value it names open.
+//!   value it names open. On another actor than the player it rests on
+//!   `rules::EFFECT_OTHER_ACTORS` (pending; held by the preset).
 //! - Durations on the run's real clock (`rules::EFFECT_DURATION_REAL`).
 //! - Which layer of `av_value_layers_av1_v1` a change uses: the modifier
 //!   for a magic effect with flag 0x2 over its duration
 //!   (`rules::EFFECT_RECOVER_MODIFIER`); a rate per second
 //!   (`rules::EFFECT_RATE`) or one change (`rules::EFFECT_INSTANT`) without
-//!   it, on the damage or the modifier layer the caller names
-//!   (`rules::EFFECT_LAYER_DAMAGE`, `rules::EFFECT_LAYER_MODIFIER`).
-//! - The sign of flag 0x4 (`rules::EFFECT_SIGN_DETRIMENTAL`), stacking
-//!   (`rules::EFFECT_STACK_ADD`, `rules::EFFECT_STACK_REFRESH`), the order
-//!   within a list (`rules::EFFECT_ORDER_RECORD`), conditions evaluated as
-//!   an entry applies (`rules::EFFECT_CONDITIONS_AT_START`), the rads cut of
-//!   the player's health (`rules::EFFECT_RADS_CUT`, in `crate::avstore`),
-//!   the addiction chance with a declared source
-//!   (`rules::EFFECT_ADDICTION_CHANCE`), the spell natives
-//!   (`rules::EFFECT_NATIVES`, `rules::EFFECT_ADDSPELL_CONSTANT`) and the
-//!   spells at the start (`rules::EFFECT_START_SPELL_LISTS`).
+//!   it, on EF1's layer by role (`--effect-layer-ef1`: health and action
+//!   points on the damage layer, rads with flag 0x4 rising on the
+//!   modifier, health with flag 0x4 lowered) or the layer the caller names
+//!   (`rules::EFFECT_LAYER_DAMAGE`, `rules::EFFECT_LAYER_MODIFIER`,
+//!   pending).
+//! - The sign of flag 0x4 elsewhere (`rules::EFFECT_SIGN_DETRIMENTAL`,
+//!   pending), stacking (`rules::EFFECT_STACK_ADD` from the same source;
+//!   `rules::EFFECT_STACK_OTHER_SOURCE`, pending), the order within a list
+//!   (`rules::EFFECT_ORDER_RECORD`, pending), conditions read throughout
+//!   (`rules::EFFECT_CONDITIONS_CONTINUOUS_EF1`), the rads cut of the
+//!   player's health (`rules::EFFECT_RADS_CUT`, in `crate::avstore`), the
+//!   addiction odds (`rules::EFFECT_ADDICTION_ODDS_EF1`; the chance from
+//!   them, `rules::EFFECT_ADDICTION_ODDS_FIT`, pending), the spell natives
+//!   (`rules::EFFECT_NATIVES`, `rules::EFFECT_ADDSPELL_NONE_EF1`;
+//!   `rules::EFFECT_ADDSPELL_ABILITY`, pending) and the spells at the start
+//!   (`rules::EFFECT_START_SPELL_LISTS`; the effects active then,
+//!   `rules::EFFECT_START_EFFECTS`, pending).
+//! - Refuted by EF1 and kept for old runs, not the game's:
+//!   `--effect-stack refresh`, `--effect-conditions-at-start`,
+//!   `--effect-addiction-seed`, `--effect-addspell-constant`.
 //!
 //! Without a rule the entry, or the actor value it would change, is left
 //! open with the reason. Not modelled at all: magic effect scripts (VMAD),
@@ -39,7 +52,7 @@
 //! points, and what consuming does to the item's count (the inventory
 //! model's `EquipItem` runs as before).
 use crate::{
-    avstore::{ActorValues, Holder, Used},
+    avstore::{ActorValues, Holder, Role, Used},
     bind,
     data::key_record,
     host::{NativeCall, Reply},
@@ -109,40 +122,45 @@ pub struct Switches {
     /// `--effect-change-layer-for AVIF damage|modifier` (repeated), by the
     /// actor value's record key; over [`Switches::layer`].
     pub layer_for: Vec<(String, Layer)>,
+    /// `--effect-layer-ef1`: EF1's layers and signs for health, action
+    /// points and rads (`rules::EFFECT_LAYER_DAMAGE_EF1`,
+    /// `rules::EFFECT_LAYER_RADS_EF1`, `rules::EFFECT_SIGN_HEALTH_EF1`).
+    pub layer_ef1: bool,
     /// `--effect-sign-detrimental`.
     pub sign_detrimental: bool,
     /// `--effect-stack add|refresh`.
     pub stack: Option<Stack>,
+    /// `--effect-stack-add`: the same source again adds
+    /// (`rules::EFFECT_STACK_ADD`).
+    pub stack_add: bool,
+    /// `--effect-stack-other-source` (with `--effect-stack-add`).
+    pub stack_other_source: bool,
     /// `--effect-order-record`.
     pub order_record: bool,
-    /// `--effect-conditions-at-start`.
+    /// `--effect-conditions-at-start` (refuted by EF1, kept for old runs).
     pub conditions_at_start: bool,
+    /// `--effect-conditions-continuous`.
+    pub conditions_continuous: bool,
     /// `--effect-rads-cut-health` (the cut itself is the store's,
     /// `ActorValues::rads_cut`).
     pub rads_cut: bool,
-    /// `--effect-addiction-seed SEED`.
+    /// `--effect-addiction-seed SEED` (refuted by EF1, kept for old runs).
     pub addiction_seed: Option<u64>,
+    /// `--effect-addiction-odds`.
+    pub addiction_odds: bool,
+    /// `--effect-addiction-odds-fit SEED` (with `--effect-addiction-odds`).
+    pub addiction_fit: Option<u64>,
     /// `--effect-natives`.
     pub natives: bool,
-    /// `--effect-addspell-constant`.
+    /// `--effect-addspell-constant` (refuted by EF1, kept for old runs).
     pub addspell_constant: bool,
+    /// `--effect-addspell-types` (with `--effect-natives`).
+    pub addspell_types: bool,
+    /// `--effect-addspell-ability` (with `--effect-addspell-types`).
+    pub addspell_ability: bool,
     /// `--effect-start-spell-lists`.
     pub start_spell_lists: bool,
 }
-
-const FLAGS: [(&str, &str); 11] = [
-    ("--effect-duration-real", "an entry's EFIT duration is seconds of the run's real clock (pending)"),
-    ("--effect-recover-modifier", "an archetype 0 entry with magic effect flag 0x2 moves the modifier layer over its duration (pending)"),
-    ("--effect-rate-per-second", "an archetype 0 entry without flag 0x2 and with a duration changes its actor value by its magnitude every second (pending)"),
-    ("--effect-instant", "an archetype 0 entry without flag 0x2 and without a duration changes its actor value once (pending)"),
-    ("--effect-sign-detrimental", "magic effect flag 0x4 negates the change (pending)"),
-    ("--effect-order-record", "the entries of one list apply in stored order (pending)"),
-    ("--effect-conditions-at-start", "an entry's and its magic effect's conditions are evaluated once as it applies, run-on 0 the target (pending)"),
-    ("--effect-rads-cut-health", "the player's health is at most its maximum less the rads actor value (pending)"),
-    ("--effect-natives", "AddSpell, RemoveSpell and DispelSpell change the model; HasMagicEffect and HasSpell are answered from it (pending)"),
-    ("--effect-addspell-constant", "a spell AddSpell adds stays until RemoveSpell, its flag 0x2 entries on the modifier layer (pending)"),
-    ("--effect-start-spell-lists", "at the start an actor has exactly the spells of its base's and its race's SPLO lists (pending)"),
-];
 
 fn key_arg(a: &[String], i: usize, usage: &'static str) -> Result<FormKey, &'static str> {
     a.get(i)
@@ -151,6 +169,31 @@ fn key_arg(a: &[String], i: usize, usage: &'static str) -> Result<FormKey, &'sta
 }
 
 impl Switches {
+    /// The switches without values: (switch, what it does with its rule's
+    /// status, whether it is on).
+    fn flags(&self) -> [(&'static str, &'static str, bool); 18] {
+        [
+            ("--effect-duration-real", "an entry's EFIT duration is seconds of the run's real clock (EF1)", self.duration_real),
+            ("--effect-recover-modifier", "an archetype 0 entry with magic effect flag 0x2 moves the modifier layer over its duration (EF1)", self.recover_modifier),
+            ("--effect-rate-per-second", "an archetype 0 entry without flag 0x2 and with a duration changes its actor value by its magnitude every second (EF1)", self.rate),
+            ("--effect-instant", "an archetype 0 entry without flag 0x2 and without a duration changes its actor value once (EF1)", self.instant),
+            ("--effect-layer-ef1", "health and action points on the damage layer, rads with flag 0x4 rising on the modifier layer, health with flag 0x4 lowered (EF1); other actor values open", self.layer_ef1),
+            ("--effect-sign-detrimental", "magic effect flag 0x4 negates the change (pending)", self.sign_detrimental),
+            ("--effect-stack-add", "the same magic effect from the same source again while active adds a second instance (EF1)", self.stack_add),
+            ("--effect-stack-other-source", "the same magic effect from another source again while active adds a second instance (pending; found after EF1's data)", self.stack_other_source),
+            ("--effect-order-record", "the entries of one list apply in stored order (pending)", self.order_record),
+            ("--effect-conditions-at-start", "an entry's and its magic effect's conditions are evaluated once as it applies, run-on 0 the target (refuted by EF1; not the game's)", self.conditions_at_start),
+            ("--effect-conditions-continuous", "an entry's conditions are read as it applies and, for a rate, again at each native call and application (EF1)", self.conditions_continuous),
+            ("--effect-rads-cut-health", "the player's health is at most its maximum less the rads actor value (EF1)", self.rads_cut),
+            ("--effect-addiction-odds", "the odds actor value rises by a dose's flag 0x4 entry and goes back to its base with the cure's; whether a dose addicts is open (EF1)", self.addiction_odds),
+            ("--effect-natives", "AddSpell, RemoveSpell and DispelSpell change the model; HasMagicEffect and HasSpell are answered from it (EF1)", self.natives),
+            ("--effect-addspell-constant", "a spell AddSpell adds stays until RemoveSpell, its flag 0x2 entries on the modifier layer (refuted by EF1; not the game's)", self.addspell_constant),
+            ("--effect-addspell-types", "AddSpell of a plain or an addiction spell applies none of its entries (EF1); other types open", self.addspell_types),
+            ("--effect-addspell-ability", "AddSpell of an ability applies its entries until RemoveSpell (pending; found after EF1's data)", self.addspell_ability),
+            ("--effect-start-spell-lists", "at the start an actor has exactly the spells of its base's and its race's SPLO lists (EF1); the effects active then are pending (effect_start_effects_v1)", self.start_spell_lists),
+        ]
+    }
+
     /// Takes the switches out of `a` (the stage sweep's and `quest_run`'s
     /// command lines).
     pub fn take(a: &mut Vec<String>) -> Result<Self, &'static str> {
@@ -165,12 +208,19 @@ impl Switches {
         s.recover_modifier = flag("--effect-recover-modifier");
         s.rate = flag("--effect-rate-per-second");
         s.instant = flag("--effect-instant");
+        s.layer_ef1 = flag("--effect-layer-ef1");
         s.sign_detrimental = flag("--effect-sign-detrimental");
+        s.stack_add = flag("--effect-stack-add");
+        s.stack_other_source = flag("--effect-stack-other-source");
         s.order_record = flag("--effect-order-record");
         s.conditions_at_start = flag("--effect-conditions-at-start");
+        s.conditions_continuous = flag("--effect-conditions-continuous");
         s.rads_cut = flag("--effect-rads-cut-health");
+        s.addiction_odds = flag("--effect-addiction-odds");
         s.natives = flag("--effect-natives");
         s.addspell_constant = flag("--effect-addspell-constant");
+        s.addspell_types = flag("--effect-addspell-types");
+        s.addspell_ability = flag("--effect-addspell-ability");
         s.start_spell_lists = flag("--effect-start-spell-lists");
         if let Some(i) = a.iter().position(|x| x == "--effect-change-layer") {
             let usage = "--effect-change-layer damage|modifier";
@@ -193,46 +243,72 @@ impl Switches {
             });
             a.drain(i..i + 2);
         }
-        if let Some(i) = a.iter().position(|x| x == "--effect-addiction-seed") {
-            let usage = "--effect-addiction-seed SEED (an unsigned integer)";
-            s.addiction_seed = Some(
-                a.get(i + 1)
-                    .and_then(|x| x.parse::<u64>().ok())
-                    .ok_or(usage)?,
-            );
-            a.drain(i..i + 2);
-        }
+        s.addiction_seed = seed_arg(
+            a,
+            "--effect-addiction-seed",
+            "--effect-addiction-seed SEED (an unsigned integer)",
+        )?;
+        s.addiction_fit = seed_arg(
+            a,
+            "--effect-addiction-odds-fit",
+            "--effect-addiction-odds-fit SEED (an unsigned integer)",
+        )?;
         if !s.on && s != Self::default() {
             return Err("the effect model's switches need --effects");
         }
-        if s.addspell_constant && !s.natives {
-            return Err("--effect-addspell-constant needs --effect-natives");
+        for (bad, why) in [
+            (
+                s.addspell_constant && !s.natives,
+                "--effect-addspell-constant needs --effect-natives",
+            ),
+            (
+                s.addspell_types && !s.natives,
+                "--effect-addspell-types needs --effect-natives",
+            ),
+            (
+                s.addspell_types && s.addspell_constant,
+                "--effect-addspell-types and --effect-addspell-constant exclude each other",
+            ),
+            (
+                s.addspell_ability && !s.addspell_types,
+                "--effect-addspell-ability needs --effect-addspell-types",
+            ),
+            (
+                s.stack_add && s.stack.is_some(),
+                "--effect-stack-add and --effect-stack exclude each other",
+            ),
+            (
+                s.stack_other_source && !s.stack_add,
+                "--effect-stack-other-source needs --effect-stack-add",
+            ),
+            (
+                s.conditions_continuous && s.conditions_at_start,
+                "--effect-conditions-continuous and --effect-conditions-at-start exclude each other",
+            ),
+            (
+                s.addiction_odds && s.addiction_seed.is_some(),
+                "--effect-addiction-odds and --effect-addiction-seed exclude each other",
+            ),
+            (
+                s.addiction_fit.is_some() && !s.addiction_odds,
+                "--effect-addiction-odds-fit needs --effect-addiction-odds",
+            ),
+        ] {
+            if bad {
+                return Err(why);
+            }
         }
         Ok(s)
     }
     /// The number of command-line words the switches took.
     pub fn words(&self) -> usize {
-        [
-            self.on,
-            self.duration_real,
-            self.recover_modifier,
-            self.rate,
-            self.instant,
-            self.sign_detrimental,
-            self.order_record,
-            self.conditions_at_start,
-            self.rads_cut,
-            self.natives,
-            self.addspell_constant,
-            self.start_spell_lists,
-        ]
-        .into_iter()
-        .filter(|x| *x)
-        .count()
+        usize::from(self.on)
+            + self.flags().iter().filter(|(_, _, on)| *on).count()
             + 2 * usize::from(self.layer.is_some())
             + 3 * self.layer_for.len()
             + 2 * usize::from(self.stack.is_some())
             + 2 * usize::from(self.addiction_seed.is_some())
+            + 2 * usize::from(self.addiction_fit.is_some())
     }
     /// The census lines of the switches on.
     pub fn census_lines(&self) -> Vec<String> {
@@ -240,21 +316,9 @@ impl Switches {
             return Vec::new();
         }
         let mut out = vec![
-            "switch: the effect model: EquipItem of an ingestible, Cast and RemoteCast apply the record's effect list, archetype 0 entries to their actor value, others leaving it open (pending; --effects)".to_string(),
+            "switch: the effect model: EquipItem of an ingestible, Cast and RemoteCast apply the record's effect list, archetype 0 entries to their actor value, others leaving it open (EF1; --effects)".to_string(),
         ];
-        for ((s, what), on) in FLAGS.iter().zip([
-            self.duration_real,
-            self.recover_modifier,
-            self.rate,
-            self.instant,
-            self.sign_detrimental,
-            self.order_record,
-            self.conditions_at_start,
-            self.rads_cut,
-            self.natives,
-            self.addspell_constant,
-            self.start_spell_lists,
-        ]) {
+        for (s, what, on) in self.flags() {
             if on {
                 out.push(format!("switch: {what} ({s})"));
             }
@@ -272,15 +336,37 @@ impl Switches {
             ));
         }
         match self.stack {
-            Some(Stack::Add) => out.push("switch: the same magic effect again while active adds a second instance (pending; --effect-stack add)".into()),
-            Some(Stack::Refresh) => out.push("switch: the same magic effect again while active replaces the first (pending; --effect-stack refresh)".into()),
+            Some(Stack::Add) => out.push("switch: the same magic effect again while active adds a second instance, from the same source (EF1) or another (pending) (--effect-stack add)".into()),
+            Some(Stack::Refresh) => out.push("switch: the same magic effect again while active replaces the first (refuted by EF1; not the game's; --effect-stack refresh)".into()),
             None => {}
         }
         if self.addiction_seed.is_some() {
-            out.push("switch: the addiction chance of ENIT drawn by the declared source with the caller's seed (pending; --effect-addiction-seed)".into());
+            out.push("switch: the addiction chance of ENIT drawn by the declared source with the caller's seed (refuted by EF1; not the game's; --effect-addiction-seed)".into());
+        }
+        if self.addiction_fit.is_some() {
+            out.push("switch: a dose addicts with chance odds before the dose / 65, clamped, drawn by the declared source with the caller's seed (pending; fitted after EF1's data; --effect-addiction-odds-fit)".into());
         }
         out
     }
+}
+
+fn seed_arg(
+    a: &mut Vec<String>,
+    name: &str,
+    usage: &'static str,
+) -> Result<Option<u64>, &'static str> {
+    let Some(i) = a.iter().position(|x| x == name) else {
+        return Ok(None);
+    };
+    let v = a
+        .get(i + 1)
+        .and_then(|x| x.parse::<u64>().ok())
+        .ok_or(usage)?;
+    a.drain(i..i + 2);
+    Ok(Some(v))
+}
+
+impl Switches {
     fn layer_of(&self, av: &str) -> Option<Layer> {
         self.layer_for
             .iter()
@@ -302,6 +388,9 @@ pub enum Change {
     Rate(f32, Layer),
     /// Once, as it applies.
     Instant(f32, Layer),
+    /// The modifier back to 0 when this is at least the modifier, else
+    /// left open (the cure's odds entry, `rules::EFFECT_ADDICTION_ODDS_EF1`).
+    Base(f32),
     /// Left open, with the reason.
     Open(String),
 }
@@ -358,8 +447,16 @@ pub struct Active {
     /// Whether it applied at all is known (false: its conditions are
     /// undetermined or not evaluated).
     pub sure: bool,
+    /// Why it is not sure, when the reason is not its conditions.
+    pub why: Option<String>,
     pub finished: bool,
     pub rules: Vec<&'static str>,
+    /// The entry's own conditions, read again during the effect
+    /// (`rules::EFFECT_CONDITIONS_CONTINUOUS_EF1`): the list, the plugin
+    /// and the file its FormIDs resolve through.
+    pub conds: Option<CondList>,
+    /// Whether a rate runs now (its conditions held at the last read).
+    pub running: bool,
 }
 
 /// A spell a holder has, has lost, or may have.
@@ -367,6 +464,9 @@ pub struct Active {
 pub enum SpellState {
     Held,
     Removed,
+    /// Not held: an addiction leaves `HasSpell` of its spell 0
+    /// (`rules::EFFECT_ADDICTION_ODDS_EF1`).
+    Absent,
     Open(&'static str),
 }
 
@@ -431,6 +531,9 @@ pub struct Effects {
     pub starts: BTreeMap<String, Result<StartState, &'static str>>,
     /// Addiction draws so far by (holder key, ingestible key).
     pub draws: BTreeMap<(String, String), u64>,
+    /// Changes due at a later second (the addiction count at the end of
+    /// the item's effects), in order of entry.
+    pub later: Vec<Later>,
     /// (real-time second, line), in order.
     pub lines: Vec<(f64, String)>,
     pub counts: BTreeMap<String, u64>,
@@ -447,6 +550,18 @@ impl Effects {
             self.used.push(r);
         }
     }
+}
+
+/// A change of an actor value due at a later second of the real clock.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Later {
+    pub at: f64,
+    pub who: Holder,
+    pub av: String,
+    /// Added to the modifier, or `None`: the value left open.
+    pub add: Option<f32>,
+    pub rule: &'static str,
+    pub done: bool,
 }
 
 /// Evaluates a condition list for an entry, run-on 0 the target: the
@@ -500,6 +615,7 @@ fn change_text(c: &Change) -> String {
         Change::Modifier(x) => format!("modifier {x:+}"),
         Change::Rate(x, l) => format!("{x:+} a second on the {} layer", l.word()),
         Change::Instant(x, l) => format!("{x:+} once on the {} layer", l.word()),
+        Change::Base(x) => format!("back to its base (a lowering of {x})"),
         Change::Open(why) => format!("open: {why}"),
     }
 }
@@ -516,10 +632,10 @@ fn finish(a: &mut Active, avs: &mut ActorValues) {
 }
 
 /// Brings every application up to the run's real clock: rates applied for
-/// the seconds elapsed (up to their end), applications past their end
-/// ended.
+/// the seconds elapsed (up to their end) while they run, applications past
+/// their end ended, changes due by now made.
 pub fn advance(w: &mut World) {
-    if w.effects.active.iter().all(|a| a.finished) {
+    if w.effects.active.iter().all(|a| a.finished) && w.effects.later.iter().all(|l| l.done) {
         return;
     }
     let t = now(w);
@@ -536,7 +652,9 @@ pub fn advance(w: &mut World) {
         if let (Change::Rate(x, l), Some(av)) = (&a.change, &a.av) {
             let dt = until - a.done;
             if dt > 0.0 {
-                apply_layer(avs, &a.who, av, *x * dt as f32, *l);
+                if a.running {
+                    apply_layer(avs, &a.who, av, *x * dt as f32, *l);
+                }
                 a.done = until;
             }
         }
@@ -557,11 +675,96 @@ pub fn advance(w: &mut World) {
             }
         }
     }
+    for l in effects.later.iter_mut().filter(|l| !l.done && t >= l.at) {
+        l.done = true;
+        match l.add {
+            Some(x) => avs.modify(&l.who, &l.av, x),
+            None => avs.open(&l.who, &l.av),
+        }
+        ended.push((
+            l.at,
+            format!(
+                "{}: {} {} at the end of the item's effects ({})",
+                who_text(avs, &l.who),
+                av_text(avs, &l.av),
+                l.add
+                    .map_or("left open".to_string(), |x| format!("modifier {x:+}")),
+                l.rule
+            ),
+        ));
+    }
     for (e, l) in ended {
-        effects.count("applications\tended at their duration");
+        effects.count(if l.contains("at the end of the item's effects") {
+            "addiction\tthe count changed at the end of the item's effects"
+        } else {
+            "applications\tended at their duration"
+        });
         effects.lines.push((e, l));
     }
 }
+
+/// Reads again the conditions of every rate that runs under
+/// `rules::EFFECT_CONDITIONS_CONTINUOUS_EF1` (after [`advance`], which ran
+/// them up to now with their last reading): one whose truth changed starts
+/// or stops from now; one now undetermined leaves its actor value open and
+/// ends.
+pub fn reread(w: &mut World, eval: &mut Eval<'_>) {
+    let todo: Vec<(usize, Holder, Vec<Condition>, usize, String)> = w
+        .effects
+        .active
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| !a.finished)
+        .filter_map(|(i, a)| {
+            a.conds
+                .as_ref()
+                .map(|(l, p, f)| (i, a.who.clone(), l.clone(), *p, f.clone()))
+        })
+        .collect();
+    if todo.is_empty() {
+        return;
+    }
+    let t = now(w);
+    for (i, who, list, plugin, file) in todo {
+        let mut used = Used::new();
+        let truth = eval(w, &who, &list, plugin, &file, &mut used);
+        for u in used {
+            w.effects.using(u);
+        }
+        let World {
+            effects, runstate, ..
+        } = &mut *w;
+        let avs = &mut runstate.avs;
+        let a = &mut effects.active[i];
+        let what = match truth {
+            crate::cond::Truth::True if !a.running => "its conditions now hold: it runs",
+            crate::cond::Truth::False if a.running => "its conditions no longer hold: it stops",
+            crate::cond::Truth::True | crate::cond::Truth::False => continue,
+            crate::cond::Truth::Undetermined(_) => {
+                if let Some(av) = &a.av {
+                    avs.open(&a.who, av);
+                }
+                a.finished = true;
+                a.sure = false;
+                "its conditions are now undetermined: its actor value is left open"
+            }
+        };
+        a.running = matches!(truth, crate::cond::Truth::True);
+        let line = format!(
+            "{}: {} from {}: {what} ({})",
+            who_text(avs, &a.who),
+            a.effect,
+            a.source,
+            rules::EFFECT_CONDITIONS_CONTINUOUS_EF1
+        );
+        effects.count(format!("entries\tconditions read again: {what}"));
+        effects.lines.push((t, line));
+    }
+}
+
+/// A condition list with the plugin and the file its FormIDs resolve
+/// through.
+pub type CondList = (Vec<Condition>, usize, String);
 
 /// The plan of one entry before stacking and order.
 #[derive(Debug, Clone)]
@@ -571,8 +774,13 @@ struct Plan {
     change: Change,
     end: End,
     sure: bool,
+    why: Option<String>,
     skip: bool,
     rules: Vec<&'static str>,
+    /// Under `rules::EFFECT_CONDITIONS_CONTINUOUS_EF1`: the entry's own
+    /// conditions, whether its magic effect has conditions of its own, and
+    /// whether they held as it applied.
+    cont: Option<(CondList, bool, bool)>,
 }
 
 fn read(store: &Store, max: u64, k: &FormKey) -> Option<(Record, usize)> {
@@ -605,6 +813,50 @@ fn plan(
     how: How,
     eval: &mut Eval<'_>,
 ) -> Plan {
+    let mut p = plan_change(store, max, w, who, src, e, how, eval);
+    // Conditions read throughout (`rules::EFFECT_CONDITIONS_CONTINUOUS_EF1`):
+    // an instant applies when they hold as it applies; a rate stays and runs
+    // while they hold; what EF1 did not cover is left open.
+    if let Some((_, own, held)) = &p.cont {
+        let (own, held) = (*own, *held);
+        let open = match &p.change {
+            Change::Instant(..) | Change::Base(_) if !held => {
+                p.skip = true;
+                None
+            }
+            Change::Instant(..) | Change::Base(_) => None,
+            Change::Rate(..) if own => Some(
+                "a rate whose magic effect has conditions of its own: when they are read is not covered by EF1",
+            ),
+            Change::Rate(..) => None,
+            Change::Modifier(_) => Some(
+                "a modifier entry with conditions: whether it follows them is not covered by EF1",
+            ),
+            Change::Nothing | Change::Open(_) => None,
+        };
+        if let Some(why) = open {
+            p.change = Change::Open(why.into());
+            p.sure = false;
+            p.cont = None;
+            p.rules.retain(|r| BEFORE_CHANGE.contains(r));
+        } else if !matches!(p.change, Change::Rate(..)) {
+            p.cont = None;
+        }
+    }
+    p
+}
+
+#[allow(clippy::too_many_arguments)]
+fn plan_change(
+    store: &Store,
+    max: u64,
+    w: &mut World,
+    who: &Holder,
+    src: (&Record, usize),
+    e: &EffectEntry,
+    how: How,
+    eval: &mut Eval<'_>,
+) -> Plan {
     let sw = w.effects.sw.clone();
     let t = now(w);
     let mut p = Plan {
@@ -613,8 +865,10 @@ fn plan(
         change: Change::Nothing,
         end: End::Unknown,
         sure: true,
+        why: None,
         skip: false,
         rules: vec![rules::EFFECT_MODEL],
+        cont: None,
     };
     let Some(ek) = e.effect.clone() else {
         p.change = Change::Open("the entry names no magic effect".into());
@@ -633,13 +887,28 @@ fn plan(
         .as_ref()
         .filter(|k| store.signature(k) == Some(*b"AVIF"))
         .map(bind::record_key);
+    let (src_r, src_p) = src;
+    // An added spell: how long it lasts.
+    let spell_type = rec::spell_type_word(src_r);
+    let ability = spell_type == Some(rec::spell_type::ABILITY);
+    let constant = match how {
+        How::Added if sw.addspell_types => {
+            (ability && sw.addspell_ability).then_some(rules::EFFECT_ADDSPELL_ABILITY)
+        }
+        How::Added => sw
+            .addspell_constant
+            .then_some(rules::EFFECT_ADDSPELL_CONSTANT),
+        _ => None,
+    };
     // The end.
     p.end = match how {
-        How::Added if sw.addspell_constant => {
-            p.rules.push(rules::EFFECT_ADDSPELL_CONSTANT);
-            End::Never
-        }
-        How::Added => End::Unknown,
+        How::Added => match constant {
+            Some(r) => {
+                p.rules.push(r);
+                End::Never
+            }
+            None => End::Unknown,
+        },
         // While the perk is held (the perk model's rule, kept by it).
         How::Ability => End::Never,
         _ if e.duration == 0 => End::Now,
@@ -650,19 +919,22 @@ fn plan(
         _ => End::Unknown,
     };
     // Conditions.
-    let (src_r, src_p) = src;
     let mine = rec::conditions_at(src_r, e.conditions, &Budget::new(max)).unwrap_or_default();
     let own = rec::conditions_at(&mr, m.conditions, &Budget::new(max)).unwrap_or_default();
     let conditional = e.conditions.is_some() || m.conditions.is_some();
     if conditional {
-        if !sw.conditions_at_start {
+        if !sw.conditions_at_start && !sw.conditions_continuous {
             p.sure = false;
             p.change = Change::Open(
-                "the entry or its magic effect has conditions: when they are evaluated is not established (--effect-conditions-at-start)".into(),
+                "the entry or its magic effect has conditions: when they are read is not established (--effect-conditions-continuous)".into(),
             );
             return p;
         }
-        p.rules.push(rules::EFFECT_CONDITIONS_AT_START);
+        p.rules.push(if sw.conditions_continuous {
+            rules::EFFECT_CONDITIONS_CONTINUOUS_EF1
+        } else {
+            rules::EFFECT_CONDITIONS_AT_START
+        });
         let mut used = Used::new();
         let mut truth = crate::cond::Truth::True;
         for (list, plugin, file) in [
@@ -685,11 +957,6 @@ fn plan(
             w.effects.using(u);
         }
         match truth {
-            crate::cond::Truth::True => {}
-            crate::cond::Truth::False => {
-                p.skip = true;
-                return p;
-            }
             crate::cond::Truth::Undetermined(why) => {
                 p.sure = false;
                 p.change = Change::Open(format!(
@@ -701,6 +968,19 @@ fn plan(
                         ))
                 ));
                 return p;
+            }
+            crate::cond::Truth::False if !sw.conditions_continuous => {
+                p.skip = true;
+                return p;
+            }
+            t => {
+                if sw.conditions_continuous {
+                    p.cont = Some((
+                        (mine.clone(), src_p, src_r.source.file.clone()),
+                        !own.is_empty(),
+                        matches!(t, crate::cond::Truth::True),
+                    ));
+                }
             }
         }
     }
@@ -723,7 +1003,6 @@ fn plan(
         p.change = Change::Open("an archetype 0 magic effect naming no AVIF".into());
         return p;
     };
-    let _ = av;
     if m.has(flag::NO_MAGNITUDE) {
         p.change = Change::Open("a magic effect flagged without magnitude (0x100)".into());
         return p;
@@ -738,7 +1017,101 @@ fn plan(
         p.change = Change::Open("a magnitude that is not finite".into());
         return p;
     }
-    if m.has(flag::DETRIMENTAL) {
+    let recover = m.has(flag::RECOVER);
+    let det = m.has(flag::DETRIMENTAL);
+    // EF1's actor values: the odds and, under its layers, health, action
+    // points and rads.
+    let role = w.runstate.avs.role_of(&av);
+    let fed = matches!(how, How::Consume | How::Cast);
+    if fed && !recover && sw.addiction_odds && role == Some(Role::AddictionOdds) {
+        p.rules.push(rules::EFFECT_ADDICTION_ODDS_EF1);
+        p.change = if e.duration > 0 || x < 0.0 {
+            Change::Open(
+                "an odds entry with a duration or a negative magnitude: not covered by EF1".into(),
+            )
+        } else if !sw.instant {
+            Change::Open("a change without a duration: not established (--effect-instant)".into())
+        } else if det {
+            p.rules.push(rules::EFFECT_INSTANT);
+            Change::Instant(x, Layer::Modifier)
+        } else {
+            p.rules.push(rules::EFFECT_INSTANT);
+            Change::Base(x)
+        };
+        return p;
+    }
+    if fed
+        && !recover
+        && sw.layer_ef1
+        && matches!(
+            role,
+            Some(Role::Health) | Some(Role::ActionPoints) | Some(Role::Rads)
+        )
+    {
+        if p.end == End::Unknown {
+            p.change = Change::Open(
+                "its duration's clock is not established (--effect-duration-real)".into(),
+            );
+            return p;
+        }
+        let d = e.duration > 0;
+        let (change, extra): (Result<Change, &str>, &[&'static str]) = match role {
+            Some(Role::Rads) if det && !d && x > 0.0 => (
+                Ok(Change::Instant(x, Layer::Modifier)),
+                &[rules::EFFECT_LAYER_RADS_EF1],
+            ),
+            Some(Role::Rads) => (
+                Err("a rads entry without flag 0x4, with a duration or not rising: not covered by EF1"),
+                &[],
+            ),
+            Some(Role::Health) if det && !d && x > 0.0 => (
+                Ok(Change::Instant(-x, Layer::Damage)),
+                &[rules::EFFECT_LAYER_DAMAGE_EF1, rules::EFFECT_SIGN_HEALTH_EF1],
+            ),
+            _ if det => (
+                Err("flag 0x4 on this entry: its sign is not covered by EF1 (--effect-sign-detrimental)"),
+                &[],
+            ),
+            _ if x < 0.0 => (
+                Err("a negative magnitude without flag 0x4: not covered by EF1"),
+                &[],
+            ),
+            _ if d => (
+                Ok(Change::Rate(x, Layer::Damage)),
+                &[rules::EFFECT_LAYER_DAMAGE_EF1],
+            ),
+            _ => (
+                Ok(Change::Instant(x, Layer::Damage)),
+                &[rules::EFFECT_LAYER_DAMAGE_EF1],
+            ),
+        };
+        p.change = match change {
+            Err(why) => Change::Open(why.into()),
+            Ok(c @ Change::Rate(..)) if !sw.rate => {
+                let _ = c;
+                Change::Open(
+                    "a change over a duration without flag 0x2: its rate is not established (--effect-rate-per-second)".into(),
+                )
+            }
+            Ok(c @ Change::Instant(..)) if !sw.instant => {
+                let _ = c;
+                Change::Open(
+                    "a change without a duration: not established (--effect-instant)".into(),
+                )
+            }
+            Ok(c) => {
+                p.rules.extend_from_slice(extra);
+                p.rules.push(if d {
+                    rules::EFFECT_RATE
+                } else {
+                    rules::EFFECT_INSTANT
+                });
+                c
+            }
+        };
+        return p;
+    }
+    if det {
         if !sw.sign_detrimental {
             p.change = Change::Open(
                 "flag 0x4: the sign of its change is not established (--effect-sign-detrimental)"
@@ -749,7 +1122,6 @@ fn plan(
         p.rules.push(rules::EFFECT_SIGN_DETRIMENTAL);
         x = -x;
     }
-    let recover = m.has(flag::RECOVER);
     if how == How::Ability {
         // `rules::PERK_ABILITIES`: the modifier while the perk is held.
         p.rules.push(rules::PERK_ABILITIES);
@@ -757,16 +1129,18 @@ fn plan(
         return p;
     }
     if how == How::Added {
-        if !sw.addspell_constant {
-            p.change = Change::Open(
-                "how long the effects of an added spell last is not established (--effect-addspell-constant)".into(),
-            );
+        p.change = if constant.is_none() {
+            Change::Open(match spell_type {
+                _ if !sw.addspell_types => "how long the effects of an added spell last is not established (--effect-addspell-constant)".into(),
+                Some(rec::spell_type::ABILITY) => "an ability added by AddSpell: EF1 reported it applies, not judged (--effect-addspell-ability)".into(),
+                Some(k) => format!("AddSpell of a spell of type {k}: not covered by EF1"),
+                None => "AddSpell of a spell without a type: not covered by EF1".into(),
+            })
         } else if recover {
-            p.change = Change::Modifier(x);
+            Change::Modifier(x)
         } else {
-            p.change =
-                Change::Open("an added spell's entry without flag 0x2 is not modelled".into());
-        }
+            Change::Open("an added spell's entry without flag 0x2 is not modelled".into())
+        };
         return p;
     }
     if p.end == End::Unknown {
@@ -791,6 +1165,9 @@ fn plan(
             "a change without a duration: not established (--effect-instant)".into(),
         ),
         (false, d) => match layer() {
+            None if sw.layer_ef1 => Change::Open(
+                "EF1 measured the layer of health, action points and rads only (--effect-change-layer)".into(),
+            ),
             None => Change::Open(
                 "which layer the change uses is not established (--effect-change-layer)".into(),
             ),
@@ -811,17 +1188,19 @@ fn plan(
 
 /// The rules an application keeps when its change is left open after the
 /// plan (stacking, order): those of its start and end.
-const BEFORE_CHANGE: [&str; 4] = [
+const BEFORE_CHANGE: [&str; 6] = [
     rules::EFFECT_MODEL,
     rules::EFFECT_DURATION_REAL,
     rules::EFFECT_CONDITIONS_AT_START,
+    rules::EFFECT_CONDITIONS_CONTINUOUS_EF1,
     rules::EFFECT_ADDSPELL_CONSTANT,
+    rules::EFFECT_ADDSPELL_ABILITY,
 ];
 
 fn changes(c: &Change) -> bool {
     matches!(
         c,
-        Change::Modifier(_) | Change::Rate(..) | Change::Instant(..)
+        Change::Modifier(_) | Change::Rate(..) | Change::Instant(..) | Change::Base(_)
     )
 }
 
@@ -837,6 +1216,7 @@ pub fn apply(
     eval: &mut Eval<'_>,
 ) -> usize {
     advance(w);
+    reread(w, eval);
     let sk = bind::record_key(source);
     let Some((r, p)) = read(store, max, source) else {
         w.effects
@@ -868,12 +1248,37 @@ pub fn apply(
                 if x.av.is_some() && !x.skip {
                     x.change = Change::Open(why);
                     x.sure = false;
+                    x.cont = None;
                     x.rules.retain(|r| BEFORE_CHANGE.contains(r));
                 }
             }
             plans.push(x);
         } else {
             plans.push(plan(store, max, w, who, (&r, p), e, how, eval));
+        }
+    }
+    // Another actor than the player (`rules::EFFECT_OTHER_ACTORS`): held by
+    // the measured preset, its applications open.
+    if *who != Holder::Player && matches!(how, How::Consume | How::Cast | How::Added) {
+        let held = w.preset.holds(rules::EFFECT_OTHER_ACTORS);
+        for x in plans.iter_mut().filter(|x| !x.skip) {
+            if held {
+                x.why = Some(format!(
+                    "an application to an actor other than the player: {}",
+                    crate::preset::HELD
+                ));
+                x.sure = false;
+                x.cont = None;
+                if x.av.is_some() {
+                    x.change = Change::Open(
+                        "EF1 applied effects to the player only (effect_other_actors_v1, held)"
+                            .into(),
+                    );
+                }
+                x.rules.retain(|r| BEFORE_CHANGE.contains(r));
+            } else {
+                x.rules.push(rules::EFFECT_OTHER_ACTORS);
+            }
         }
     }
     // The order within the list.
@@ -892,6 +1297,7 @@ pub fn apply(
                 x.change = Change::Open(
                     "two entries of one list change the same actor value: the order is not established (--effect-order-record)".into(),
                 );
+                x.cont = None;
                 x.rules.retain(|r| BEFORE_CHANGE.contains(r));
             }
         }
@@ -904,7 +1310,7 @@ pub fn apply(
             continue;
         }
         // Stacking.
-        let again = w.effects.active.iter().position(|a| {
+        let live = |a: &Active| {
             !a.finished
                 && a.who == *who
                 && a.effect == x.effect
@@ -912,42 +1318,74 @@ pub fn apply(
                     End::At(e) => e > t,
                     _ => true,
                 }
-        });
+        };
+        let again = w.effects.active.iter().position(live);
+        let same = w.effects.active.iter().any(|a| live(a) && a.source == sk);
         if let Some(i) = again {
-            match w.effects.sw.stack {
-                None => {
-                    if x.av.is_some() {
-                        x.change = Change::Open(
-                            "the same magic effect again while active: stacking is not established (--effect-stack)".into(),
-                        );
-                        x.rules.retain(|r| BEFORE_CHANGE.contains(r));
-                    }
+            let sw = &w.effects.sw;
+            let rule = if same {
+                rules::EFFECT_STACK_ADD
+            } else {
+                rules::EFFECT_STACK_OTHER_SOURCE
+            };
+            let open = match sw.stack {
+                Some(Stack::Add) => {
+                    x.rules.push(rule);
+                    None
                 }
-                Some(Stack::Add) => x.rules.push(rules::EFFECT_STACK_ADD),
                 Some(Stack::Refresh) => {
                     x.rules.push(rules::EFFECT_STACK_REFRESH);
                     let World {
                         effects, runstate, ..
                     } = &mut *w;
                     finish(&mut effects.active[i], &mut runstate.avs);
+                    None
                 }
+                None if sw.stack_add && (same || sw.stack_other_source) => {
+                    x.rules.push(rule);
+                    None
+                }
+                None if sw.stack_add => Some(
+                    "the same magic effect from another source while active: EF1 reported it adds, not judged (--effect-stack-other-source)",
+                ),
+                None => Some(
+                    "the same magic effect again while active: stacking is not established (--effect-stack-add)",
+                ),
+            };
+            if let (Some(why), true) = (open, x.av.is_some()) {
+                x.change = Change::Open(why.into());
+                x.cont = None;
+                x.rules.retain(|r| BEFORE_CHANGE.contains(r));
             }
         }
         let avs = &mut w.runstate.avs;
+        if let (Change::Base(v), Some(av)) = (&x.change, &x.av) {
+            if *v < avs.modifier_of(who, av) {
+                x.change =
+                    Change::Open("a lowering smaller than the rise: not covered by EF1".into());
+            }
+        }
+        let running = x.cont.as_ref().is_none_or(|(_, _, held)| *held);
         match (&x.change, &x.av) {
             (Change::Modifier(v), Some(av)) => avs.modify(who, av, *v),
             (Change::Instant(v, l), Some(av)) => apply_layer(avs, who, av, *v, *l),
+            (Change::Base(_), Some(av)) => avs.clear_modifier(who, av),
             (Change::Open(_), Some(av)) => avs.open(who, av),
             _ => {}
         }
         let line = format!(
-            "{} {} {sk}: {} on {}: {} ({})",
+            "{} {} {sk}: {} on {}: {}{} ({})",
             who_text(avs, who),
             how.word(),
             x.effect,
             x.av.as_deref()
                 .map_or("no actor value".into(), |k| av_text(avs, k)),
             change_text(&x.change),
+            if running {
+                ""
+            } else {
+                ", not running: its conditions are false"
+            },
             x.rules.join(", ")
         );
         w.effects.lines.push((t, line));
@@ -959,6 +1397,7 @@ pub fn apply(
                 match c {
                     Change::Modifier(_) => "the modifier over the duration",
                     Change::Rate(..) => "a rate per second",
+                    Change::Base(_) => "back to the base",
                     _ => "one change",
                 }
             ),
@@ -977,16 +1416,20 @@ pub fn apply(
             end: x.end,
             done: t,
             sure: x.sure,
+            why: x.why,
             finished,
             rules: x.rules,
+            conds: x.cont.map(|(c, _, _)| c),
+            running,
         });
         n += 1;
     }
     n
 }
 
-/// Consuming an ingestible: its effect list, then its addiction
-/// (`rules::EFFECT_ADDICTION_CHANCE`).
+/// Consuming an ingestible: its effect list, then its addiction (EF1's
+/// odds, `rules::EFFECT_ADDICTION_ODDS_EF1`; or the refuted record chance,
+/// `rules::EFFECT_ADDICTION_CHANCE`, kept for old runs).
 pub fn consume(
     store: &Store,
     max: u64,
@@ -996,6 +1439,16 @@ pub fn consume(
     eval: &mut Eval<'_>,
 ) {
     w.effects.count("applications\tan ingestible consumed");
+    // The odds before the dose (for the fit, pending).
+    let odds = w.runstate.avs.roles.get(&Role::AddictionOdds).cloned();
+    let before = match (&odds, w.effects.sw.addiction_fit) {
+        (Some(k), Some(_)) => {
+            advance(w);
+            Some(w.runstate.avs.value(store, max, who, k, &mut Used::new()))
+        }
+        _ => None,
+    };
+    let from = w.effects.active.len();
     apply(store, max, w, who, item, How::Consume, eval);
     let Some((r, p)) = read(store, max, item) else {
         return;
@@ -1010,6 +1463,11 @@ pub fn consume(
             .count("addiction\tthe record names no addiction spell");
         return;
     };
+    if w.effects.sw.addiction_odds {
+        let ends: Vec<End> = w.effects.active[from..].iter().map(|a| a.end).collect();
+        addiction_odds(store, max, w, who, item, &spell, &ends, before);
+        return;
+    }
     let chance = f64::from(ing.addiction_chance);
     if chance.is_nan() || chance <= 0.0 {
         w.effects
@@ -1057,8 +1515,169 @@ pub fn consume(
 pub const ADDICTION_OPEN: &str =
     "whether consuming addicts is drawn by a source not given (--effect-addiction-seed)";
 
+/// The reason a dose's addiction gives under EF1's odds without the fit.
+pub const ADDICTION_ODDS_OPEN: &str = "whether this dose addicts is not established: EF1 found the odds actor value governs it, by a law not yet judged (--effect-addiction-odds-fit, pending)";
+
+/// A dose of an ingestible naming an addiction spell under
+/// `rules::EFFECT_ADDICTION_ODDS_EF1`: `HasSpell` of the spell 0; whether
+/// it addicts open (the spell's magic effects open, the count open at the
+/// end of the item's effects), or drawn by the fit
+/// (`rules::EFFECT_ADDICTION_ODDS_FIT`, pending) from the odds before the
+/// dose.
+#[allow(clippy::too_many_arguments)]
+fn addiction_odds(
+    store: &Store,
+    max: u64,
+    w: &mut World,
+    who: &Holder,
+    item: &FormKey,
+    spell: &FormKey,
+    ends: &[End],
+    before: Option<Result<f32, &'static str>>,
+) {
+    let (hk, ik, spk) = (who.key(), bind::record_key(item), bind::record_key(spell));
+    let t = now(w);
+    w.effects.using(rules::EFFECT_ADDICTION_ODDS_EF1);
+    let held = w.effects.spells.entry(hk.clone()).or_default();
+    if !matches!(held.get(&spk), Some(SpellState::Held)) {
+        held.insert(spk.clone(), SpellState::Absent);
+    }
+    // The end of the item's effects: its last timed entry, or now.
+    let end = if ends.contains(&End::Unknown) {
+        None
+    } else {
+        Some(
+            ends.iter()
+                .filter_map(|e| match e {
+                    End::At(x) => Some(*x),
+                    _ => None,
+                })
+                .fold(t, f64::max),
+        )
+    };
+    let entries: Vec<(String, Option<String>)> = read(store, max, spell)
+        .and_then(|(r, p)| rec::effect_list(&r, store.order(), p).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|e| e.effect)
+        .map(|k| {
+            let av = magic_effect(store, max, &k)
+                .ok()
+                .and_then(|(m, _, _)| m.actor_value)
+                .filter(|a| store.signature(a) == Some(*b"AVIF"))
+                .map(|a| bind::record_key(&a));
+            (bind::record_key(&k), av)
+        })
+        .collect();
+    let count = w.runstate.avs.roles.get(&Role::AddictionCount).cloned();
+    // Drawn by the fit, or open.
+    let drawn = match (w.effects.sw.addiction_fit, before) {
+        (Some(seed), Some(Ok(odds))) => {
+            let already = w
+                .effects
+                .active
+                .iter()
+                .any(|a| !a.finished && a.who == *who && a.source == spk && a.sure);
+            if already {
+                w.effects
+                    .count("addiction\tthe fit: already addicted, no draw");
+                return;
+            }
+            let n = {
+                let c = w.effects.draws.entry((hk.clone(), ik.clone())).or_default();
+                *c += 1;
+                *c
+            };
+            let roll = crate::invstore::draw(seed, &hk, &ik, n, "addiction-odds") % 1_000_000;
+            let chance = (f64::from(odds) / 65.0).clamp(0.0, 1.0);
+            let hit = (roll as f64) / 1_000_000.0 < chance;
+            w.effects.using(rules::EFFECT_ADDICTION_ODDS_FIT);
+            let line = format!(
+                "{} consumes {ik}: addiction draw {n}: {roll} / 1000000 against odds {odds} / 65 = {chance}: {} ({})",
+                who_text(&w.runstate.avs, who),
+                if hit { "addicted" } else { "not addicted" },
+                rules::EFFECT_ADDICTION_ODDS_FIT
+            );
+            w.effects.lines.push((t, line));
+            w.effects.count(if hit {
+                "addiction\tthe fit drew: addicted"
+            } else {
+                "addiction\tthe fit drew: not addicted"
+            });
+            Some(hit)
+        }
+        (Some(_), Some(Err(why))) => {
+            w.effects.count(format!(
+                "addiction\tthe fit: the odds before the dose are open: {why}"
+            ));
+            None
+        }
+        _ => None,
+    };
+    if drawn == Some(false) {
+        return;
+    }
+    let sure = drawn == Some(true);
+    let rule = if sure {
+        rules::EFFECT_ADDICTION_ODDS_FIT
+    } else {
+        rules::EFFECT_ADDICTION_ODDS_EF1
+    };
+    for (effect, av) in entries {
+        if let Some(av) = &av {
+            w.runstate.avs.open(who, av);
+        }
+        w.effects.active.push(Active {
+            who: who.clone(),
+            source: spk.clone(),
+            effect,
+            av,
+            change: Change::Open(if sure {
+                "an addiction's entry: its change is not modelled".into()
+            } else {
+                ADDICTION_ODDS_OPEN.into()
+            }),
+            start: t,
+            end: if sure { End::Never } else { End::Unknown },
+            done: t,
+            sure,
+            why: (!sure).then(|| ADDICTION_ODDS_OPEN.to_string()),
+            finished: false,
+            rules: vec![rule],
+            conds: None,
+            running: true,
+        });
+    }
+    if let Some(av) = count {
+        let at = end.unwrap_or(t);
+        w.effects.later.push(Later {
+            at,
+            who: who.clone(),
+            av,
+            add: sure.then_some(1.0),
+            rule,
+            done: false,
+        });
+    }
+    let line = format!(
+        "{} consumes {ik}: {} ({rule})",
+        who_text(&w.runstate.avs, who),
+        if sure {
+            "addicted: the addiction spell's effects active, the count +1 at the end of the item's effects".to_string()
+        } else {
+            format!("addiction open: {ADDICTION_ODDS_OPEN}")
+        }
+    );
+    w.effects.lines.push((t, line));
+    if !sure {
+        w.effects
+            .count(format!("addiction\topen: {ADDICTION_ODDS_OPEN}"));
+    }
+}
+
 /// `AddSpell` (and an addiction): the spell held, its list applied as an
-/// added spell.
+/// added spell; under `rules::EFFECT_ADDSPELL_NONE_EF1` a plain or an
+/// addiction spell applies nothing.
 pub fn add_spell(
     store: &Store,
     max: u64,
@@ -1067,11 +1686,32 @@ pub fn add_spell(
     spell: &FormKey,
     eval: &mut Eval<'_>,
 ) {
+    let spk = bind::record_key(spell);
     w.effects
         .spells
         .entry(who.key())
         .or_default()
-        .insert(bind::record_key(spell), SpellState::Held);
+        .insert(spk.clone(), SpellState::Held);
+    if w.effects.sw.addspell_types {
+        let ty = read(store, max, spell).and_then(|(r, _)| rec::spell_type_word(&r));
+        if matches!(
+            ty,
+            Some(rec::spell_type::PLAIN) | Some(rec::spell_type::ADDICTION)
+        ) {
+            w.effects.using(rules::EFFECT_ADDSPELL_NONE_EF1);
+            w.effects
+                .count("natives\tAddSpell of a plain or addiction spell: no entry applied");
+            let t = now(w);
+            let line = format!(
+                "{}: AddSpell {spk} (type {}): none of its entries applies ({})",
+                who_text(&w.runstate.avs, who),
+                ty.unwrap_or_default(),
+                rules::EFFECT_ADDSPELL_NONE_EF1
+            );
+            w.effects.lines.push((t, line));
+            return;
+        }
+    }
     apply(store, max, w, who, spell, How::Added, eval);
 }
 
@@ -1215,7 +1855,17 @@ pub fn has_magic_effect(
         .filter(|a| !a.finished && a.who == *who && a.effect == effect)
     {
         if !a.sure {
-            maybe = Some("an application of it whose conditions are undetermined");
+            maybe = Some(if a.why.as_deref() == Some(ADDICTION_ODDS_OPEN) {
+                ADDICTION_ODDS_OPEN
+            } else if a.why.is_some() {
+                "an application of it to an actor other than the player (effect_other_actors_v1, held)"
+            } else {
+                "an application of it whose conditions are undetermined"
+            });
+            continue;
+        }
+        if a.conds.is_some() {
+            maybe = Some("an application of it whose conditions decide whether it runs: HasMagicEffect on it is not covered by EF1");
             continue;
         }
         match a.end {
@@ -1234,8 +1884,20 @@ pub fn has_magic_effect(
         .get(&who.key())
         .cloned()
         .unwrap_or_default();
-    start(store, max, w, who)?.has_effect(effect, |s| held.get(s) == Some(&SpellState::Removed))
+    if w.preset.holds(rules::EFFECT_START_EFFECTS) {
+        return Err(START_EFFECTS_HELD);
+    }
+    let got = start(store, max, w, who)?
+        .has_effect(effect, |s| held.get(s) == Some(&SpellState::Removed));
+    if got.is_ok() {
+        w.effects.using(rules::EFFECT_START_EFFECTS);
+    }
+    got
 }
+
+/// Why `HasMagicEffect` of an effect the model did not apply is not
+/// answered under the measured preset.
+pub const START_EFFECTS_HELD: &str = "whether it is active from the start spells, or not at all, rests on effect_start_effects_v1, which the measured preset holds (--measured)";
 
 /// Whether `who` has the spell `spell` (record key).
 pub fn has_spell(
@@ -1247,12 +1909,40 @@ pub fn has_spell(
 ) -> Result<bool, &'static str> {
     match w.effects.spells.get(&who.key()).and_then(|m| m.get(spell)) {
         Some(SpellState::Held) => return Ok(true),
-        Some(SpellState::Removed) => return Ok(false),
+        Some(SpellState::Removed) | Some(SpellState::Absent) => return Ok(false),
         Some(SpellState::Open(why)) => return Err(why),
         None => {}
     }
     Ok(start(store, max, w, who)?.spells.contains_key(spell))
 }
+
+/// Every switch of the model (`Switches::take`), with and without values.
+pub const SWITCHES: [&str; 24] = [
+    "--effects",
+    "--effect-duration-real",
+    "--effect-recover-modifier",
+    "--effect-rate-per-second",
+    "--effect-instant",
+    "--effect-change-layer",
+    "--effect-change-layer-for",
+    "--effect-layer-ef1",
+    "--effect-sign-detrimental",
+    "--effect-stack",
+    "--effect-stack-add",
+    "--effect-stack-other-source",
+    "--effect-order-record",
+    "--effect-conditions-at-start",
+    "--effect-conditions-continuous",
+    "--effect-rads-cut-health",
+    "--effect-addiction-seed",
+    "--effect-addiction-odds",
+    "--effect-addiction-odds-fit",
+    "--effect-natives",
+    "--effect-addspell-constant",
+    "--effect-addspell-types",
+    "--effect-addspell-ability",
+    "--effect-start-spell-lists",
+];
 
 /// The natives the model observes or answers.
 pub const NATIVES: [&str; 8] = [
@@ -1292,6 +1982,7 @@ pub fn native(
         return None;
     }
     advance(w);
+    reread(w, eval);
     let full = c.full_name();
     if !NATIVES.contains(&full.as_str()) {
         return None;

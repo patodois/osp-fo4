@@ -2,32 +2,42 @@
 
 The effect model of the run (`fo4_vm::effects`), off by default, and the
 record fields it reads (`fo4_plugin::effects`). It works on the actor-value
-store (`spec/actor-values.md`), which must be on. Nothing about effects is
-measured. Every behaviour below is a pending rule in
-[hypotheses.tsv](hypotheses.tsv), behind its own switch, or is left open with
-its reason. With every switch off, every output is unchanged.
+store (`spec/actor-values.md`), which must be on. EF1 measured part of it in
+the game ([EF1](#ef1) below): those rules are `supported` in
+[hypotheses.tsv](hypotheses.tsv) and the measured preset (`--measured`)
+turns their switches on. Everything else is a pending rule behind its own
+switch, held by the preset, or left open with its reason. With every switch
+off, every output is unchanged.
 
 ## Switches
 
-| Switch | What it does |
-| --- | --- |
-| `--effects` | Turns the model on (needs `--actor-values`). `Actor.EquipItem` of an ingestible (ALCH) consumes it, and `Spell.Cast` and `RemoteCast` cast a spell at their target: each applies the record's effect list (`effect_model_apply_records_v1`). An archetype 0 entry changes its actor value under the rules below; any other archetype changes nothing the model knows and leaves the actor value it names open. Without the other switches every change is left open with the switch it waits for. |
-| `--effect-duration-real` | An entry's `EFIT` duration is seconds of the run's real clock (`effect_duration_real_seconds_v1`). Without it an entry with a duration is open. |
-| `--effect-recover-modifier` | An archetype 0 entry whose magic effect has flag 0x2 moves the modifier layer by its magnitude at its start and back at its end (`effect_recover_modifier_layer_v1`). |
-| `--effect-rate-per-second` | An archetype 0 entry without flag 0x2 and with a duration changes its actor value by its magnitude every second (`effect_rate_per_second_v1`). |
-| `--effect-instant` | The same entry with duration 0 changes it once (`effect_instant_once_v1`). |
-| `--effect-change-layer damage\|modifier` | The layer of a rate or an instant change (`effect_change_damage_layer_v1`, `effect_change_modifier_layer_v1`). A rise on the damage layer restores damage, never below none; a fall adds damage. |
-| `--effect-change-layer-for AVIF damage\|modifier` | Repeated: the layer for one actor value, over the general one. |
-| `--effect-sign-detrimental` | Flag 0x4 negates the change (`effect_detrimental_negative_v1`). Without it an entry with the flag is open. |
-| `--effect-stack add\|refresh` | The same magic effect applied again to a target while active: a second instance, or the first ended (`effect_stack_add_v1`, `effect_stack_refresh_v1`). Without it the actor value is open. |
-| `--effect-order-record` | Two entries of one list on one actor value apply in stored order (`effect_list_record_order_v1`). Without it the actor value is open. |
-| `--effect-conditions-at-start` | An entry's conditions and its magic effect's own are evaluated once as it applies, run-on 0 the target, with the functions the engine answers (`effect_conditions_at_start_v1`). False skips the entry; undetermined leaves it and its actor value open, with the function and its reason. Without the switch an entry with conditions is open. |
-| `--effect-rads-cut-health` | The player's health is at most its base plus modifier less the rads actor value (`effect_rads_cut_max_health_v1`). Needs `--actor-value-role rads AVIF`. |
-| `--effect-addiction-seed SEED` | The addiction (`effect_addiction_chance_v1`): drawn with the declared source of the leveled lists (FNV-1a over the seed, the consumer, the ingestible, the draw's number and `addiction`, mixed by SplitMix64's finaliser, modulo 10^6) against the record's chance. Without a seed the addiction spell is open for the consumer. |
-| `--effect-natives` | `Actor.AddSpell`, `RemoveSpell` and `DispelSpell` change the model; `HasMagicEffect` and `HasSpell` are answered from it (`effect_natives_v1`). An answer the model leaves open falls to the other hosts, as before. |
-| `--effect-addspell-constant` | A spell `AddSpell` (or an addiction) gives stays until `RemoveSpell`, its flag 0x2 entries on the modifier layer for as long (`effect_addspell_constant_v1`). Needs `--effect-natives`. Without it an added spell's actor values are open. |
-| `--effect-start-spell-lists` | At the start an actor has exactly the spells of its base's and its race's `SPLO` and no other active effect (`effect_start_spell_lists_v1`). A templated base leaves it open. `cond_blockers` takes it too. |
-| `--cond-fn-214`, `--cond-fn-264` | Condition functions 214 (has a magic effect) and 264 (has a spell) from the model (`cond_fn_214_magic_effect_v1`, `cond_fn_264_spell_v1`); `cond_blockers` answers them from the start state. |
+| Switch | What it does | Status |
+| --- | --- | --- |
+| `--effects` | Turns the model on (needs `--actor-values`). `Actor.EquipItem` of an ingestible (ALCH) consumes it, and `Spell.Cast` and `RemoteCast` cast a spell at their target: each applies the record's effect list (`effect_model_apply_records_v1`). An archetype 0 entry changes its actor value under the rules below; any other archetype changes nothing the model knows and leaves the actor value it names open. Without the other switches every change is left open with the switch it waits for. On an actor other than the player it rests on `effect_other_actors_v1`, which the preset holds: the application leaves its actor values open. | EF1; other actors pending |
+| `--effect-duration-real` | An entry's `EFIT` duration is seconds of the run's real clock (`effect_duration_real_seconds_v1`). Without it an entry with a duration is open. | EF1 |
+| `--effect-recover-modifier` | An archetype 0 entry whose magic effect has flag 0x2 moves the modifier layer by its magnitude at its start and back at its end (`effect_recover_modifier_layer_v1`). | EF1 |
+| `--effect-rate-per-second` | An archetype 0 entry without flag 0x2 and with a duration changes its actor value by its magnitude every second (`effect_rate_per_second_v1`). | EF1 |
+| `--effect-instant` | The same entry with duration 0 changes it once (`effect_instant_once_v1`). | EF1 |
+| `--effect-layer-ef1` | The layer and sign EF1 measured, by the role the caller names: health and action points on the damage layer for a magnitude of zero or more (`effect_layer_damage_health_action_points_ef1_v1`); an instant rads entry with flag 0x4 raises rads on the modifier layer (`effect_layer_modifier_rads_ef1_v1`); an instant health entry with flag 0x4 lowers health (`effect_detrimental_health_negative_ef1_v1`). Anything else on these three is open, as is every other actor value's rate or instant change. | EF1 |
+| `--effect-change-layer damage\|modifier` | The layer of a rate or an instant change of any actor value (`effect_change_damage_layer_v1`, `effect_change_modifier_layer_v1`). A rise on the damage layer restores damage, never below none; a fall adds damage. | pending |
+| `--effect-change-layer-for AVIF damage\|modifier` | Repeated: the layer for one actor value, over the general one. | pending |
+| `--effect-sign-detrimental` | Flag 0x4 negates the change (`effect_detrimental_negative_v1`). Without it an entry with the flag is open (outside EF1's health case). | pending (part C) |
+| `--effect-stack-add` | The same magic effect from the same source applied again while active: a second instance, both run (`effect_stack_add_v1`). Without it the actor value is open. | EF1 |
+| `--effect-stack-other-source` | With `--effect-stack-add`: from another source too (`effect_stack_other_source_add_v1`). | pending (found after EF1's data) |
+| `--effect-stack add\|refresh` | Kept for old runs: add from any source (the other source's under its pending rule), or the first ended (`effect_stack_refresh_v1`, refuted by EF1: not the game's). | add EF1 and pending; refresh refuted |
+| `--effect-order-record` | Two entries of one list on one actor value apply in stored order (`effect_list_record_order_v1`). Without it the actor value is open. | pending (needs a test record) |
+| `--effect-conditions-continuous` | An entry's conditions and its magic effect's own are evaluated as it applies, run-on 0 the target, with the functions the engine answers: an instant applies when they hold and is skipped when false; a rate stays for its duration and runs only while its own conditions hold, read again at each native call the model sees and at each application (`effect_conditions_continuous_ef1_v1`). Undetermined leaves the actor value open with the function and its reason. A rate whose magic effect has conditions of its own and a modifier entry with conditions are open. | EF1 |
+| `--effect-conditions-at-start` | Kept for old runs: conditions read once as the entry applies (`effect_conditions_at_start_v1`). | refuted by EF1 |
+| `--effect-rads-cut-health` | The rads lower the player's maximum health and the damage comes off it: health is base plus modifier less rads less damage (`effect_rads_cut_max_health_v1`). Needs `--actor-value-role rads AVIF`; the preset leaves it off without that role. | EF1 |
+| `--effect-addiction-odds` | The odds actor value named by `--actor-value-role addiction-odds AVIF` rises by a dose's instant flag 0x4 entry and goes back to its base with an instant entry without the flag whose magnitude is at least the rise (the cure); `HasSpell` of the addiction spell is 0; whether a dose addicts is open: the addiction spell's effects open from the dose, the count actor value (`--actor-value-role addiction-count`) open from the end of the item's effects (`effect_addiction_odds_ef1_v1`). The preset leaves it off without the odds role. | EF1 |
+| `--effect-addiction-odds-fit SEED` | With `--effect-addiction-odds`: a dose addicts with chance odds before the dose / 65, clamped to 0 to 1, drawn by the declared source of the leveled lists (FNV-1a over the seed, the consumer, the ingestible, the draw's number and `addiction-odds`, mixed by SplitMix64's finaliser, modulo 10^6); addicted, the spell's effects are active and the count rises by 1 at the end of the item's effects (`effect_addiction_odds_fit_v1`). The cure's end of the addiction is not modelled. | pending (fitted after EF1's data) |
+| `--effect-addiction-seed SEED` | Kept for old runs: the record's chance (`effect_addiction_chance_v1`). | refuted by EF1 |
+| `--effect-natives` | `Actor.AddSpell`, `RemoveSpell` and `DispelSpell` change the model; `HasMagicEffect` and `HasSpell` are answered from it (`effect_natives_v1`). An answer the model leaves open falls to the other hosts, as before. | EF1 |
+| `--effect-addspell-types` | With `--effect-natives`: `AddSpell` of a spell whose `SPIT` word at byte 8 (our reading of its type) is 0 (plain) or 10 (an addiction) applies none of its entries, the spell held (`effect_addspell_plain_addiction_none_ef1_v1`); another type leaves its entries' actor values open. | EF1 |
+| `--effect-addspell-ability` | With `--effect-addspell-types`: a type 4 spell (an ability) applies until `RemoveSpell`, its flag 0x2 entries on the modifier layer (`effect_addspell_ability_applies_v1`). | pending (found after EF1's data) |
+| `--effect-addspell-constant` | Kept for old runs: every added spell stays until `RemoveSpell` (`effect_addspell_constant_v1`). Needs `--effect-natives`; excludes `--effect-addspell-types`. | refuted by EF1 |
+| `--effect-start-spell-lists` | The player and a placed actor whose base has no template have the spells of their base's and their race's `SPLO` (`effect_start_spell_lists_v1`): `HasSpell` and function 264 answer from them. Which magic effects are active then (the lists' unconditioned entries, no other) is `effect_start_effects_v1`, which the preset holds: `HasMagicEffect` and function 214 of an effect the run did not apply are left open under it. `cond_blockers` takes the switch too. | EF1; the effects pending |
+| `--cond-fn-214`, `--cond-fn-264` | Condition functions 214 (has a magic effect) and 264 (has a spell) from the model (`cond_fn_214_magic_effect_v1`, `cond_fn_264_spell_v1`); `cond_blockers` answers them from the start state. | EF1 |
 
 The changing natives return nothing to the run: the call is recorded as
 before, and the model changes beside it. Consuming does not change the
@@ -79,6 +89,7 @@ as far as the census supports it; every other byte is kept as stored.
 | SPEL, ENCH, ALCH | `CTDA` after `EFIT` | the entry's conditions | 373 ALCH, 211 ENCH and 362 SPEL entries |
 | ALCH | `ENIT` | 20 bytes: value, flags, the addiction SPEL, the chance f32, a sound | 352 ingestibles; 50 name a SPEL, 48 of them with a chance between 0 and 1 |
 | NPC_, RACE | `SPLO` | 4 bytes, a spell | every one |
+| SPEL | `SPIT` byte 8 | the type: the measuring repository's own reading for EF1 (0 a plain spell, 4 an ability, 10 an addiction); no published Fallout 4 page names it | not counted by the census; EF1's spells only |
 
 Numbers in this table are from [magic-effect-census.txt](magic-effect-census.txt).
 
@@ -119,9 +130,12 @@ records): the player, health 105 by E1 with 30 damage, takes chem A (Strength
 +2 for 10 s with flag 0x2; health 5 a second for 4 s) at 0, a radiation
 source (rads 10 a second for 3 s) at 2, chem B (Strength +3 for 6 s, addiction
 chance 0.5) at 5, every switch on. Strength reads 7, 10 from 5 s, 8 at 10 s, 5
-at 11 s; health 75, 80, 85, 90, then the rads cut takes it to 85 at 4 s and 75
-at 5 s; carry weight is open while Strength carries a modifier (E1 is measured
-without one). Without the stacking rule Strength is open from 5 s.
+at 11 s; health 75, 80, 85, then the rads come off its maximum (EF1's cut):
+80 at 3 s, 75 at 4 s and 65 from 5 s (105 less 10 damage less 30 rads); carry
+weight is open while Strength carries a modifier (E1 is measured without
+one). Without the stacking rule Strength is open from 5 s. The test turns
+the pending caller-named layers and stacking on to show them; the EF1 tests
+(`tests::ef1`) take EF1's own numbers.
 
 ## Counts with the model on
 
@@ -145,29 +159,59 @@ effect model with every switch above:
   model; 306 hold in both).
 - The quest-start test: 10 differences, before and after.
 
-## Measurement request
+## EF1
 
-Every row needs the AV1 snapshot harness (base, modifier and current value of
-each named actor value, read together) and a test plugin of our own whose
-ingestibles and spells carry one entry each with known magnitude and duration;
-the player in a quiet interior, no other effect active, health damaged by
-script where the row says so. Snapshots are timed on the real clock.
+EF1 (`patodois/osp-f4se-measure` at commit 2d63ed2,
+`results/ef1-windows-2026-12-06.json`, sha256
+`e06415e4fb3facb5acb2f7fb80608b68e88a6b1a6b0ad61147792b3e7543e419`;
+`docs/ef1.md`) measured the model on Windows 10 (game 1.10.163.0, F4SE
+0.6.23), parts A and B of 2026-12-06, with the game's own items and spells on
+a test save's player and, for the start spells, on placed actors. Each
+`supported` row of [hypotheses.tsv](hypotheses.tsv) cites its numbers.
 
-| Rule | The read that settles it | The situation it needs |
+| Rule | EF1 | In the model |
 | --- | --- | --- |
-| `effect_model_apply_records_v1` | Base, modifier and current value of the named actor value before and after consuming one archetype 0 ingestible, and one archetype 34 | the test plugin's ingestibles on the player |
-| `effect_duration_real_seconds_v1` | Snapshots every 0.5 s across a 10 s entry's end, at timescale 20 and at another timescale | the timescale global set by console between two runs |
-| `effect_recover_modifier_layer_v1` | An attribute's base, modifier and current value during and after a flag 0x2 entry | an attribute entry of +2 for 10 s |
-| `effect_rate_per_second_v1` | Health every 0.25 s during a healing entry of M for T s | health damaged by 50 first |
-| `effect_instant_once_v1` | Health just before and 0.1 s after a duration 0 healing entry | health damaged first |
-| `effect_change_damage_layer_v1`, `effect_change_modifier_layer_v1` | Which layer moved after a healing entry (damage falls, base and modifier stay?) and after a rads entry (modifier or base?); a healing entry at full health | as above, and a rads entry of known magnitude |
-| `effect_detrimental_negative_v1` | The value before and after a flag 0x4 entry of positive magnitude | a test magic effect with the flag |
-| `effect_stack_add_v1`, `effect_stack_refresh_v1` | The attribute every second after the same chem twice, 2 s apart | the attribute entry above |
-| `effect_list_record_order_v1` | Health after one ingestible with a damaging and a restoring entry, in both orders, from full health | two test ingestibles |
-| `effect_conditions_at_start_v1` | Whether an entry conditioned on health below a half starts when health falls below it during the duration | health damaged by script mid-duration |
-| `effect_rads_cut_max_health_v1` | Health's base, modifier and current value and the rads at rads 0, 100 and 500 (set by script), at full health and after damage | rads set by script |
-| `effect_addiction_chance_v1` | Addicted or not over 200 consumptions of a known-chance ingestible from a cured state, then whether repeated use raises it | a cure between draws |
-| `effect_natives_v1` | `HasMagicEffect` before, during and after a cast; `HasSpell` after `AddSpell` and `RemoveSpell` | a test script on the player |
-| `effect_addspell_constant_v1` | The attribute at 1, 6 and 30 s after `AddSpell` of a spell with a 5 s entry, then after `RemoveSpell` | the test script |
-| `effect_start_spell_lists_v1` | `HasSpell` on a sample of placed actors for each spell their base and race list and one they do not, after a new game | a new game, cells loaded |
-| `cond_fn_214_magic_effect_v1`, `cond_fn_264_spell_v1` | A stage log entry conditioned on each function, set before and during the effect (after `AddSpell`) | a test quest |
+| `effect_model_apply_records_v1` | confirmed: the records' magnitudes (40, 9, +1, +250) | measured on the player; other actors held (`effect_other_actors_v1`) |
+| `effect_rate_per_second_v1` | confirmed: slopes 3.9984 and 4.5031 a second, linear | measured |
+| `effect_duration_real_seconds_v1` | confirmed: a 10 s entry ends at 10.373 s and 10.3595 s at timescales 20 and 40 | measured |
+| `effect_change_damage_layer_v1` | confirmed for health and action points | `effect_layer_damage_health_action_points_ef1_v1`; the caller-named form stays pending |
+| `effect_recover_modifier_layer_v1` | confirmed: +1 from 0.4 s, back after; +250 | measured |
+| `effect_instant_once_v1` | confirmed: +9 within 0.34 s | measured |
+| `effect_change_modifier_layer_v1` | confirmed for rads (+12, +7, +4, the base fixed) | `effect_layer_modifier_rads_ef1_v1`; the caller-named form stays pending |
+| `effect_detrimental_negative_v1` | held: health negated (+30 took 30); an attribute starting at 1 did not move | health in `effect_detrimental_health_negative_ef1_v1`; attributes wait for part C |
+| `effect_stack_add_v1` | confirmed: the same item twice 80 (refresh 48.89), the same spell twice +2 | measured for the same source; another source pending |
+| `effect_stack_refresh_v1` | corrected: no refresh | refuted |
+| `effect_conditions_at_start_v1` | corrected: read during the effect (27.006 against 20; 22.992 against 30) | refuted; `effect_conditions_continuous_ef1_v1` |
+| `effect_rads_cut_max_health_v1` | confirmed: 900 at 100 rads, 850 with 50 damage; 500, 450; 1000 at 0 | measured; the engine's smaller-of-two reading (900 with the damage) is corrected to the cut EF1 fitted |
+| `effect_natives_v1` | confirmed | measured |
+| `effect_addspell_constant_v1` | corrected: a plain spell and an addiction spell apply nothing | refuted; `effect_addspell_plain_addiction_none_ef1_v1`; abilities pending |
+| `effect_start_spell_lists_v1` | confirmed for placed actors and the player | `HasSpell` measured; the effects active at the start pending (`effect_start_effects_v1`) |
+| `cond_fn_214_magic_effect_v1`, `cond_fn_264_spell_v1` | confirmed (0, 1; 0, 1, 0) | measured |
+| `effect_addiction_chance_v1` | corrected: 0 of 300 at the record's 0.1; the odds actor value governs it (-70 at rest, +25 a dose, reset by the cure) | refuted; `effect_addiction_odds_ef1_v1`; the fit p = odds / 65 pending |
+| `effect_list_record_order_v1` | held: no game record shows it | pending |
+
+Not covered by EF1, and so open or held: actors other than the player
+(except the start lists); a negative magnitude on health or action points;
+flag 0x4 on action points, attributes and other actor values; rads entries
+without flag 0x4 or with a duration; a modifier entry with conditions and a
+rate whose magic effect has conditions of its own; abilities given by
+`AddSpell`; whether a dose addicts; a new game's actors and templated bases
+for the start lists; which effects are active at the start.
+
+Found after EF1's data and not judged, each pending behind its switch: the
+attribute floor at 1 (not in the model at all), abilities applying through
+`AddSpell`, stacking from another source, and the addiction fit.
+
+Not judged in the rads rule: in EF1's own console batches a restoreav took
+rads that entries had raised (7, 4) back to 0, which a modifier would not
+do. The preset holds the script `RestoreValue` (`av_natives_store_v1`), so no
+run answers from it; the next measurement checks it.
+
+## Next measurement
+
+- Part C (attributes at 5): `effect_detrimental_negative_v1` on attributes,
+  the floor, and abilities through `AddSpell`.
+- Part D (the addiction fit named beforehand): `effect_addiction_odds_fit_v1`.
+- The rads layer: a console modav and a restoreav on rads after a rads entry.
+- `effect_list_record_order_v1` needs a test record, which only a plugin of
+  ours can carry; none may load in the measuring game.

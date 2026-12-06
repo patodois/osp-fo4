@@ -33,8 +33,10 @@
 //!
 //! With `--effect-start-spell-lists` (and `--cond-fn-214`, `--cond-fn-264`),
 //! functions 214 and 264 read the spells an actor has at the start of a new
-//! game (`fo4_vm::effects::start_state`, pending): its base's and its race's
-//! `SPLO` lists, no other effect active.
+//! game (`fo4_vm::effects::start_state`): its base's and its race's `SPLO`
+//! lists (function 264, EF1 for the player and placed actors) and their
+//! entries' effects, no other effect active (function 214, pending
+//! `effect_start_effects_v1`).
 //!
 //! With `--inventories`, function 47 is read from the inventory model at
 //! the start of a new game (`fo4_vm::invstore`), the levels of leveled
@@ -570,7 +572,7 @@ fn run() -> Result<(), E> {
         }
     }
     if effect_start {
-        out.push_str("# functions 214 and 264: the spells of the base's and the race's SPLO lists at the start, no other effect active (--effect-start-spell-lists, pending)\n");
+        out.push_str("# functions 214 and 264: the spells of the base's and the race's SPLO lists at the start (264, EF1), their entries' effects and no other active (214, pending effect_start_effects_v1) (--effect-start-spell-lists)\n");
     }
     if dead_at_start_flag {
         out.push_str("# function 46: a placed actor with record flag 0x200 dead at the start (--damage-dead-at-start-flag, DM1)\n");

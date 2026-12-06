@@ -169,7 +169,7 @@ pub const XESP_BIT1: &str = "xesp_flag_bit1_not_presence_v1";
 pub const XESP_PROPAGATES: &str = "xesp_script_change_propagates_v1";
 
 /// Every rule above.
-pub const ALL: [&str; 303] = [
+pub const ALL: [&str; 293] = [
     ARITHMETIC,
     COMPARE,
     NOT_COPY_CAST,
@@ -427,25 +427,15 @@ pub const ALL: [&str; 303] = [
     DAMAGE_PLAYER_SHOT_FACTOR_TWO,
     DAMAGE_RADIATION_RADS,
     DAMAGE_DEATH_BY_HIT,
-    EFFECT_MODEL,
-    EFFECT_DURATION_REAL,
-    EFFECT_RECOVER_MODIFIER,
-    EFFECT_RATE,
-    EFFECT_INSTANT,
     EFFECT_LAYER_DAMAGE,
     EFFECT_LAYER_MODIFIER,
     EFFECT_SIGN_DETRIMENTAL,
-    EFFECT_STACK_ADD,
-    EFFECT_STACK_REFRESH,
     EFFECT_ORDER_RECORD,
-    EFFECT_CONDITIONS_AT_START,
-    EFFECT_RADS_CUT,
-    EFFECT_ADDICTION_CHANCE,
-    EFFECT_NATIVES,
-    EFFECT_ADDSPELL_CONSTANT,
-    EFFECT_START_SPELL_LISTS,
-    COND_FN_214_MAGIC_EFFECT,
-    COND_FN_264_SPELL,
+    EFFECT_START_EFFECTS,
+    EFFECT_OTHER_ACTORS,
+    EFFECT_STACK_OTHER_SOURCE,
+    EFFECT_ADDSPELL_ABILITY,
+    EFFECT_ADDICTION_ODDS_FIT,
     INVENTORY_WEAPON_AMMO_TWO_DRAWS,
     INVENTORY_WEAPON_AMMO_ACTOR_OWN,
     INVENTORY_WEAPON_AMMO_USE_ALL_UNTEMPLATED,
@@ -478,11 +468,11 @@ pub const ALL: [&str; 303] = [
 /// The rules of E1 and AV1 (`supported`: measured in the running game and
 /// published by the measuring repository, results/e1-windows-2026-12-05.json
 /// at commit 99a1348 and results/av1-windows-2026-12-05.json at commit
-/// a156b5d), of IT1, E2, C1, AL1, DM1 and AM1 (`MEASURED_IT1`,
+/// a156b5d), of IT1, E2, C1, AL1, DM1, AM1 and EF1 (`MEASURED_IT1`,
 /// `MEASURED_E2`, `MEASURED_C1`, `MEASURED_AL1`, `MEASURED_DM1`,
-/// `MEASURED_AM1`), kept apart
+/// `MEASURED_AM1`, `MEASURED_EF1`), kept apart
 /// from [`ALL`], whose rules are pending.
-pub const MEASURED: [&str; 51] = [
+pub const MEASURED: [&str; 68] = [
     AV_PLAYER_HEALTH_E1,
     AV_PLAYER_ACTION_POINTS_E1,
     AV_PLAYER_CARRY_WEIGHT_E1,
@@ -534,6 +524,47 @@ pub const MEASURED: [&str; 51] = [
     INVENTORY_WEAPON_AMMO_DIRECT_ONE_DRAW_AM1,
     INVENTORY_WEAPON_AMMO_LISTED_TWO_DRAWS_AM1,
     INVENTORY_MAX_COUNT_FIRST_GAVE_AM1,
+    EFFECT_MODEL,
+    EFFECT_DURATION_REAL,
+    EFFECT_RECOVER_MODIFIER,
+    EFFECT_RATE,
+    EFFECT_INSTANT,
+    EFFECT_LAYER_DAMAGE_EF1,
+    EFFECT_LAYER_RADS_EF1,
+    EFFECT_SIGN_HEALTH_EF1,
+    EFFECT_STACK_ADD,
+    EFFECT_CONDITIONS_CONTINUOUS_EF1,
+    EFFECT_RADS_CUT,
+    EFFECT_NATIVES,
+    EFFECT_ADDSPELL_NONE_EF1,
+    EFFECT_ADDICTION_ODDS_EF1,
+    EFFECT_START_SPELL_LISTS,
+    COND_FN_214_MAGIC_EFFECT,
+    COND_FN_264_SPELL,
+];
+
+/// The rules of [`MEASURED`] that EF1 measured
+/// (results/ef1-windows-2026-12-06.json of the measuring repository at
+/// commit 2d63ed2), each within the cases it covered (`spec/hypotheses.tsv`
+/// names them).
+pub const MEASURED_EF1: [&str; 17] = [
+    EFFECT_MODEL,
+    EFFECT_DURATION_REAL,
+    EFFECT_RECOVER_MODIFIER,
+    EFFECT_RATE,
+    EFFECT_INSTANT,
+    EFFECT_LAYER_DAMAGE_EF1,
+    EFFECT_LAYER_RADS_EF1,
+    EFFECT_SIGN_HEALTH_EF1,
+    EFFECT_STACK_ADD,
+    EFFECT_CONDITIONS_CONTINUOUS_EF1,
+    EFFECT_RADS_CUT,
+    EFFECT_NATIVES,
+    EFFECT_ADDSPELL_NONE_EF1,
+    EFFECT_ADDICTION_ODDS_EF1,
+    EFFECT_START_SPELL_LISTS,
+    COND_FN_214_MAGIC_EFFECT,
+    COND_FN_264_SPELL,
 ];
 
 /// The rules of [`MEASURED`] that AM1 measured
@@ -1526,81 +1557,185 @@ pub const AV_NPC_ACTION_POINTS_DM1: &str = "av_npc_action_points_dm1_v1";
 /// DM1 (`--av-npc-derived-dm1`): an actor's (not the player's) carry weight
 /// is its listed sum plus 200 plus 10 x its Strength.
 pub const AV_NPC_CARRY_WEIGHT_DM1: &str = "av_npc_carry_weight_dm1_v1";
-/// Pending (`--effects`): consuming an ingestible (`Actor.EquipItem` of an
+/// EF1 (`--effects`): consuming an ingestible (`Actor.EquipItem` of an
 /// ALCH) or casting a spell at a target (`Spell.Cast`, `RemoteCast`)
 /// applies its effect list (`EFID`, `EFIT`) to the target in the model,
 /// each entry with the record's magnitude and duration; a magic effect of
 /// archetype 0 (fopdoc's FNV "Value Modifier") changes its `DATA` actor
 /// value, any other archetype changes nothing the model knows and leaves
-/// the actor value it names open.
+/// the actor value it names open. EF1 measured it on the player, by the
+/// console's equipitem and cast (totals 40, 9, +1 and +250 as the records
+/// give); applications to other actors rest on `EFFECT_OTHER_ACTORS`.
 pub const EFFECT_MODEL: &str = "effect_model_apply_records_v1";
-/// Pending (`--effect-duration-real`): an entry's `EFIT` duration is
-/// seconds of the run's real clock from the moment it applies.
+/// EF1 (`--effect-duration-real`): an entry's `EFIT` duration is seconds
+/// of the run's real clock from the moment it applies (ends at 10.37 s and
+/// 10.36 s for a 10 s entry at timescales 20 and 40, ratio 1.0013; the
+/// spell's 7 s entry ended at 7.31 s). EF1 reported, without judging it,
+/// that time with the game paused does not count; the run's real clock has
+/// no pause.
 pub const EFFECT_DURATION_REAL: &str = "effect_duration_real_seconds_v1";
-/// Pending (`--effect-recover-modifier`): an archetype 0 entry whose magic
+/// EF1 (`--effect-recover-modifier`): an archetype 0 entry whose magic
 /// effect carries flag 0x2 (fopdoc's FNV "Recover") with a duration moves
 /// the modifier layer by its signed magnitude at its start and back at its
-/// end.
+/// end (+1 from 0.4 s, held, back to 0 after; +250). Measured on a speed
+/// and a resistance entry; flag 0x2 with flag 0x4 is not covered.
 pub const EFFECT_RECOVER_MODIFIER: &str = "effect_recover_modifier_layer_v1";
-/// Pending (`--effect-rate-per-second`): an archetype 0 entry without flag
-/// 0x2 and with a duration changes its actor value by its signed magnitude
-/// every second of its duration, on the layer the caller names.
+/// EF1 (`--effect-rate-per-second`): an archetype 0 entry without flag 0x2
+/// and with a duration changes its actor value by its signed magnitude
+/// every second of its duration (slopes 3.9984 and 4.5031 a second for 4
+/// and 4.5, linear, no jump), on the layer of `EFFECT_LAYER_DAMAGE_EF1`.
 pub const EFFECT_RATE: &str = "effect_rate_per_second_v1";
-/// Pending (`--effect-instant`): an archetype 0 entry without flag 0x2 and
-/// with duration 0 changes its actor value once by its signed magnitude,
-/// on the layer the caller names.
+/// EF1 (`--effect-instant`): an archetype 0 entry without flag 0x2 and
+/// with duration 0 changes its actor value once by its signed magnitude
+/// (+9 within one read, 0.34 s), on the layer of the EF1 layer rules.
 pub const EFFECT_INSTANT: &str = "effect_instant_once_v1";
 /// Pending (`--effect-change-layer damage`, or per actor value with
-/// `--effect-change-layer-for`): a rate or instant change is the damage
-/// layer's (a rise restores damage, never below none; a fall is damage).
+/// `--effect-change-layer-for`): a rate or instant change of any actor
+/// value the caller names is the damage layer's (a rise restores damage,
+/// never below none; a fall is damage). EF1 measured health and action
+/// points only: `EFFECT_LAYER_DAMAGE_EF1`.
 pub const EFFECT_LAYER_DAMAGE: &str = "effect_change_damage_layer_v1";
-/// Pending (`--effect-change-layer modifier`, or per actor value): a rate or
-/// instant change moves the modifier layer.
+/// Pending (`--effect-change-layer modifier`, or per actor value): a rate
+/// or instant change of any actor value the caller names moves the
+/// modifier layer. EF1 measured rads only: `EFFECT_LAYER_RADS_EF1`.
 pub const EFFECT_LAYER_MODIFIER: &str = "effect_change_modifier_layer_v1";
+/// EF1 (`--effect-layer-ef1`): a rate or instant change of a health or
+/// action-points entry (the roles the caller names), with a magnitude of
+/// zero or more, restores damage, never above the maximum (heal and
+/// action-point entries at full changed nothing; totals 40 and 45 from
+/// damage). A negative magnitude, and an action-points entry with flag
+/// 0x4, are not covered (left open).
+pub const EFFECT_LAYER_DAMAGE_EF1: &str = "effect_layer_damage_health_action_points_ef1_v1";
+/// EF1 (`--effect-layer-ef1`): an instant rads entry (the role the caller
+/// names) with flag 0x4 and a positive magnitude raises the rads value by
+/// it on the modifier layer, the base fixed (+12, +7, +4). A rads entry
+/// without flag 0x4 (a lowering item) and one with a duration are not
+/// covered (left open). Not judged: a console RestoreValue took such rads
+/// back to 0 in EF1's own batches, which a modifier would not do; the
+/// preset holds the script RestoreValue (`av_natives_store_v1`).
+pub const EFFECT_LAYER_RADS_EF1: &str = "effect_layer_modifier_rads_ef1_v1";
+/// EF1 (`--effect-layer-ef1`): an instant health entry whose magic effect
+/// carries flag 0x4 lowers health by its stored positive magnitude (+30
+/// stored, 30 taken). Health only: the sign on other actor values is
+/// `EFFECT_SIGN_DETRIMENTAL`'s, pending.
+pub const EFFECT_SIGN_HEALTH_EF1: &str = "effect_detrimental_health_negative_ef1_v1";
 /// Pending (`--effect-sign-detrimental`): an entry's change is its
 /// magnitude, negated when the magic effect carries flag 0x4 (fopdoc's FNV
-/// "Detrimental").
+/// "Detrimental"). EF1 saw it on health (`EFFECT_SIGN_HEALTH_EF1`), not on
+/// rads (they rise), and could not see it on an attribute that started at
+/// 1 (no change); its part C, with the attribute at 5, decides.
 pub const EFFECT_SIGN_DETRIMENTAL: &str = "effect_detrimental_negative_v1";
-/// Pending (`--effect-stack add`): the same magic effect applied again to
-/// a target while active adds a second instance; both run.
+/// EF1 (`--effect-stack-add`, or `--effect-stack add`): the same magic
+/// effect from the same source (the same ingestible or spell) applied again
+/// while active adds a second instance; both run (the same item twice:
+/// total 80, slope 8.0008, end 12.23 s for the second at 2.22 s, where
+/// refresh gives 48.89; the same spell twice: +2). Another source with the
+/// same magic effect: `EFFECT_STACK_OTHER_SOURCE`.
 pub const EFFECT_STACK_ADD: &str = "effect_stack_add_v1";
-/// Pending (`--effect-stack refresh`): the same magic effect applied again
-/// while active ends the first instance and starts the new one.
+/// Pending (`--effect-stack-other-source`, and `--effect-stack add`): the
+/// same magic effect from another source applied while active adds too.
+/// EF1 reported it (two items with one magic effect: 150, both), outside
+/// its decision rules.
+pub const EFFECT_STACK_OTHER_SOURCE: &str = "effect_stack_other_source_add_v1";
+/// Refuted by EF1 (`--effect-stack refresh`, kept for old runs): the same
+/// magic effect applied again while active ends the first instance and
+/// starts the new one. EF1: the same item twice gave 80 and the same spell
+/// twice +2, where refresh gives 48.89 and +1.
 pub const EFFECT_STACK_REFRESH: &str = "effect_stack_refresh_v1";
 /// Pending (`--effect-order-record`): the entries of one list apply in
 /// stored order (it decides the result only where two change one actor
-/// value).
+/// value). EF1 could not measure it: no list of the game's records has two
+/// entries whose order changes a result.
 pub const EFFECT_ORDER_RECORD: &str = "effect_list_record_order_v1";
-/// Pending (`--effect-conditions-at-start`): an entry's conditions and its
-/// magic effect's own are evaluated once, as it applies, with run-on 0 the
-/// target; false skips the entry, undetermined leaves it undetermined.
+/// Refuted by EF1 (`--effect-conditions-at-start`, kept for old runs): an
+/// entry's conditions and its magic effect's own are evaluated once, as it
+/// applies. EF1: an entry's conditions are read during the effect (27.006
+/// against 20 once, 22.992 against 30).
 pub const EFFECT_CONDITIONS_AT_START: &str = "effect_conditions_at_start_v1";
-/// Pending (`--effect-rads-cut-health`): the player's health is at most its
-/// maximum (base plus modifier) less the rads actor value the caller names.
+/// EF1 (`--effect-conditions-continuous`): an entry's own conditions
+/// (after its `EFIT`), with run-on 0 the target, are read throughout a
+/// rate entry: the rate runs while they hold (slopes 2.001 then 3.003 when
+/// the second entry's condition came true at 3.08 s, total 27.006 against
+/// 26.925 continuous; 3.010 then 2.002 and 22.992 the other way). The model
+/// re-reads them at each native call it sees and at each application;
+/// an instant entry is read as it applies. Not covered (left open): a rate
+/// whose magic effect has conditions of its own, and a modifier entry with
+/// conditions.
+pub const EFFECT_CONDITIONS_CONTINUOUS_EF1: &str = "effect_conditions_continuous_ef1_v1";
+/// EF1 (`--effect-rads-cut-health`): the rads actor value the caller
+/// names lowers the player's maximum health (base plus modifier) and the
+/// damage is taken from there: health is base plus modifier less rads less
+/// damage (900 at 100 rads and 850 with 50 damage on top; 500 and 450 at
+/// 500; 1000 at 0). The pending form before EF1 took the smaller of the
+/// two, which gives 900 with the damage.
 pub const EFFECT_RADS_CUT: &str = "effect_rads_cut_max_health_v1";
-/// Pending (`--effect-addiction-seed`): consuming an ingestible whose
-/// `ENIT` names an addiction spell addicts the consumer with the f32
-/// chance at byte 12, drawn by the caller's declared source.
+/// Refuted by EF1 (`--effect-addiction-seed`, kept for old runs): consuming
+/// an ingestible whose `ENIT` names an addiction spell addicts the consumer
+/// with the f32 chance at byte 12. EF1: 0 of 300 fresh doses at the
+/// record's 0.1 (interval 0 to 0.025); the odds actor value governs it
+/// (`EFFECT_ADDICTION_ODDS_EF1`).
 pub const EFFECT_ADDICTION_CHANCE: &str = "effect_addiction_chance_v1";
-/// Pending (`--effect-natives`): `Actor.AddSpell`, `RemoveSpell` and
-/// `DispelSpell` change the model; `HasMagicEffect` and
-/// `HasSpell` are answered from it.
+/// EF1 (`--effect-addiction-odds`, with the odds actor value the caller
+/// names): the addictive item's instant odds entry (flag 0x4) raises the
+/// odds by its magnitude (+25 a dose), the cure's instant odds entry
+/// without flag 0x4 and a magnitude above the rise brings it back to its
+/// base (-70 after each of 325 cures); `HasSpell` of the addiction spell
+/// is 0 (addicted or not); whether a dose addicts is left open (the
+/// addiction spell's effects open, the count actor value the caller names
+/// open from the end of the item's effects, where EF1 saw it rise).
+pub const EFFECT_ADDICTION_ODDS_EF1: &str = "effect_addiction_odds_ef1_v1";
+/// Pending (`--effect-addiction-odds-fit SEED`), fitted after EF1's data,
+/// not judged: a dose addicts with chance odds-before-the-dose / 65,
+/// clamped to 0 to 1, drawn by the declared source with the caller's seed;
+/// addicted, the addiction spell's effects are active from the dose (its
+/// archetype 0 entries' actor values open) and the count actor value rises
+/// by 1 at the end of the item's effects. A part D with the fit named
+/// beforehand judges it. The cure's ending of the addiction is not
+/// modelled.
+pub const EFFECT_ADDICTION_ODDS_FIT: &str = "effect_addiction_odds_fit_v1";
+/// EF1 (`--effect-natives`): `Actor.AddSpell`, `RemoveSpell` and
+/// `DispelSpell` change the model; `HasMagicEffect` and `HasSpell` are
+/// answered from it (HasMagicEffect 0, 1, 0 around a cast; HasSpell 0
+/// under a cast; AddSpell then HasSpell 1, RemoveSpell then 0).
 pub const EFFECT_NATIVES: &str = "effect_natives_v1";
-/// Pending (with `--effect-natives`): a spell `AddSpell` adds stays on until
-/// `RemoveSpell`, its archetype 0 entries with flag 0x2 moving the modifier
-/// layer for as long, whatever their duration.
+/// Refuted by EF1 (`--effect-addspell-constant`, kept for old runs): a
+/// spell `AddSpell` adds stays on until `RemoveSpell`, its archetype 0
+/// entries with flag 0x2 moving the modifier layer for as long. EF1: a
+/// plain spell (30 s) and an addiction-type spell (count 0) applied
+/// nothing.
 pub const EFFECT_ADDSPELL_CONSTANT: &str = "effect_addspell_constant_v1";
-/// Pending (`--effect-start-spell-lists`): at the start of a run an actor
-/// has exactly the spells its base and its race list (`SPLO`) and their
-/// effects; no other effect is active.
+/// EF1 (`--effect-addspell-types`, with `--effect-natives`): `AddSpell` of
+/// a spell whose `SPIT` type word (`fo4_plugin::effects::SPELL_TYPE_AT`)
+/// is 0 (a plain spell) or 10 (an addiction) applies none of its entries;
+/// the spell is held (HasSpell 1). Other types are left open.
+pub const EFFECT_ADDSPELL_NONE_EF1: &str = "effect_addspell_plain_addiction_none_ef1_v1";
+/// Pending (`--effect-addspell-ability`, with `--effect-addspell-types`),
+/// found after EF1's data: `AddSpell` of a type 4 spell (an ability)
+/// applies its entries until `RemoveSpell`, its flag 0x2 entries on the
+/// modifier layer. EF1 reported charisma +1 from one ability, outside its
+/// decision rules.
+pub const EFFECT_ADDSPELL_ABILITY: &str = "effect_addspell_ability_applies_v1";
+/// EF1 (`--effect-start-spell-lists`): the player and a placed actor whose
+/// base has no template have the spells of their base's and their race's
+/// `SPLO` lists (`HasSpell` 1 for each listed spell: the player 1, four
+/// actors 2, 2, 4, 3; 0 for each control: 2, 2, 1, 0, 1). Read on a test
+/// save's player and on placed actors, not on a new game's.
 pub const EFFECT_START_SPELL_LISTS: &str = "effect_start_spell_lists_v1";
-/// Pending (`--cond-fn-214`): function 214 (its first parameter a MGEF in
+/// Pending (with `--effect-start-spell-lists`): an actor's active magic
+/// effects at the start are those of its start spells' entries without
+/// conditions, and no other. EF1 measured `HasSpell` of the lists, not
+/// which effects are active.
+pub const EFFECT_START_EFFECTS: &str = "effect_start_effects_v1";
+/// Pending (with `--effects`): effects apply to an actor other than the
+/// player as they do to the player. EF1 applied them to the player only.
+pub const EFFECT_OTHER_ACTORS: &str = "effect_other_actors_v1";
+/// EF1 (`--cond-fn-214`): function 214 (its first parameter a MGEF in
 /// every condition of the census) is 1 while the subject has that magic
-/// effect active in the model.
+/// effect active in the model (0 before a cast, 1 during).
 pub const COND_FN_214_MAGIC_EFFECT: &str = "cond_fn_214_magic_effect_v1";
-/// Pending (`--cond-fn-264`): function 264 (its first parameter a SPEL in
+/// EF1 (`--cond-fn-264`): function 264 (its first parameter a SPEL in
 /// every condition of the census) is 1 while the subject has that spell in
-/// the model.
+/// the model (0, 1, 0 around AddSpell and RemoveSpell).
 pub const COND_FN_264_SPELL: &str = "cond_fn_264_spell_v1";
 
 /// C1 (`--cond-place-current`, with `--cond-fn-67` or `--cond-fn-359`):

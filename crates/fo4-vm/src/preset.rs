@@ -81,6 +81,7 @@ const C1: &str = "C1 readings";
 const BASES: &str = "base readings";
 const SEARCH: &str = "alias search";
 const QUESTS: &str = "quest starts and globals";
+const EFFECTS: &str = "effects";
 
 /// Every switch the preset reads. A test keeps it whole against the
 /// models' own tables (`invstore`, `damage`, `cond`).
@@ -421,9 +422,14 @@ pub const ENTRIES: &[Entry] = &[
         "--cond-fn-214",
         STATE,
         &[rules::COND_FN_214_MAGIC_EFFECT],
-        &[],
+        &["--effects"],
     ),
-    e("--cond-fn-264", STATE, &[rules::COND_FN_264_SPELL], &[]),
+    e(
+        "--cond-fn-264",
+        STATE,
+        &[rules::COND_FN_264_SPELL],
+        &["--effects"],
+    ),
     e(
         "--cond-fn-391",
         STATE,
@@ -539,6 +545,98 @@ pub const ENTRIES: &[Entry] = &[
         &[rules::ALIAS_ALLOW_DISABLED],
         &["--alias-match-conditions"],
     ),
+    // EF1's effect model (`crate::effects`). Its switches not listed here
+    // (the caller-named layers, the sign elsewhere than health, the list's
+    // order, the other source's stacking, the ability's AddSpell, the
+    // addiction fit and the refuted forms) stay refused beside the preset.
+    e(
+        "--effects",
+        EFFECTS,
+        &[rules::EFFECT_MODEL, rules::EFFECT_OTHER_ACTORS],
+        &["--actor-values"],
+    ),
+    e(
+        "--effect-duration-real",
+        EFFECTS,
+        &[rules::EFFECT_DURATION_REAL],
+        &["--effects"],
+    ),
+    e(
+        "--effect-recover-modifier",
+        EFFECTS,
+        &[rules::EFFECT_RECOVER_MODIFIER],
+        &["--effects"],
+    ),
+    e(
+        "--effect-rate-per-second",
+        EFFECTS,
+        &[rules::EFFECT_RATE],
+        &["--effects"],
+    ),
+    e(
+        "--effect-instant",
+        EFFECTS,
+        &[rules::EFFECT_INSTANT],
+        &["--effects"],
+    ),
+    e(
+        "--effect-layer-ef1",
+        EFFECTS,
+        &[
+            rules::EFFECT_LAYER_DAMAGE_EF1,
+            rules::EFFECT_LAYER_RADS_EF1,
+            rules::EFFECT_SIGN_HEALTH_EF1,
+        ],
+        &["--effects"],
+    ),
+    e(
+        "--effect-stack-add",
+        EFFECTS,
+        &[rules::EFFECT_STACK_ADD],
+        &["--effects"],
+    ),
+    e(
+        "--effect-conditions-continuous",
+        EFFECTS,
+        &[rules::EFFECT_CONDITIONS_CONTINUOUS_EF1],
+        &["--effects"],
+    ),
+    Entry {
+        local: &["--actor-value-role rads"],
+        ..e(
+            "--effect-rads-cut-health",
+            EFFECTS,
+            &[rules::EFFECT_RADS_CUT],
+            &["--effects"],
+        )
+    },
+    Entry {
+        local: &["--actor-value-role addiction-odds"],
+        ..e(
+            "--effect-addiction-odds",
+            EFFECTS,
+            &[rules::EFFECT_ADDICTION_ODDS_EF1],
+            &["--effects", "--effect-instant"],
+        )
+    },
+    e(
+        "--effect-natives",
+        EFFECTS,
+        &[rules::EFFECT_NATIVES],
+        &["--effects"],
+    ),
+    e(
+        "--effect-addspell-types",
+        EFFECTS,
+        &[rules::EFFECT_ADDSPELL_NONE_EF1],
+        &["--effect-natives"],
+    ),
+    e(
+        "--effect-start-spell-lists",
+        EFFECTS,
+        &[rules::EFFECT_START_SPELL_LISTS, rules::EFFECT_START_EFFECTS],
+        &["--effects"],
+    ),
     // AL1's quest starts and globals (`crate::quest`, `crate::runstate`).
     e(
         "--quest-start-event-refused",
@@ -554,9 +652,10 @@ pub const ENTRIES: &[Entry] = &[
     ),
 ];
 
-/// Switch families whose every rule is pending (the effect and perk
-/// models, `crate::effects`, `crate::perks`): refused beside the preset. A
-/// test checks that every registry rule of theirs is still pending.
+/// Switch families refused beside the preset unless [`ENTRIES`] lists the
+/// switch: the effect model's (`crate::effects`; EF1 measured some, listed
+/// above) and the perk model's (`crate::perks`), whose every rule is
+/// pending (a test checks it).
 pub const PENDING_FAMILIES: [&str; 4] = ["--effect", "--perk-", "--perks", "--set-perk"];
 
 /// The registry's `supported` rules no switch turns on: the drawing side's
@@ -682,6 +781,9 @@ fn roles_given(a: &[String]) -> bool {
 fn local_given(a: &[String], what: &str) -> bool {
     if what == "--actor-value-role" {
         roles_given(a)
+    } else if let Some(role) = what.strip_prefix("--actor-value-role ") {
+        a.windows(2)
+            .any(|w| w[0] == "--actor-value-role" && w[1] == role)
     } else {
         a.iter().any(|x| x == what)
     }
@@ -944,7 +1046,10 @@ mod tests {
     /// (synthetic records).
     fn locals() -> Vec<String> {
         let mut a: Vec<String> = vec!["--player-base".into(), "PlayerBase".into()];
-        for r in crate::avstore::Role::ALL {
+        for r in crate::avstore::Role::ALL.into_iter().chain([
+            crate::avstore::Role::Rads,
+            crate::avstore::Role::AddictionOdds,
+        ]) {
             a.push("--actor-value-role".into());
             a.push(r.word().into());
             a.push("test.esm:00000A01".into());
@@ -1045,10 +1150,21 @@ mod tests {
                 );
             }
         }
-        // The families refused whole are still wholly pending.
+        // The perk family, refused whole, is still wholly pending; the
+        // effect family's measured rules all have their entry (the test
+        // above), and every switch of the family without one turns on only
+        // pending or refuted rules.
         for (r, s) in registry() {
-            if r.starts_with("perk_") || r.starts_with("effect_") {
+            if r.starts_with("perk_") {
                 assert_ne!(s, "supported", "{r} is measured: give its switch an entry");
+            }
+        }
+        for f in crate::effects::SWITCHES {
+            if entry(f).is_none() {
+                assert!(
+                    f.starts_with("--effect"),
+                    "{f} is outside the refused family"
+                );
             }
         }
     }
@@ -1067,7 +1183,12 @@ mod tests {
             "--item-equip-settle",
             "--damage-armour",
             "--cond-fn-45",
-            "--effects",
+            "--effect-order-record",
+            "--effect-sign-detrimental",
+            "--effect-stack-other-source",
+            "--effect-addspell-ability",
+            "--effect-conditions-at-start",
+            "--effect-addiction-odds-fit",
             "--perks",
             "--perk-xp-gain",
             "--av-npc-attributes-plus-four",
@@ -1116,5 +1237,56 @@ mod tests {
             assert!(supported(r));
         }
         assert!(m.lines()[0].starts_with("MEASURED preset"));
+    }
+
+    #[test]
+    fn ef1s_effect_switches_are_on_and_their_untested_parts_held() {
+        let mut a = locals();
+        a.push(FLAG.into());
+        let m = Measured::expand(&mut a).unwrap().unwrap();
+        for f in [
+            "--effects",
+            "--effect-duration-real",
+            "--effect-recover-modifier",
+            "--effect-rate-per-second",
+            "--effect-instant",
+            "--effect-layer-ef1",
+            "--effect-stack-add",
+            "--effect-conditions-continuous",
+            "--effect-rads-cut-health",
+            "--effect-addiction-odds",
+            "--effect-natives",
+            "--effect-addspell-types",
+            "--effect-start-spell-lists",
+            "--cond-fn-214",
+            "--cond-fn-264",
+        ] {
+            assert!(a.iter().any(|x| x == f), "{f} not on");
+        }
+        for r in rules::MEASURED_EF1 {
+            assert!(m.rules_on.iter().any(|(_, x)| *x == r), "{r} not on");
+        }
+        assert!(m.held.holds(rules::EFFECT_OTHER_ACTORS));
+        assert!(m.held.holds(rules::EFFECT_START_EFFECTS));
+        // The effect switches parse as the run reads them.
+        let mut b = a.clone();
+        let sw = crate::effects::Switches::take(&mut b).unwrap();
+        assert!(sw.layer_ef1 && sw.stack_add && sw.conditions_continuous && sw.addiction_odds);
+        assert!(!sw.addspell_ability && sw.addiction_fit.is_none() && !sw.stack_other_source);
+        // Without the rads and odds roles their switches stay off.
+        let mut a = vec!["--player-base".to_string(), "PlayerBase".into()];
+        for r in crate::avstore::Role::ALL {
+            a.extend([
+                "--actor-value-role".to_string(),
+                r.word().into(),
+                "test.esm:00000A01".into(),
+            ]);
+        }
+        a.push(FLAG.into());
+        let m = Measured::expand(&mut a).unwrap().unwrap();
+        let off: Vec<&str> = m.off.iter().map(|o| o.flag).collect();
+        assert!(off.contains(&"--effect-rads-cut-health"), "{off:?}");
+        assert!(off.contains(&"--effect-addiction-odds"), "{off:?}");
+        assert!(a.iter().any(|x| x == "--effect-layer-ef1"));
     }
 }
