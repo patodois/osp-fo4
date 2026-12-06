@@ -2882,6 +2882,28 @@ the one thread Bevy gives pipelines on Windows, after 17 others; frames now go o
 build-ahead thread is no longer waited for when its owner is dropped. Replays unchanged. Play-mode and viewer
 policies, no rule.
 
+**The window's graphics blocks, the waits' rows kept and started when memory allows, and the window's close (W2h).**
+On the two-core machine with 8 GB, whose graphics memory is the system's own, the window's private bytes are its
+CPU side (2.5 to 3.0 GB in porte3's 54-minute window) plus its graphics memory (1.4 to 2.5 GB, all of it shared, none
+dedicated), and of that graphics memory wgpu's Direct3D 12 allocator held 960 to 1600 MiB of blocks for 360 to 860
+MiB of resources: it gives a 128 to 256 MiB block back only once it holds nothing. On Windows the window now asks
+wgpu for its small blocks (the `MemoryUsage` hint, 8 to 64 MiB; `FO4_VIEW_GPU_BLOCKS=large` restores the default);
+nothing is drawn differently. The waits' rows' process (1.0 GiB, about 50 s on that machine; W2g-X had 235 MB
+available a minute after the keys with it running) keeps its output beside the viewer under a key of the viewer and
+the game files the manifest names (`fo4-view.waits-rows.txt`, `play::rows_inputs`); a later window of the same viewer
+and files reads it and starts no process (`play: objective waits: the rows' process's output kept by an earlier
+window ... read`), and running `fo4-view --play-waits-rows MANIFEST` once after a build prepares the first window.
+Without a kept output the process starts once the machine has 1536 MiB available (`ROWS_FREE_MIB`, read every 15 s on
+the waits' thread), after 120 s at most, or at the input's end (`play: objective waits: the rows' process starts
+after N s waiting for memory`). `FO4_VIEW_WAITS_ROWS_KEPT=0` keeps and reads nothing. At its close the window leaves
+what it would only drop to the process's exit: the run leaves the interpreter, the host and the scripts and its
+switches (`fo4_vm::run::Stepper::leave_to_exit`, `fo4_play::Options::leave_to_exit`; the parts say `left to the
+process's exit`), the window leaves its walker and aid, and once the run is done the process exits after the frame's
+last line, the frame log and the watch flushed and the run's counts said, without clearing the app's world (`play:
+closing: the window's process exits N s after the run asked it to close`); W2g-X spent 3.65 s dropping the
+interpreter, 2.10 s the walker and 10.63 s clearing the app's world. Every output is written and closed before;
+`FO4_VIEW_DROP_AT_CLOSE` drops everything as before. Replays unchanged. Viewer policies, no rule.
+
 **A way a person can walk.** Before the line shows a way, a copy of the walker walks its legs in the walking world
 loaded (`Walker::check_way`, over `fo4_walk::controller::Character::walk_toward`), as far as the walking world is
 loaded and at most 6000 units, brushing along a wall up to four radii off a leg (`walker::CHECK_SLIDE_RADII`); a
