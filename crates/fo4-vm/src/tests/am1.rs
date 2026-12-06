@@ -44,9 +44,9 @@ const W_TA: u32 = 0xB25;
 const L_W: u32 = 0xB30;
 const L_W2: u32 = 0xB31;
 const L_WN: u32 = 0xB32;
-/// A pick-one list of X2, X3 or X5 (three entries: the declared source's
-/// pick between two entries alternates with the draw's number); one of X1
-/// or X2.
+/// A pick-one list of X2, X3 or X5 (three entries: chosen when the declared
+/// source's pick between two entries alternated with the draw's number,
+/// before `seeded-draws`); one of X1 or X2.
 const L_PICK: u32 = 0xB33;
 const L_PICK12: u32 = 0xB34;
 /// Use-all LVLM lists: M1 over X1 (50), X2 (50), X3; M2 over X1 (50), X4

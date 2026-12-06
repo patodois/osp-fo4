@@ -1286,8 +1286,8 @@ pub const INVENTORY_OUTFIT: &str = "inventory_outfit_worn_v1";
 pub const INVENTORY_LEVELED: &str = "inventory_leveled_list_v1";
 /// The declared random source (`--item-leveled-seed`), a caller
 /// assumption for the game's draw: FNV-1a 64 of the seed, the holder, the
-/// list and the draw's number picks the entry and rolls the chance of
-/// nothing.
+/// list and the draw's number, mixed by SplitMix64's finaliser
+/// (`invstore::mix`), picks the entry and rolls the chance of nothing.
 pub const INVENTORY_DRAW_SEEDED: &str = "inventory_leveled_draw_seeded_v1";
 /// `GetItemCount`, `AddItem`, `RemoveItem`, `RemoveAllItems` and
 /// `GetContainer` answered and changed by the model.

@@ -99,7 +99,11 @@ supports, and says so.
   readings (below) are on for its fields; LVSG stays open.
 - **Draws** (`inventory_leveled_draw_seeded_v1`): a declared source, FNV-1a
   over the seed, the holder, the list, the draw number and `pick` or
-  `none`. The run's census names the seed and counts the draws. The names
+  `none`, mixed by SplitMix64's 64-bit finaliser (`invstore::mix`). FNV-1a
+  alone was used until `seeded-draws`: its lowest bit is the parity of the
+  input bytes, so a pick between two entries alternated with the draw
+  number; `tests::draws` checks picks `% 2, 3, 4, 7, 10` by chi-square and
+  runs tests. The run's census names the seed and counts the draws. The names
   file lists every draw with the words "declared random source, not the
   game's draw". It is never the game's draw.
 - **Natives** (`inventory_item_natives_v1`, `inventory_equip_natives_v1`):
@@ -234,7 +238,7 @@ on:
 - The player holds 2 items, both worn; carried weight 1 against carry
   weight 210.
 - 17,489 placed containers. Without a seed 971 are fully determined; with
-  seed 1, 1,308. In 15,382 of them some item is open because a list carries
+  seed 1, 1,311. In 15,382 of them some item is open because a list carries
   LVLM, LVLG, LLKC, LVSG or ONAM. In 1,606 the cause is an LVLO byte 10 that
   is not zero.
 - 10,391 placed actors. 9,715 have a templated base and stay open (which
@@ -243,43 +247,52 @@ on:
 - With IT1's readings on (`--item-entry-chance --item-list-global
   --item-list-max-count --item-list-fields-no-effect
   --item-listed-weapon-ammo --item-template-own`): containers determined
-  991 without a seed and 3,713 with seed 1; with either LVLM variant
-  (`--item-list-max-count-open`), 5,753 with seed 1. The largest open cause
-  left is LVSG (11,736 containers with seed 1). Placed actors: 7,933 stay
+  991 without a seed and 3,715 with seed 1; with either LVLM variant
+  (`--item-list-max-count-open`), 5,759 with seed 1. The largest open cause
+  left is LVSG (11,730 containers with seed 1). Placed actors: 7,933 stay
   open (7,901 whose base's template flags hold the inventory bit 0x100, 32
-  with no template flag set); 675 are determined without a seed, 767 with
-  seed 1. 35 containers and 23 actors hold a listed weapon whose ammo count
+  with no template flag set); 675 are determined without a seed, 756 with
+  seed 1. 34 containers and 19 actors hold a listed weapon whose ammo count
   is open.
 - With C1's readings on as well (`--item-weapon-own-ammo
-  --item-template-inventory-own`): containers determined 991 without a seed
-  and 3,713 with seed 1 (unchanged); with `--item-list-max-count-open
-  first-gave` too, 5,753 with seed 1. Actors determined 657 without a seed
-  and 749 with seed 1 (18 fewer: 916 actors start with a weapon whose own
-  ammo is now open). Of the 7,901 actors whose base holds the inventory bit,
-  none is wholly determined (forms the record does not name stay open);
-  1,825 have every item of their own record determined (2,719 with the
-  template reading alone, without the ammo one). Every ammo count is open
-  in 25 containers and 64 actors with seed 1, from a weapon with an object
-  template or a DNAM not read.
+  --item-template-inventory-own`): containers determined 986 without a seed
+  and 3,706 with seed 1 (5 and 9 fewer than IT1's: a weapon's own ammo
+  open); with `--item-list-max-count-open first-gave` too, 5,750 with seed
+  1. Actors determined 646 without a seed and 727 with seed 1 (29 fewer:
+  916 actors start with a weapon whose own ammo is now open). Of the 7,901
+  actors whose base holds the inventory bit, none is wholly determined
+  (forms the record does not name stay open); 1,824 have every item of
+  their own record determined (2,719 with the template reading alone,
+  without the ammo one). Every ammo count is open in 26 containers and 58
+  actors with seed 1, from a weapon with an object template or a DNAM not
+  read.
 - With AM1's readings in place of C1's ammo reading (`--item-entry-chance
   --item-list-global --item-list-max-count --item-list-fields-no-effect
   --item-template-own --item-template-inventory-own --item-weapon-ammo-list
   --item-list-max-count-first-gave`, the measured preset's): containers
-  determined 987 without a seed and 3,746 with seed 1 (3,713 before); the
-  measured first-gave settles 33 of the 2,040 containers left open by LVLM
-  (2,007 stay open: their lists have a nested entry of several forms or
-  earlier entries that share a form); the pending `first-forms` reading
-  would settle all of them (5,753). Actors determined 662 without a seed
-  and 754 with seed 1 (749 before). Ammo, seed 1: actors holding ammo with
-  every ammo count determined 651 (43 before), with an ammo form open 3,751
-  (4,303 before); containers 284 (270) and 4,575 (4,567); no holder has
-  every ammo count open (25 containers and 64 actors before). 339 actors
-  hold a weapon directly in their own record (ammo open, pending; 916
-  actors' own-ammo opens before). 19 containers and 18 actors were given
-  draws of an ammunition list (106 and 36 draws). "Determined" counts a
-  holder with no item open; before AM1 it also counted holders whose every
-  ammo count was open (the census did not read that flag), which is why the
-  count without a seed falls from 991 to 987.
+  determined 987 without a seed and 3,751 with seed 1 (986 and 3,706
+  before); the measured first-gave settles 36 of the 2,044 containers left
+  open by LVLM (2,008 stay open: their lists have a nested entry of several
+  forms or earlier entries that share a form); the pending `first-forms`
+  reading would settle all of them (5,759). Actors determined 662 without a
+  seed and 750 with seed 1 (646 and 727 before). Ammo, seed 1: actors
+  holding ammo with every ammo count determined 644 (42 before), with an
+  ammo form open 3,751 (4,303 before); containers 321 (306) and 4,575
+  (4,567); no holder has every ammo count open (26 containers and 58 actors
+  before). 339 actors hold a weapon directly in their own record (ammo
+  open, pending; 916 actors' own-ammo opens before). 19 containers and 12
+  actors were given draws of an ammunition list (104 and 24 draws).
+- "Determined" counts a holder with no item open and not every ammo count
+  open. Until `seeded-draws` the census counted a holder whose every ammo
+  count was open as determined, and the seeded counts came from FNV-1a
+  alone (`invstore::mix` since). The counts above with the earlier census
+  and source, in the same order: 1,308; 393; 3,713, 5,753, 11,736, 767, 35
+  and 23; 991, 3,713, 5,753, 657, 749, 1,825, 25 and 64; 987, 3,746, 33 of
+  2,040, 2,007, 5,753, 662, 754, 651, 3,751, 284, 4,575, 18 actors given
+  draws (106 and 36 draws). The source moved each seeded count of holders
+  by at most 37 (containers holding ammo with every count determined, 284
+  to 321), the items held by at most 125 (of 8,104) and the draws by at
+  most 280 (of 33,344): other draws, not another rule.
 - 959 containers hold only fixed entries; for 953 of them the model sums
   both weight and value from the records (for the other 6 the model answers
   an error: an item's weight or value is not read for its type, a weapon

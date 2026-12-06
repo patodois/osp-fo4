@@ -458,8 +458,9 @@ gives readings behind their own switches, off by default: an entry's chance byte
 list whose entries each give for certain (the first M), LLKC and ONAM without effect, a listed weapon's ammo count
 left open, templated bases without the inventory bit from their own record, and over-encumbrance (walk speed in the
 walker); the nested LVLM case keeps two pending variants and the equip settle is a pending timing rule. With them on,
-seed 1, containers determined go from 1,308 to 3,713 (5,753 under either LVLM variant) and actors from 393 to 767;
-the stage sweep, `cond_blockers` and the replay stop on nothing new or less. Open: LVSG (11,736 containers), bases
+seed 1, containers determined go from 1,311 to 3,715 (5,759 under either LVLM variant) and actors from 393 to 756
+(counts from the mixed source and the corrected census of `seeded-draws`, below);
+the stage sweep, `cond_blockers` and the replay stop on nothing new or less. Open: LVSG (11,730 containers), bases
 with the inventory bit (7,901 actors), a listed weapon's ammo, weapons' weight, respawn and resets, and the
 measurement batch the spec's last section names.
 
@@ -520,8 +521,9 @@ where the run placed an actor (`--cond-place-current`), 359 true for the parent 
 weapon's own ammo opened for direct and listed gifts (`--item-weapon-own-ammo`), bases with the inventory bit from
 their own record (`--item-template-inventory-own`); pending, found after the data: the first-gave LVLM variant
 (`--item-list-max-count-open first-gave`) and the two-draws ammo amount (no switch); function 391 a named
-placeholder (`--cond-fn-391`). With every model on, seed 1: containers determined 3,713 (5,753 with first-gave),
-actors 767 to 749, and 1,825 of the 7,901 inventory-bit actors with their own items determined; the stage sweep,
+placeholder (`--cond-fn-391`). With every model on, seed 1: containers determined 3,706 (5,750 with first-gave),
+actors 756 to 727, and 1,824 of the 7,901 inventory-bit actors with their own items determined (`seeded-draws`
+counts); the stage sweep,
 `cond_blockers`, the replay's timeline and the quest-start test (10 and 10) are unchanged. Next: the ammo amount
 (more weapons, templated ones), the per-flag template records, the fresh run that would judge the post-hoc models,
 and where the AI puts record actors.
@@ -575,13 +577,24 @@ unit given directly (to a container, the player, an actor, or in a container's r
 most one form (`--item-list-max-count-first-gave`). Pending, opened under the switch with their reasons: an actor's
 own directly held weapon (339 actors), a weapon without an object template or whose list has the use-all flag (147
 of 242 weapons with a list), an outfit's weapon, a list entry of several weapons. Pending, fitted after the data and
-labelled: LVLM first-forms (`--item-list-max-count-open first-forms`), which would settle the 2,007 containers the
+labelled: LVLM first-forms (`--item-list-max-count-open first-forms`), which would settle the 2,008 containers the
 scoped first-gave leaves open. Refuted, kept off for old runs: IT1's listed-weapon ammo, C1's own ammo, LVLM
 pick-first, cap-after and first-gave as written. IT1's LVLG rule stands, now with run-time values (103 of 200 at 50).
-The preset turns on 48 rules (27 held). Seed 1: containers determined 3,746 (3,713), actors 754 (749); actors holding
-ammo with every ammo count determined 651 (43). The 537 s replay is unchanged with the switches off (timing lines
+The preset turns on 48 rules (27 held). Seed 1: containers determined 3,751 (3,706), actors 750 (727); actors holding
+ammo with every ammo count determined 644 (42) (`seeded-draws` counts). The 537 s replay is unchanged with the switches off (timing lines
 only) and with `--measured` changes only its preset and switch lines. Next: the measurement of the pending ammo
 cases and of first-forms with the rules fixed first.
+
+The declared random source made fair (`seeded-draws`; spec/items.md, Draws): `invstore::draw`, behind
+`--item-leveled-seed` and `--effect-addiction-seed`, now mixes its FNV-1a hash with SplitMix64's 64-bit finaliser
+(`invstore::mix`). FNV-1a's lowest bit is the parity of the input bytes, so a pick between two entries alternated with
+the draw number (and with the seed), and its low bits followed only the inputs' low bits. `tests::draws` checks picks
+`% 2, 3, 4, 7, 10` over consecutive draw numbers and seeds (chi-square of the counts and of consecutive pairs, a runs
+test, each at 0.001); FNV-1a alone fails them. The item census (`items_real`) no longer counts a holder whose every ammo
+count is open as determined. Every seeded count of holders in spec/items.md and above moved by at most 37 (the items
+held by at most 125 of 8,104, the draws by at most 280 of 33,344); the unseeded runs and the replays are unchanged. Not changed: the actor's seeded pick of `--actor-leveled-seed`
+(`fo4_scene::actor::pick_index`, in the play preset), which has the same low-bit fault (a two-entry pick alternates with
+the seed and with the reference's object id); changing it changes the preset's cast, so it waits for a decision.
 
 Eighteenth-session fixes: the play preset draws the cast with `--actor-template-bits` and `--actor-leveled-seed 1`
 (owner's order; pending, on `docs/unmeasured.md`), and keeps an actor drawn at the walker clear of it

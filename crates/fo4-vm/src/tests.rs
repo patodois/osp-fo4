@@ -12,6 +12,7 @@ mod cond2;
 mod condstate;
 mod damage;
 mod data;
+mod draws;
 mod effects;
 mod events;
 mod fight;

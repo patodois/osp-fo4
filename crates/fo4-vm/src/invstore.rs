@@ -24,7 +24,8 @@
 //!   (`inventory_leveled_draw_seeded_v1`, `--item-leveled-seed SEED`):
 //!   where a leveled list leaves a choice (an entry among several, a chance
 //!   of nothing), FNV-1a 64 of the seed, the holder, the list and the
-//!   draw's number picks. Without a seed the items such a list could give
+//!   draw's number, mixed by SplitMix64's finaliser ([`mix`]), picks.
+//!   Without a seed the items such a list could give
 //!   are open (`GetItemCount` of them is not answered).
 //! - **Left out** (answered with the reason): a templated actor base (which
 //!   template slot gives the inventory is not established), a leveled
@@ -63,7 +64,7 @@ pub const MAX_DRAWS: i64 = 4096;
 
 /// The words every output that used the declared source carries.
 pub const SOURCE_WORDS: &str =
-    "drawn by the declared random source (FNV-1a 64 of --item-leveled-seed, the holder, the list and the draw's number), not the game's draw";
+    "drawn by the declared random source (FNV-1a 64 of --item-leveled-seed, the holder, the list and the draw's number, mixed by SplitMix64's finaliser), not the game's draw";
 
 /// LVLM's reading where IT1 could not decide (a use-all list whose
 /// entries may give nothing), each a pending rule.
@@ -445,10 +446,30 @@ fn fnv(seed: u64, parts: &[&[u8]]) -> u64 {
     h
 }
 
+/// The 64-bit finaliser of SplitMix64 (Steele, Lea and Flood, 2014; the
+/// constants of Stafford's variant 13, public domain), written from the
+/// published algorithm: a bijection on 64 bits after which every output bit
+/// depends on every input bit. FNV-1a alone does not give that: its lowest
+/// bit is the parity of the input bytes' lowest bits, so a pick `% 2`
+/// followed the draw number's parity, and its low bits depend only on the
+/// inputs' low bits.
+pub fn mix(mut z: u64) -> u64 {
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
 /// The declared source's number for one draw: FNV-1a 64 of the seed, the
 /// holder's key, the list's key and the draw's number, then `what` (an
-/// entry pick or a chance roll).
+/// entry pick or a chance roll), mixed by [`mix`]. A pick is the number
+/// modulo the choices, a roll the number modulo 100.
 pub fn draw(seed: u64, holder: &str, list: &str, n: u64, what: &str) -> u64 {
+    mix(draw_unmixed(seed, holder, list, n, what))
+}
+
+/// The hash [`draw`] mixes: the source before `seeded-draws`, kept so the
+/// tests can show why it was replaced.
+pub(crate) fn draw_unmixed(seed: u64, holder: &str, list: &str, n: u64, what: &str) -> u64 {
     fnv(
         seed,
         &[
