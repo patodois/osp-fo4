@@ -2033,7 +2033,7 @@ Skyrim Creation Kit wiki's Quest Alias Tab,
 `https://ck.uesp.net/wiki/Quest_Alias_Tab`, says what each box does):
 0x2 Optional, 0x20 In Loaded Area, 0x80 Allow Disabled, 0x2000 Closest
 (`crate::quest::ALIAS_*`). Of the 209 searched reference aliases 145 carry
-0x20 and 10 carry 0x20 with 0x2000; of the 32 collections 19 carry 0x20; 6
+0x20 and 17 carry 0x2000 (10 of them with 0x20); of the 32 collections 19 carry 0x20; 6
 reference aliases carry 0x80.
 
 - `--alias-match-loaded` (with `--alias-match-conditions`;
@@ -2065,13 +2065,17 @@ reference aliases carry 0x80.
   parent, besides the 2 references the game held): rules 0x20 and 0x2000
   do not touch it (its alias carries only 0x2), so without this reading it
   stays open. Census section 8 counts what the reading changes at a new
-  game.
+  game: that collection goes from open to its 2 references (the 2 the game
+  held), another collection and 7 reference aliases from open to none (their
+  open candidates were all initially disabled with no enable parent, and no
+  other candidate matched), nothing else.
 
 At a new game (section 7; candidates are the 1,792,290 winning placed
 references) the search gives 48 reference aliases one match, 6 none and 2
 several; 153 stay open, most because no condition that must hold narrows
-the candidates (86) or a function on the candidate is not evaluated (55:
-distance, 426, 277, 449 and others). Collections: 2 one match, 2 several,
+the candidates (86) or a function on the candidate is not evaluated (53:
+distance, 426, 449 and others; 2 more ask an actor value the census does
+not keep). Collections: 2 one match, 2 several,
 1 none, 27 open. In the stage sweep with every reading on, 55
 `GetReference` reads reach the search: 4 get none, 51 stay open with its
 reasons; one more fragment completes.

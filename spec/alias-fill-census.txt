@@ -1,7 +1,8 @@
 # alias_fill_census: kinds and counts only (spec/vm.md, Alias fills from repeated and placed rows). Sections: 1 reference and collection aliases of every winning quest by fill and what the existing readings give;
 # 2 aliases filled from a forced location by a ref type: placed references carrying the type, by how they are tied to the location, against the special reference list; 3 placed references carrying XLRT; 4 flag bits of the aliases the list does not resolve to one row;
 # 5 the aliases a search over placed references fills (conditions and no other fill value): their conditions by function and run-on word, and their flag bits;
-# 6 which fill kinds the engine fills, by switch (a table, 1 each); 7 what the search gives each at a new game (quest_alias_match_conditions_v1, every state function on).
+# 6 which fill kinds the engine fills, by switch (a table, 1 each); 7 what the search gives each at a new game (quest_alias_match_conditions_v1, every state function on);
+# 8 the same under the allow-disabled reading (quest_alias_allow_disabled_v1, pending: an alias without FNAM bit 0x80 leaves out an initially disabled reference with no enable parent); 9 quests by the story event their record stores (ENAM) and their start-game bit.
 6	1 aliases by fill	collection alias	a display name only (ALDN): empty
 24	1 aliases by fill	collection alias	an alias of another quest (ALEQ): empty
 32	1 aliases by fill	collection alias	by conditions only (CTDA): empty
@@ -271,7 +272,7 @@
 1	6 fill kinds the engine fills	a forced reference (ALFR)	always (quest_alias_forced_reference_v1)
 1	6 fill kinds the engine fills	a unique actor (ALUA)	--alias-unique-actors (quest_alias_unique_actor_ref_v1)
 1	6 fill kinds the engine fills	an alias of another quest (ALEQ)	--alias-external (quest_alias_external_live_v1), reference aliases only
-1	6 fill kinds the engine fills	by conditions only (CTDA), or a display name and conditions	--alias-match-conditions (quest_alias_match_conditions_v1); several matches with --alias-match-order (quest_alias_match_placement_order_v1)
+1	6 fill kinds the engine fills	by conditions only (CTDA), or a display name and conditions	--alias-match-conditions (quest_alias_match_conditions_v1); several matches with --alias-match-order (quest_alias_match_placement_order_v1); the In Loaded Area and Closest bits with --alias-match-loaded (quest_alias_loaded_area_al1_v1, quest_alias_closest_al1_v1); a collection's order never (quest_collection_search_order_al1_v1)
 1	6 fill kinds the engine fills	conditions and an alias index (ALFI), counted as conditions only in section 1	not filled: what the index means is not established
 1	6 fill kinds the engine fills	created at run time (ALCO)	--alias-created-refs (quest_alias_created_reference_v1), reference aliases only
 1	6 fill kinds the engine fills	from a location alias (ALFA) with a ref type, a forced location	--alias-location-refs, with --location-refs-distinct, --location-refs-shared, --alias-location-placed-refs (quest_alias_location_ref_v1 and after); collections --collection-location-refs
@@ -285,7 +286,8 @@
 11	7 aliases with open candidates by reason	collection alias	the function is not evaluated
 3	7 aliases with open candidates by reason	reference alias	a templated actor base: which template gives the trait is not established
 3	7 aliases with open candidates by reason	reference alias	absent from the records read, which do not cover every source
-57	7 aliases with open candidates by reason	reference alias	the function is not evaluated
+2	7 aliases with open candidates by reason	reference alias	actor values are not kept here
+55	7 aliases with open candidates by reason	reference alias	the function is not evaluated
 6	7 aliases with open candidates by reason	reference alias	the run raised no death of the actor: whether it lives is not in the state
 1	7 candidates tried	collection alias	1
 17	7 candidates tried	collection alias	7 or more
@@ -305,7 +307,30 @@
 48	7 searched aliases at a new game	reference alias	one reference matches
 3	7 searched aliases at a new game	reference alias	open: a templated actor base: which template gives the trait is not established
 3	7 searched aliases at a new game	reference alias	open: absent from the records read, which do not cover every source
+2	7 searched aliases at a new game	reference alias	open: actor values are not kept here
 86	7 searched aliases at a new game	reference alias	open: no condition that must hold narrows the search (a base, a keyword or a ref type)
-55	7 searched aliases at a new game	reference alias	open: the function is not evaluated
+53	7 searched aliases at a new game	reference alias	open: the function is not evaluated
 6	7 searched aliases at a new game	reference alias	open: the run raised no death of the actor: whether it lives is not in the state
 2	7 searched aliases at a new game	reference alias	several references match (open without --alias-match-order)
+2	8 searched aliases at a new game, the allow-disabled reading	collection alias	no reference matches
+2	8 searched aliases at a new game, the allow-disabled reading	collection alias	one reference matches
+4	8 searched aliases at a new game, the allow-disabled reading	collection alias	open: a templated actor base: which template gives the trait is not established
+1	8 searched aliases at a new game, the allow-disabled reading	collection alias	open: absent from the records read, which do not cover every source
+14	8 searched aliases at a new game, the allow-disabled reading	collection alias	open: no condition that must hold narrows the search (a base, a keyword or a ref type)
+6	8 searched aliases at a new game, the allow-disabled reading	collection alias	open: the function is not evaluated
+3	8 searched aliases at a new game, the allow-disabled reading	collection alias	several references match (a collection holds them all)
+13	8 searched aliases at a new game, the allow-disabled reading	reference alias	no reference matches
+48	8 searched aliases at a new game, the allow-disabled reading	reference alias	one reference matches
+3	8 searched aliases at a new game, the allow-disabled reading	reference alias	open: a templated actor base: which template gives the trait is not established
+2	8 searched aliases at a new game, the allow-disabled reading	reference alias	open: actor values are not kept here
+86	8 searched aliases at a new game, the allow-disabled reading	reference alias	open: no condition that must hold narrows the search (a base, a keyword or a ref type)
+49	8 searched aliases at a new game, the allow-disabled reading	reference alias	open: the function is not evaluated
+6	8 searched aliases at a new game, the allow-disabled reading	reference alias	open: the run raised no death of the actor: whether it lives is not in the state
+2	8 searched aliases at a new game, the allow-disabled reading	reference alias	several references match (open without --alias-match-order)
+1	8 searched aliases the allow-disabled reading changes	collection alias	open: absent from the records read, which do not cover every source	to several references match (a collection holds them all)
+1	8 searched aliases the allow-disabled reading changes	collection alias	open: the function is not evaluated	to no reference matches
+3	8 searched aliases the allow-disabled reading changes	reference alias	open: absent from the records read, which do not cover every source	to no reference matches
+4	8 searched aliases the allow-disabled reading changes	reference alias	open: the function is not evaluated	to no reference matches
+990	9 quests by story event (ENAM) and start-game bit	a story event	not start-game
+458	9 quests by story event (ENAM) and start-game bit	no story event	not start-game
+457	9 quests by story event (ENAM) and start-game bit	no story event	start-game

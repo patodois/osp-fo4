@@ -510,7 +510,8 @@ situation.
 One switch of the run turns on every rule the registry marks `supported`
 that has a switch (the actor-value store's E1 and AV1 rules, the inventory
 model's IT1 and C1 readings, E2's damage, the measured condition
-functions and base readings) and nothing pending (spec/play.md, The
+functions and base readings, AL1's alias fills, quest starts and constant
+globals) and nothing pending (spec/play.md, The
 measured preset). The models those rules sit in have pending parts (an
 inventory starts from the records by a pending rule, the store's natives
 are pending): the preset turns them on with those parts held, so an answer

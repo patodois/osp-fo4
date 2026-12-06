@@ -4239,15 +4239,20 @@ edit, and a file of switches would be a hand list that drifts.
 
 - **What it turns on.** `fo4_vm::preset::ENTRIES` says, for each switch of the models (the actor-value store, the
   inventory model and its readings, the damage model and its readings, the conditions state step's
-  `--cond-fn-N`, C1's readings, the base readings of the run state), the rules it turns on and the switches it
-  needs. A switch with a `supported` rule is on, and so is every switch it needs, closed. With today's registry:
-  33 rules on, by model actor values 7, inventories 9, damage 1, conditions state step 7, C1 readings 4, base
-  readings 5. The 11 `supported` rules without a switch are the drawing side's 10 (always on in the window) and
+  `--cond-fn-N`, C1's readings, the base readings of the run state, AL1's readings of the alias search, AL1's
+  quest starts and globals), the rules it turns on and the switches it needs. A switch with a `supported` rule is
+  on, and so is every switch it needs, closed. With today's registry: 38 rules on, by model actor values 7,
+  inventories 9, damage 1, conditions state step 7, C1 readings 4, base readings 5, alias search 3, quest starts
+  and globals 2; 24 pending rules held. The 11 `supported` rules without a switch are the drawing side's 10 (always on in the window) and
   IT1's sums of a container never opened, which the run does not read yet (`preset::NO_SWITCH`).
 - **Held parts.** The models those rules sit in have pending parts: an inventory starts from the records
   (`inventory_start_records_v1`), the store's values start from the records (`av_base_records_v1`) and its
   natives are `av_natives_store_v1`, a hit's loss is taken off the health by `damage_hit_health_damage_v1`, the
-  functions 67 and 359 under C1's current place are the state step's pending readings. The preset turns those
+  functions 67 and 359 under C1's current place are the state step's pending readings, and the alias search
+  under AL1's readings is `quest_alias_match_conditions_v1` with functions 561 and 562 (a searched alias's fill
+  stays undetermined; the one answer given is AL1's measured case, a searched reference alias with the In Loaded
+  Area bit that no candidate stood near when its quest started: empty, which needs only the candidates the
+  narrowest required condition leaves, not the conditions evaluated). The preset turns those
   switches on with their pending rules **held**: a value, a condition, a native's answer or change, a read-out
   that would rest on a held rule is left undetermined, as with the switch off (the store's `value`, `base_value`
   and `level`, an inventory, a condition, `IsDead`, a hit's health; a change the store's natives would make opens

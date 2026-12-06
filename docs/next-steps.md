@@ -343,8 +343,8 @@ and for the acts the hand file times; until then the play cannot start from gene
 says so.
 
 The measured preset (`--measured`, `fo4_vm::preset`; spec/play.md, The measured preset): one switch turns on every
-rule the registry marks `supported` that has a switch (33 today: actor values 7, inventories 9, damage 1, the state
-step's functions 7, C1's readings 4, base readings 5) and the models they need with their pending parts held (an
+rule the registry marks `supported` that has a switch (38 today: actor values 7, inventories 9, damage 1, the state
+step's functions 7, C1's readings 4, base readings 5, AL1's alias search 3, AL1's quest starts and globals 2) and the models they need with their pending parts held (an
 answer that would rest on one stays undetermined); switches of pending rules beside it are refused, a situation's
 `item`, `av`, `level` and `perk` lines are not applied under it, and every output starts with `MEASURED` lines. With
 it the 537 s record keeps its 172 stages; a branch of a later quest's start changes because `IsInFaction` on the
@@ -472,13 +472,29 @@ and where the AI puts record actors.
 Alias fills by search (spec/vm.md, Alias fills by search; mechanics step 4): `--alias-match-conditions` fills an
 alias that stores only conditions by trying every placed reference the data narrows to as run-on 0, with 561 and 562
 read on the candidate and 560 settled on templated bases and object modifications; several matches of a reference
-alias, and a searched collection's order, stay open unless `--alias-match-order` (placement order, pending). The stage
+alias stay open unless `--alias-match-order` (placement order, pending; a searched collection's order stays open
+since AL1). The stage
 sweep now takes the alias readings of the earlier steps (unique actors, created, external, location refs): with them
 `GetReference` stops 823 stage fragments and 157 cascades instead of 1,607 and 531; the search itself moves one
 fragment. At a new game it fills 48 reference aliases with one match and the settlement parent's collection; the
 quest-start test against the real game stays at 10 and 10. Next: what stops the settlement parents after their
 collection (a script property naming an object no plugin holds, `Game.IsPluginInstalled`), functions 1, 426, 277 and
 449 on the candidate, the alias index `ALFI` and the linked alias `ALNA`, and the fill flags (`FNAM`).
+
+AL1 into the engine (spec/vm.md, Alias fills by search; spec/items.md, AL1): `supported` within AL1's cases, each
+behind its own switch, off by default: a searched reference alias with the In Loaded Area bit fills only from
+candidates in the loaded area when its quest started, empty when none (`--alias-match-loaded`), with the Closest bit
+the closest; a searched collection's order is never answered (four new games, four orders); a script's `Start` on a
+quest storing a story event returns false (`--quest-start-event-refused`); `SetValue` on a constant global changes
+nothing (`--global-constant-refused`). Pending, written after the data: `--alias-match-allow-disabled`, which is what
+resolves the add-on collection the search left open to the 2 references the game held. LVSG: no model change. The
+preset now turns on 38 rules. With every reading on, the stage sweep keeps `GetReference` at 823 stage fragments and
+157 cascades (3,232 stopped on a native, 6,200 complete); the new switches add one refused `Start` and move no
+fragment. `cond_blockers` and `stops_census` are unchanged. The quest-start test stays at 10 and 10 (every reading
+on) and 13 and 12 (`--measured`); the settlement parents do not move: with the order switch the main parent's loop
+over its collection now stops at `GetAt` (one fragment fewer completes in that run). Next: a searched reference alias
+without the Closest bit and several loaded matches (random, per the wiki), a required alias with the loaded bit, the
+allow-disabled reading in the game.
 
 Eighteenth-session fixes: the play preset draws the cast with `--actor-template-bits` and `--actor-leveled-seed 1`
 (owner's order; pending, on `docs/unmeasured.md`), and keeps an actor drawn at the walker clear of it
