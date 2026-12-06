@@ -77,10 +77,13 @@ impl Tally {
                 self.ammo_known += 1;
             }
         }
+        // A holder whose every ammo count is open has items open: it is not
+        // determined (before seeded-draws it was counted so).
+        let none_open = inv.open.is_empty() && inv.ammo_open.is_none();
         match inv.all_open {
             Some(why) => *self.all_open.entry(why).or_default() += 1,
-            None if inv.open.is_empty() && inv.others_open.is_none() => self.determined += 1,
-            None if inv.open.is_empty() => self.own_determined += 1,
+            None if none_open && inv.others_open.is_none() => self.determined += 1,
+            None if none_open => self.own_determined += 1,
             None => self.some_open += 1,
         }
         if let Some(why) = inv.others_open {
