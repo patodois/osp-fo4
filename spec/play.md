@@ -2861,6 +2861,27 @@ surface pipelines. A kept way is not looked along again for narrow ground while 
 Measurement lines: the frame parts' `copies to the output given to N views`, the build-ahead thread's `square ...
 built in S s from the kept|an empty graph, N MiB kept after`. Replays unchanged. Viewer policies, no rule.
 
+**The build-ahead thread's order, a world's persistent set read once, the dialogue conditions' kept bases and the
+scene camera's wait for its copies (W2g).** In W2f-X the walker waited 22.7 s for a square of the post-war town: the
+build-ahead thread was building squares asked before the hand-over that ended their round, one of them twice. A
+request of an ended round still queued is now skipped and never built (`Ahead`'s round shared with its thread; `play:
+build ahead: ... N builds of ended rounds skipped so far`), and the squares still queued are built in the order the
+feet near them now (`Ahead::prefer`); a hand-over of a square asked but not begun says `asked, still queued`. Every
+walking world build read the worldspace's whole persistent set three times (the persistent references in the loaded
+squares, those within the radius, its load doors), each record with its two stability checks, a large part of the
+post-war squares' 8 to 12 s on the two-core machine; the store now reads a world's persistent references once and keeps
+them with their stored positions (`Store::world_persistent`, as `kept_cell_grid`), the same references in the same
+order. Kept post-war square builds on the Mac: 1.1 to 2.9 s before, 0.5 to 2.2 s after. A dialogue condition's
+faction rank and keyword of an actor base read the base's record each time; the run's data host now keeps them per
+base (`DataHost::faction_rank_stored`, `base_has_keyword_stored`, as `base_stored`): W2f-Y's slices of the run's
+scripts at 547 to 576 s were those reads. The window holds the scene's cameras inactive until the render world has
+built both copies to the output it has asked for (`CopiesReady`, at most `COPY_GATE_SECONDS`, `window: a scene
+camera held N s for the output copies' pipelines`): W2f-Y's fourth frame still waited 10.7 s for a copy built, on
+the one thread Bevy gives pipelines on Windows, after 17 others; frames now go on while it builds. Measurement line:
+`play: closing: the window's loop ended N s after the run asked it to close, its world dropped in N s`. The
+build-ahead thread is no longer waited for when its owner is dropped. Replays unchanged. Play-mode and viewer
+policies, no rule.
+
 **A way a person can walk.** Before the line shows a way, a copy of the walker walks its legs in the walking world
 loaded (`Walker::check_way`, over `fo4_walk::controller::Character::walk_toward`), as far as the walking world is
 loaded and at most 6000 units, brushing along a wall up to four radii off a leg (`walker::CHECK_SLIDE_RADII`); a
