@@ -594,6 +594,23 @@ ammo with every ammo count determined 644 (42) (`seeded-draws` counts). The 537 
 only) and with `--measured` changes only its preset and switch lines. Next: the measurement of the pending ammo
 cases and of first-forms with the rules fixed first.
 
+EF1 into the effect model (spec/effects.md, EF1): `supported` within EF1's cases (the player, consumed
+ingestibles and cast spells, health, action points, rads and the odds), each on under `--measured`:
+the model and its natives, durations on the real clock, flag 0x2 on the modifier layer, rates per second, one change,
+health and action points on the damage layer with rads (flag 0x4, rising) on the modifier layer and health with flag
+0x4 lowered (`--effect-layer-ef1`), the same effect from the same source adding (`--effect-stack-add`), conditions
+read again at each native call and application (`--effect-conditions-continuous`), the rads cut as max less rads
+(the pending rule's min was wrong), the odds actor value (+ a dose, back to the base with the cure;
+`--effect-addiction-odds`), `AddSpell` of a plain or an addiction spell applying nothing (`--effect-addspell-types`),
+the start lists for placed actors and the player, functions 214 and 264. Refuted, kept off for old runs: refresh,
+conditions at the start, the record's addiction chance, `AddSpell` constant. Pending, fitted or found after the data
+and labelled: p = odds/65 (`--effect-addiction-odds-fit`), stacking from another source, abilities through
+`AddSpell`, the effects active at the start (held), other actors (held); held: the sign of flag 0x4 on attributes and
+the order within a list. The preset turns on 63 rules (29 held), 65 with the rads and odds roles. The stage sweep,
+`cond_blockers` and both replays are unchanged apart from switch and preset lines and 9 rads entries without flag 0x4
+now open; the model applies nothing in either replay. Next: the measurement at the end of spec/effects.md (part C,
+the attributes' sign; part D, the odds law stated beforehand).
+
 The declared random source made fair (`seeded-draws`; spec/items.md, Draws): `invstore::draw`, behind
 `--item-leveled-seed` and `--effect-addiction-seed`, now mixes its FNV-1a hash with SplitMix64's 64-bit finaliser
 (`invstore::mix`, now `fo4_core::mix64`). FNV-1a's lowest bit is the parity of the input bytes, so a pick between two entries alternated with

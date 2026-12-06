@@ -140,24 +140,37 @@ the pending caller-named layers and stacking on to show them; the EF1 tests
 ## Counts with the model on
 
 Every model of the steps before on (the damage model included), then the
-effect model with every switch above:
-- Stage sweep: no stage outcome changes (the same complete, blocked and
-  cascade lines). The model applied 17 casts (4 more name no target) and 52 of
-  55 `AddSpell` calls, ended 10 of 38 `RemoveSpell` calls (the others name a
-  spell the run does not resolve). Of the entries: 9 rates per second, 30 with
-  no actor value changed, 9 of archetype 34 left open, 42 left undetermined by
-  their conditions (all on function 391, which the engine does not evaluate),
-  1 added-spell entry without flag 0x2 open; 28 magic effects' scripts not run.
-  No `HasMagicEffect` or `HasSpell` call is reached, and no ingestible is
+effect model, counted again after EF1 on the commit before EF1's and on EF1's
+(the first with every effect switch of before, the second with EF1's set:
+`--effects`, the duration, recover, rate, instant, `--effect-layer-ef1`,
+`--effect-stack-add`, `--effect-conditions-continuous`, the rads cut,
+`--effect-addiction-odds`, the natives, `--effect-addspell-types`, the start
+lists and functions 214 and 264):
+- Stage sweep: no stage outcome changes between the two, and no line outside
+  the effect entries, the rules relied on and the switches. The model applies
+  17 casts (4 more name no target), 24 `AddSpell` and 3 `RemoveSpell` calls;
+  none of the `AddSpell` calls names a plain or an addiction spell. Of the
+  entries: 8 with no actor value changed, 8 of archetype 34 open, 34
+  undetermined by their conditions (all on function 391, which the engine
+  does not evaluate), 6 magic effects' scripts not run. The 9 rates per second
+  of before are rads entries without flag 0x4: EF1 did not cover them, so
+  they are open with EF1's set. 4 items rely on `effect_other_actors_v1`,
+  which the sweep runs as a pending rule (the measured preset holds it). No
+  `HasMagicEffect` or `HasSpell` call is reached, and no ingestible is
   consumed.
 - `cond_blockers` (with `--cond-fn-214`, `--cond-fn-264` and
-  `--effect-start-spell-lists`): no list changes; neither function occurs in
-  the scene, stage, alias or story lists it evaluates.
-- The 537-second replay: the timeline is the same; the census gains the
-  switch lines and its talk line loses function 214 from the undetermined
-  functions of the hello lines (3,521 undetermined lines, 3,505 with the
-  model; 306 hold in both).
-- The quest-start test: 10 differences, before and after.
+  `--effect-start-spell-lists`): no list changes, before or after EF1; neither
+  function occurs in the scene, stage, alias or story lists it evaluates.
+- The 537-second replay and the second walk's record, off and with
+  `--measured`: the off runs are the same as before EF1's apart from the
+  timing lines; with `--measured` only the preset and switch lines change.
+  The model applies nothing in either record: no ingestible is consumed and
+  no spell cast reaches it.
+- The preset on the 537-second record: 48 rules on, 27 held before EF1; 63
+  on, 29 held after without the rads and odds roles in the run's arguments
+  (their two entries then stay off and say so), 65 on with them. On the
+  second walk's record, whose arguments name no damage resistance, one fewer
+  each (47, then 62 and 64).
 
 ## EF1
 
