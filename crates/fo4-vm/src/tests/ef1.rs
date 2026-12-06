@@ -258,6 +258,7 @@ fn measured() -> Switches {
         rate: true,
         instant: true,
         layer_ef1: true,
+        sign_detrimental: true,
         stack_add: true,
         conditions_continuous: true,
         rads_cut: true,
@@ -359,10 +360,12 @@ fn ef1_rates_durations_instants_and_layers() {
     }
     close(value(&s, &mut w, &p, RADS), 23.0);
     assert_eq!(w.runstate.avs.modifier_of(&p, &rk(RADS)), 23.0);
-    // An attribute with flag 0x4: the sign waits for part C (open).
+    // An attribute with flag 0x4 whose fall would end below 1 (the
+    // synthetic perception starts at 0): open, not clamped (part A's floor
+    // is not judged).
     eat(&s, &mut w, HARMATTR);
     assert!(value(&s, &mut w, &p, PER).is_err());
-    assert!(last_line(&w).contains("--effect-sign-detrimental"));
+    assert!(last_line(&w).contains("below 1"), "{}", last_line(&w));
     // A rads entry without flag 0x4: not covered (open).
     eat(&s, &mut w, RADDN);
     assert!(value(&s, &mut w, &p, RADS).is_err());
@@ -718,4 +721,89 @@ fn ef1_switches_parse_and_exclude_the_refuted_forms() {
     ] {
         assert!(Switches::take(&mut words(bad)).is_err(), "{bad:?}");
     }
+}
+
+/// EF1 part C (results/ef1-windows-2026-12-06.json at b96c237): the five
+/// attributes set to 5 first; a flag 0x4 entry of stored +1 on perception
+/// (flag 0x2, 120 s) read 4 from 0.34 s to 12.05 s; ignoring the sign
+/// gives 6, no effect 5.
+#[test]
+fn ef1c_a_detrimental_entry_lowers_an_attribute_at_5_by_its_magnitude() {
+    let s = store();
+    let p = Holder::Player;
+    let mut w = world(&s, measured());
+    for a in [PER, CHA, STR, END] {
+        w.runstate.avs.set_base(&p, &rk(a), 5.0);
+    }
+    at(&mut w, 10.0);
+    eat(&s, &mut w, HARMATTR);
+    assert!(last_line(&w).contains(rules::EFFECT_SIGN_DETRIMENTAL));
+    for t in [10.34, 22.05] {
+        at(&mut w, t);
+        close(value(&s, &mut w, &p, PER), 4.0);
+    }
+    // On the modifier layer, the base fixed at 5.
+    assert_eq!(w.runstate.avs.modifier_of(&p, &rk(PER)), -1.0);
+    // Its 120 s over (real seconds), back to 5.
+    at(&mut w, 131.0);
+    close(value(&s, &mut w, &p, PER), 5.0);
+    // Without the switch the sign is open, as before part C.
+    let mut sw = measured();
+    sw.sign_detrimental = false;
+    let mut w0 = world(&s, sw);
+    w0.runstate.avs.set_base(&p, &rk(PER), 5.0);
+    eat(&s, &mut w0, HARMATTR);
+    assert!(value(&s, &mut w0, &p, PER).is_err());
+    assert!(last_line(&w0).contains("--effect-sign-detrimental"));
+    // At 1 (part A) the attribute did not fall: no floor is modelled, the
+    // fall below 1 is open, never 0 and never clamped to 1.
+    let mut w1 = world(&s, measured());
+    w1.runstate.avs.set_base(&p, &rk(PER), 1.0);
+    eat(&s, &mut w1, HARMATTR);
+    assert!(value(&s, &mut w1, &p, PER).is_err());
+    assert!(last_line(&w1).contains("below 1"));
+    assert!(!w1
+        .effects
+        .lines
+        .iter()
+        .any(|(_, l)| l.contains(rules::EFFECT_SIGN_DETRIMENTAL)));
+    // Health keeps its own measured rule (-30 for +30, again in part C).
+    let mut wh = world(&s, measured());
+    let full = value(&s, &mut wh, &p, HP).unwrap();
+    eat(&s, &mut wh, HARM);
+    close(value(&s, &mut wh, &p, HP), full - 30.0);
+    assert!(last_line(&wh).contains(rules::EFFECT_SIGN_HEALTH_EF1));
+    // Rads with the flag still rise (their own rule), not negated.
+    eat(&s, &mut wh, RAD7);
+    close(value(&s, &mut wh, &p, RADS), 7.0);
+}
+
+/// EF1 part C: AddSpell of an addiction-type spell (type 10) with the
+/// attributes at 5 applies nothing (charisma stays 5, the count 0); an
+/// ability stays the pending rule's, refused by the preset.
+#[test]
+fn ef1c_addspell_of_an_addiction_spell_at_5_applies_nothing() {
+    let s = store();
+    let p = Holder::Player;
+    let mut w = world(&s, measured());
+    for a in [PER, CHA, STR, END] {
+        w.runstate.avs.set_base(&p, &rk(a), 5.0);
+    }
+    effects::add_spell(&s, MAX, &mut w, &p, &key(ADDSP), &mut effects::no_facts);
+    assert!(last_line(&w).contains(rules::EFFECT_ADDSPELL_NONE_EF1));
+    assert_eq!(
+        effects::has_spell(&s, MAX, &mut w, &p, &rk(ADDSP)),
+        Ok(true)
+    );
+    at(&mut w, 5.04);
+    for a in [CHA, STR, END] {
+        close(value(&s, &mut w, &p, a), 5.0);
+    }
+    close(value(&s, &mut w, &p, COUNT), 0.0);
+    effects::end_spell(&mut w, &p, &rk(ADDSP), true);
+    assert_eq!(
+        effects::has_spell(&s, MAX, &mut w, &p, &rk(ADDSP)),
+        Ok(false)
+    );
+    assert!(!measured().addspell_ability);
 }

@@ -169,7 +169,7 @@ pub const XESP_BIT1: &str = "xesp_flag_bit1_not_presence_v1";
 pub const XESP_PROPAGATES: &str = "xesp_script_change_propagates_v1";
 
 /// Every rule above.
-pub const ALL: [&str; 293] = [
+pub const ALL: [&str; 292] = [
     ARITHMETIC,
     COMPARE,
     NOT_COPY_CAST,
@@ -429,7 +429,6 @@ pub const ALL: [&str; 293] = [
     DAMAGE_DEATH_BY_HIT,
     EFFECT_LAYER_DAMAGE,
     EFFECT_LAYER_MODIFIER,
-    EFFECT_SIGN_DETRIMENTAL,
     EFFECT_ORDER_RECORD,
     EFFECT_START_EFFECTS,
     EFFECT_OTHER_ACTORS,
@@ -472,7 +471,7 @@ pub const ALL: [&str; 293] = [
 /// `MEASURED_E2`, `MEASURED_C1`, `MEASURED_AL1`, `MEASURED_DM1`,
 /// `MEASURED_AM1`, `MEASURED_EF1`), kept apart
 /// from [`ALL`], whose rules are pending.
-pub const MEASURED: [&str; 68] = [
+pub const MEASURED: [&str; 69] = [
     AV_PLAYER_HEALTH_E1,
     AV_PLAYER_ACTION_POINTS_E1,
     AV_PLAYER_CARRY_WEIGHT_E1,
@@ -532,6 +531,7 @@ pub const MEASURED: [&str; 68] = [
     EFFECT_LAYER_DAMAGE_EF1,
     EFFECT_LAYER_RADS_EF1,
     EFFECT_SIGN_HEALTH_EF1,
+    EFFECT_SIGN_DETRIMENTAL,
     EFFECT_STACK_ADD,
     EFFECT_CONDITIONS_CONTINUOUS_EF1,
     EFFECT_RADS_CUT,
@@ -545,9 +545,9 @@ pub const MEASURED: [&str; 68] = [
 
 /// The rules of [`MEASURED`] that EF1 measured
 /// (results/ef1-windows-2026-12-06.json of the measuring repository at
-/// commit 2d63ed2), each within the cases it covered (`spec/hypotheses.tsv`
+/// commit 2d63ed2; the sign on an attribute from its part C at b96c237), each within the cases it covered (`spec/hypotheses.tsv`
 /// names them).
-pub const MEASURED_EF1: [&str; 17] = [
+pub const MEASURED_EF1: [&str; 18] = [
     EFFECT_MODEL,
     EFFECT_DURATION_REAL,
     EFFECT_RECOVER_MODIFIER,
@@ -556,6 +556,7 @@ pub const MEASURED_EF1: [&str; 17] = [
     EFFECT_LAYER_DAMAGE_EF1,
     EFFECT_LAYER_RADS_EF1,
     EFFECT_SIGN_HEALTH_EF1,
+    EFFECT_SIGN_DETRIMENTAL,
     EFFECT_STACK_ADD,
     EFFECT_CONDITIONS_CONTINUOUS_EF1,
     EFFECT_RADS_CUT,
@@ -1617,13 +1618,18 @@ pub const EFFECT_LAYER_RADS_EF1: &str = "effect_layer_modifier_rads_ef1_v1";
 /// EF1 (`--effect-layer-ef1`): an instant health entry whose magic effect
 /// carries flag 0x4 lowers health by its stored positive magnitude (+30
 /// stored, 30 taken). Health only: the sign on other actor values is
-/// `EFFECT_SIGN_DETRIMENTAL`'s, pending.
+/// `EFFECT_SIGN_DETRIMENTAL`'s (attributes, EF1 part C; others open).
 pub const EFFECT_SIGN_HEALTH_EF1: &str = "effect_detrimental_health_negative_ef1_v1";
-/// Pending (`--effect-sign-detrimental`): an entry's change is its
-/// magnitude, negated when the magic effect carries flag 0x4 (fopdoc's FNV
-/// "Detrimental"). EF1 saw it on health (`EFFECT_SIGN_HEALTH_EF1`), not on
-/// rads (they rise), and could not see it on an attribute that started at
-/// 1 (no change); its part C, with the attribute at 5, decides.
+/// EF1 part C (`--effect-sign-detrimental`): an archetype 0 entry on an
+/// attribute (an actor value the caller names with an attribute role)
+/// whose magic effect carries flag 0x4 (fopdoc's FNV "Detrimental")
+/// changes it by its magnitude negated: perception 5 to 4 for a stored +1
+/// (flag 0x2, 120 s), from 0.34 s to 12.05 s at every read, as health took
+/// 30 for +30 (`EFFECT_SIGN_HEALTH_EF1`). Measured on one attribute, from
+/// 5, magnitude 1: other attributes, larger magnitudes and other starting
+/// values are not tested. A fall below 1 is left open (EF1's part A saw an
+/// attribute at 1 not fall; a floor, found after the data, not judged).
+/// Other actor values with the flag are open (rads and the odds rose).
 pub const EFFECT_SIGN_DETRIMENTAL: &str = "effect_detrimental_negative_v1";
 /// EF1 (`--effect-stack-add`, or `--effect-stack add`): the same magic
 /// effect from the same source (the same ingestible or spell) applied again

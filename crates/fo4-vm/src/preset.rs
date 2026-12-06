@@ -546,7 +546,7 @@ pub const ENTRIES: &[Entry] = &[
         &["--alias-match-conditions"],
     ),
     // EF1's effect model (`crate::effects`). Its switches not listed here
-    // (the caller-named layers, the sign elsewhere than health, the list's
+    // (the caller-named layers, the list's
     // order, the other source's stacking, the ability's AddSpell, the
     // addiction fit and the refuted forms) stay refused beside the preset.
     e(
@@ -587,6 +587,12 @@ pub const ENTRIES: &[Entry] = &[
             rules::EFFECT_LAYER_RADS_EF1,
             rules::EFFECT_SIGN_HEALTH_EF1,
         ],
+        &["--effects"],
+    ),
+    e(
+        "--effect-sign-detrimental",
+        EFFECTS,
+        &[rules::EFFECT_SIGN_DETRIMENTAL],
         &["--effects"],
     ),
     e(
@@ -1184,7 +1190,6 @@ mod tests {
             "--damage-armour",
             "--cond-fn-45",
             "--effect-order-record",
-            "--effect-sign-detrimental",
             "--effect-stack-other-source",
             "--effect-addspell-ability",
             "--effect-conditions-at-start",
@@ -1251,6 +1256,7 @@ mod tests {
             "--effect-rate-per-second",
             "--effect-instant",
             "--effect-layer-ef1",
+            "--effect-sign-detrimental",
             "--effect-stack-add",
             "--effect-conditions-continuous",
             "--effect-rads-cut-health",

@@ -21,7 +21,7 @@ off, every output is unchanged.
 | `--effect-layer-ef1` | The layer and sign EF1 measured, by the role the caller names: health and action points on the damage layer for a magnitude of zero or more (`effect_layer_damage_health_action_points_ef1_v1`); an instant rads entry with flag 0x4 raises rads on the modifier layer (`effect_layer_modifier_rads_ef1_v1`); an instant health entry with flag 0x4 lowers health (`effect_detrimental_health_negative_ef1_v1`). Anything else on these three is open, as is every other actor value's rate or instant change. | EF1 |
 | `--effect-change-layer damage\|modifier` | The layer of a rate or an instant change of any actor value (`effect_change_damage_layer_v1`, `effect_change_modifier_layer_v1`). A rise on the damage layer restores damage, never below none; a fall adds damage. | pending |
 | `--effect-change-layer-for AVIF damage\|modifier` | Repeated: the layer for one actor value, over the general one. | pending |
-| `--effect-sign-detrimental` | Flag 0x4 negates the change (`effect_detrimental_negative_v1`). Without it an entry with the flag is open (outside EF1's health case). | pending (part C) |
+| `--effect-sign-detrimental` | Flag 0x4 negates the change of an attribute named by its role (`effect_detrimental_negative_v1`; part C: 5 to 4 for +1). A fall below 1 is left open, not clamped (part A saw an attribute at 1 not fall; a floor, found after the data, not judged). Flag 0x4 on another actor value is open outside EF1's health, rads and odds rules. Without the switch an entry with the flag is open. | EF1 (part C) |
 | `--effect-stack-add` | The same magic effect from the same source applied again while active: a second instance, both run (`effect_stack_add_v1`). Without it the actor value is open. | EF1 |
 | `--effect-stack-other-source` | With `--effect-stack-add`: from another source too (`effect_stack_other_source_add_v1`). | pending (found after EF1's data) |
 | `--effect-stack add\|refresh` | Kept for old runs: add from any source (the other source's under its pending rule), or the first ended (`effect_stack_refresh_v1`, refuted by EF1: not the game's). | add EF1 and pending; refresh refuted |
@@ -191,13 +191,13 @@ a test save's player and, for the start spells, on placed actors. Each
 | `effect_recover_modifier_layer_v1` | confirmed: +1 from 0.4 s, back after; +250 | measured |
 | `effect_instant_once_v1` | confirmed: +9 within 0.34 s | measured |
 | `effect_change_modifier_layer_v1` | confirmed for rads (+12, +7, +4, the base fixed) | `effect_layer_modifier_rads_ef1_v1`; the caller-named form stays pending |
-| `effect_detrimental_negative_v1` | held: health negated (+30 took 30); an attribute starting at 1 did not move | health in `effect_detrimental_health_negative_ef1_v1`; attributes wait for part C |
+| `effect_detrimental_negative_v1` | confirmed (part C, b96c237): perception 5 to 4 for +1 from 0.34 s to 12.05 s, health -30 for +30 again | measured on attributes (one attribute, from 5, magnitude 1); health in `effect_detrimental_health_negative_ef1_v1`; a fall below 1 open |
 | `effect_stack_add_v1` | confirmed: the same item twice 80 (refresh 48.89), the same spell twice +2 | measured for the same source; another source pending |
 | `effect_stack_refresh_v1` | corrected: no refresh | refuted |
 | `effect_conditions_at_start_v1` | corrected: read during the effect (27.006 against 20; 22.992 against 30) | refuted; `effect_conditions_continuous_ef1_v1` |
 | `effect_rads_cut_max_health_v1` | confirmed: 900 at 100 rads, 850 with 50 damage; 500, 450; 1000 at 0 | measured; the engine's smaller-of-two reading (900 with the damage) is corrected to the cut EF1 fitted |
 | `effect_natives_v1` | confirmed | measured |
-| `effect_addspell_constant_v1` | corrected: a plain spell and an addiction spell apply nothing | refuted; `effect_addspell_plain_addiction_none_ef1_v1`; abilities pending |
+| `effect_addspell_constant_v1` | corrected: a plain spell and an addiction spell apply nothing; part C again with the attributes at 5 (type 10's -1 entries left them at 5, count 0) | refuted; `effect_addspell_plain_addiction_none_ef1_v1`; abilities pending |
 | `effect_start_spell_lists_v1` | confirmed for placed actors and the player | `HasSpell` measured; the effects active at the start pending (`effect_start_effects_v1`) |
 | `cond_fn_214_magic_effect_v1`, `cond_fn_264_spell_v1` | confirmed (0, 1; 0, 1, 0) | measured |
 | `effect_addiction_chance_v1` | corrected: 0 of 300 at the record's 0.1; the odds actor value governs it (-70 at rest, +25 a dose, reset by the cure) | refuted; `effect_addiction_odds_ef1_v1`; the fit p = odds / 65 pending |
@@ -205,15 +205,18 @@ a test save's player and, for the start spells, on placed actors. Each
 
 Not covered by EF1, and so open or held: actors other than the player
 (except the start lists); a negative magnitude on health or action points;
-flag 0x4 on action points, attributes and other actor values; rads entries
+flag 0x4 on action points and other actor values, and on attributes beyond part C's case (other attributes than the one measured, magnitudes above 1, starting values other than 5, a fall below 1); rads entries
 without flag 0x4 or with a duration; a modifier entry with conditions and a
 rate whose magic effect has conditions of its own; abilities given by
 `AddSpell`; whether a dose addicts; a new game's actors and templated bases
 for the start lists; which effects are active at the start.
 
 Found after EF1's data and not judged, each pending behind its switch: the
-attribute floor at 1 (not in the model at all), abilities applying through
-`AddSpell`, stacking from another source, and the addiction fit.
+attribute floor at 1 (not in the model at all: no clamp; a fall below 1 is
+left open), abilities applying through `AddSpell` (part C reported charisma
+5 to 6 again), stacking from another source, and the addiction fit. Also
+reported by part C and not in the model: a fall of a temporary modifier
+read inside the percentage's denominator, a rise outside it.
 
 Not judged in the rads rule: in EF1's own console batches a restoreav took
 rads that entries had raised (7, 4) back to 0, which a modifier would not
@@ -222,8 +225,10 @@ run answers from it; the next measurement checks it.
 
 ## Next measurement
 
-- Part C (attributes at 5): `effect_detrimental_negative_v1` on attributes,
-  the floor, and abilities through `AddSpell`.
+- Part C ran (b96c237): the sign on attributes is measured; the floor and
+  abilities through `AddSpell` stay reported. A run naming them beforehand
+  judges them: an attribute at 1, 2 and 3 under -1 and -2 entries, and an
+  ability added at 5 then removed.
 - Part D (the addiction fit named beforehand): `effect_addiction_odds_fit_v1`.
 - The rads layer: a console modav and a restoreav on rads after a rads entry.
 - `effect_list_record_order_v1` needs a test record, which only a plugin of

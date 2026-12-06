@@ -30,8 +30,8 @@
 //!   modifier, health with flag 0x4 lowered) or the layer the caller names
 //!   (`rules::EFFECT_LAYER_DAMAGE`, `rules::EFFECT_LAYER_MODIFIER`,
 //!   pending).
-//! - The sign of flag 0x4 elsewhere (`rules::EFFECT_SIGN_DETRIMENTAL`,
-//!   pending), stacking (`rules::EFFECT_STACK_ADD` from the same source;
+//! - The sign of flag 0x4 on an attribute (`rules::EFFECT_SIGN_DETRIMENTAL`,
+//!   EF1's part C; elsewhere open), stacking (`rules::EFFECT_STACK_ADD` from the same source;
 //!   `rules::EFFECT_STACK_OTHER_SOURCE`, pending), the order within a list
 //!   (`rules::EFFECT_ORDER_RECORD`, pending), conditions read throughout
 //!   (`rules::EFFECT_CONDITIONS_CONTINUOUS_EF1`), the rads cut of the
@@ -178,7 +178,7 @@ impl Switches {
             ("--effect-rate-per-second", "an archetype 0 entry without flag 0x2 and with a duration changes its actor value by its magnitude every second (EF1)", self.rate),
             ("--effect-instant", "an archetype 0 entry without flag 0x2 and without a duration changes its actor value once (EF1)", self.instant),
             ("--effect-layer-ef1", "health and action points on the damage layer, rads with flag 0x4 rising on the modifier layer, health with flag 0x4 lowered (EF1); other actor values open", self.layer_ef1),
-            ("--effect-sign-detrimental", "magic effect flag 0x4 negates the change (pending)", self.sign_detrimental),
+            ("--effect-sign-detrimental", "magic effect flag 0x4 negates the change of an attribute (EF1 part C); other actor values and a fall below 1 open", self.sign_detrimental),
             ("--effect-stack-add", "the same magic effect from the same source again while active adds a second instance (EF1)", self.stack_add),
             ("--effect-stack-other-source", "the same magic effect from another source again while active adds a second instance (pending; found after EF1's data)", self.stack_other_source),
             ("--effect-order-record", "the entries of one list apply in stored order (pending)", self.order_record),
@@ -1118,6 +1118,36 @@ fn plan_change(
                     .into(),
             );
             return p;
+        }
+        // `rules::EFFECT_SIGN_DETRIMENTAL`, within EF1's cases: an attribute
+        // (part C: 5 to 4 for a magnitude 1). Rads and the odds rose under
+        // the flag (their own rules above); other actor values are open.
+        if !role.is_some_and(|r| Role::ATTRIBUTES.contains(&r)) {
+            p.change = Change::Open(
+                "flag 0x4 on an actor value other than an attribute: its sign is not covered by EF1 (health under --effect-layer-ef1)"
+                    .into(),
+            );
+            return p;
+        }
+        // Not a floor: EF1's part A saw an attribute at 1 not fall under
+        // the same entry, found after the data and not judged, so a fall
+        // below 1 is left open rather than clamped.
+        let before = w.runstate.avs.value(store, max, who, &av, &mut Used::new());
+        match before {
+            Ok(v) if v - x >= 1.0 => {}
+            Ok(_) => {
+                p.change = Change::Open(
+                    "flag 0x4 taking an attribute below 1: EF1 saw an attribute at 1 not fall (a floor, found after the data, not judged)"
+                        .into(),
+                );
+                return p;
+            }
+            Err(why) => {
+                p.change = Change::Open(format!(
+                    "flag 0x4 on an attribute whose value is not answered ({why}): whether it falls below 1 is not known"
+                ));
+                return p;
+            }
         }
         p.rules.push(rules::EFFECT_SIGN_DETRIMENTAL);
         x = -x;

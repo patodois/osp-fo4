@@ -453,7 +453,8 @@ fn layers_signs_order_and_stacking_follow_their_switches() {
     w3.runstate.avs.damage(&p, &rk(HP), 30.0);
     effects::consume(&s, MAX, &mut w3, &p, &key(CHEM_C), &mut effects::no_facts);
     assert_eq!(value(&s, &mut w3, &p, HP), Ok(83.0));
-    // Flag 0x4 negates under its rule (7 damage), open without it.
+    // Flag 0x4 on health outside EF1's health rule: open even under the
+    // sign rule (measured on attributes, part C), open without it.
     effects::apply(
         &s,
         MAX,
@@ -463,7 +464,14 @@ fn layers_signs_order_and_stacking_follow_their_switches() {
         effects::How::Cast,
         &mut effects::no_facts,
     );
-    assert_eq!(value(&s, &mut w3, &p, HP), Ok(76.0));
+    assert!(value(&s, &mut w3, &p, HP).is_err());
+    assert!(w3
+        .effects
+        .lines
+        .last()
+        .unwrap()
+        .1
+        .contains("other than an attribute"));
     effects::apply(
         &s,
         MAX,
@@ -801,7 +809,6 @@ fn every_rule_of_the_effect_step_is_registered_with_ef1s_status() {
     for r in [
         rules::EFFECT_LAYER_DAMAGE,
         rules::EFFECT_LAYER_MODIFIER,
-        rules::EFFECT_SIGN_DETRIMENTAL,
         rules::EFFECT_ORDER_RECORD,
         rules::EFFECT_START_EFFECTS,
         rules::EFFECT_OTHER_ACTORS,
