@@ -310,7 +310,11 @@ a 3.7 s and a 1.8 s asset frame and one of 7.7 s of which 5.8 s is Bevy's prepar
 measured; on the Mac that whole frame took 45 ms). Capping the bytes prepared a frame (Bevy's `RenderAssetBytesPerFrame`, 16 MB,
 and 16 MB texture batches) was measured and dropped: a frame with 10 textures and 206 meshes still took 3.5 s and
 the worst street gap grew from 2.8 to 4.4 s, so the cost is per asset or in the materials, not in bytes. Open: name
-the cost inside the asset preparation (Bevy's tracing spans), then spread or pre-create it. The title now keeps
+the cost inside the asset preparation (Bevy's tracing spans), then spread or pre-create it. W2: the line now also
+says when the textures', the meshes' and the surface materials' preparation ended within the frame (`assets ended:
+...`) and the prepared materials' count, for the next Windows session on the street; the window session that
+reached the surface had two such gaps (2.6 and 3.3 s) when the street cell's upload (300 textures, 932 meshes, 3191
+instances) and the cast's (452 instances) arrived, the main world's update under 20 ms in both. The title now keeps
 the loading text until the play clock first runs and says the outputs are being saved after Escape.
 
 Windows step 4: `play_setup DATA OUT` (`fo4-play`, `setup`; `scripts/windows/setup.ps1`) writes a newcomer's local
@@ -349,6 +353,17 @@ answer that would rest on one stays undetermined); switches of pending rules bes
 `item`, `av`, `level` and `perk` lines are not applied under it, and every output starts with `MEASURED` lines. With
 it the 537 s record keeps its 172 stages; a branch of a later quest's start changes because `IsInFaction` on the
 player is answered from the base's list. Next: the first window session with it on Windows (W1).
+
+Windows W2 (what the window sessions on that machine left, done headless on the Mac): the title starts with the
+saving state after Escape, then the `MEASURED` and `JUMP` parts, so a 960-pixel title bar shows them; the status line
+says the outputs are being saved instead of "ending"; the actor values' debug line wraps under the objective (all
+four values at 960 by 540) and the status line moves below it; the window's `play.txt` and `play-track.txt` carry
+the `MEASURED` lines as `play_run`'s do (one writer, `fo4_play::report::write`), so `replay.ps1` compares them;
+`play.ps1 -Situation` keeps the file's own name; `-Rest` is the way to give the window more arguments under
+`powershell -File`. The 32 s hold at the end of the ride up was the walker's cold build of the surface's walking
+world at the crossing; with `--play-build-ahead` it is now asked while the ride carries the walker (spec/play.md, A
+ride's load door built ahead). Open, to measure on Windows: how much of the hold remains there, and which asset
+kind the street's 2 to 3 s render frames prepare (`FO4_VIEW_FRAME_PARTS`).
 
 Jump to a situation (a test aid, never game behaviour): a situation file (`fo4-play`, `situation`;
 `--play-situation` in `play_run` and the window; `play.ps1 -Situation`; spec/play.md, Jumping to a situation) names a

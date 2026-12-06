@@ -459,7 +459,9 @@ seconds while the render world prepared the scene left the window not
 answering the system), and after Escape it says the run's outputs are being
 saved until the window closes (up to 48 seconds there).
 `FO4_VIEW_FRAME_PARTS=MS` (measurement only) prints, for each frame of MS
-milliseconds or more, where its time went between Bevy's render sets.
+milliseconds or more, where its time went between Bevy's render sets, when
+the textures', meshes' and materials' preparation ended within it, and how
+many of each the render world holds.
 
 #### Jump to a situation (a test aid)
 
