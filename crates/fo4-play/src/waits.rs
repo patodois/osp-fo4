@@ -20,7 +20,9 @@ use fo4_core::{Budget, Manifest};
 use fo4_plugin::{typed::Store, FormKey};
 use fo4_scene::timeline::norm;
 use fo4_vm::setters::{Need, On, Table};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 
 /// How many stages after the highest one done are read (as
 /// `fo4_vm::run::NEXT_STAGES` for `--next-blockers`).
@@ -531,8 +533,9 @@ pub fn build_rows(m: &Manifest) -> Result<Rows, String> {
 
 /// What builds the rows for a [`Waiter`]: [`build_rows`] on the waits'
 /// thread, or a caller's builder (a process of its own, whose memory goes
-/// with it).
-pub type RowsBuilder = Box<dyn FnOnce(&Manifest) -> Result<Rows, String> + Send>;
+/// with it). The flag is set when the waiter is dropped: a builder that
+/// can stop early stops then (since W2e).
+pub type RowsBuilder = Box<dyn FnOnce(&Manifest, &AtomicBool) -> Result<Rows, String> + Send>;
 
 /// One thread that builds the table at its first request and then answers
 /// each request (the newest of those queued).
@@ -540,11 +543,13 @@ pub struct Waiter {
     to: Option<Sender<Ask>>,
     from: Receiver<Answer>,
     thread: Option<std::thread::JoinHandle<()>>,
+    /// Set as the waiter is dropped ([`RowsBuilder`]).
+    stop: Arc<AtomicBool>,
 }
 
 impl Waiter {
     pub fn spawn(m: Manifest) -> Result<Self, String> {
-        Self::spawn_with(m, Box::new(|m: &Manifest| build_rows(m)))
+        Self::spawn_with(m, Box::new(|m: &Manifest, _: &AtomicBool| build_rows(m)))
     }
 
     /// [`Waiter::spawn`] whose rows `build` gives, once, at the first
@@ -552,6 +557,8 @@ impl Waiter {
     pub fn spawn_with(m: Manifest, build: RowsBuilder) -> Result<Self, String> {
         let (to, requests) = channel::<Ask>();
         let (answers, from) = channel::<Answer>();
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopped = Arc::clone(&stop);
         let thread = std::thread::Builder::new()
             .name("play objective waits".into())
             .spawn(move || {
@@ -563,7 +570,7 @@ impl Waiter {
                     }
                     let started = std::time::Instant::now();
                     let t = rows.get_or_insert_with(|| match build.take() {
-                        Some(b) => b(&m),
+                        Some(b) => b(&m, &stopped),
                         None => Err("PlayWaitsRows: no builder".into()),
                     });
                     let r = match t {
@@ -593,6 +600,7 @@ impl Waiter {
             to: Some(to),
             from,
             thread: Some(thread),
+            stop,
         })
     }
 
@@ -614,6 +622,7 @@ impl Waiter {
 
 impl Drop for Waiter {
     fn drop(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
         self.to = None;
         if let Some(t) = self.thread.take() {
             let _ = t.join();
@@ -824,5 +833,52 @@ mod tests {
             vec![97, 110]
         );
         assert!(on.iter().all(|w| w.stage != 92));
+    }
+
+    /// Since W2e: dropping a waiter whose builder is still building tells
+    /// it to stop, and the drop returns once it has.
+    #[test]
+    fn a_waiter_dropped_while_building_stops_its_builder() {
+        let m = Manifest {
+            game: fo4_core::Game::Fallout4,
+            archive_invalidation: None,
+            root: std::path::PathBuf::from("."),
+            language: "english".into(),
+            plugins: vec![],
+            mounts: vec![],
+            required_masters: vec![],
+            excluded: vec![],
+            build: None,
+            limits: fo4_core::Limits::default(),
+        };
+        let (began, building) = channel::<()>();
+        let saw = Arc::new(AtomicBool::new(false));
+        let told = Arc::clone(&saw);
+        let mut w = Waiter::spawn_with(
+            m,
+            Box::new(move |_: &Manifest, stop: &AtomicBool| {
+                let _ = began.send(());
+                let started = std::time::Instant::now();
+                while !stop.load(Ordering::SeqCst) {
+                    if started.elapsed().as_secs() > 60 {
+                        return Err("never told to stop".into());
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(5));
+                }
+                told.store(true, Ordering::SeqCst);
+                Err("stopped".into())
+            }),
+        )
+        .unwrap();
+        w.ask(Ask {
+            quest: key(1),
+            stages: vec![10],
+            scene_lines: false,
+        });
+        building.recv().unwrap();
+        let dropping = std::time::Instant::now();
+        drop(w);
+        assert!(saw.load(Ordering::SeqCst));
+        assert!(dropping.elapsed().as_secs_f64() < 10.0);
     }
 }

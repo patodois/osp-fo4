@@ -102,7 +102,7 @@ pub const NEXT_STAGES: usize = 3;
 /// library takes them from its caller: `quest_run` and the play mode use
 /// `fo4_audio::header_seconds`, `audio_xwma_dpds_seconds_v1`): the file's
 /// bytes, its name in the archive, the budget of the read.
-pub type HeaderSeconds<'a> = &'a dyn Fn(&[u8], &str, &Budget) -> Option<f64>;
+pub type HeaderSeconds = fn(&[u8], &str, &Budget) -> Option<f64>;
 
 /// Switches that reproduce earlier censuses.
 #[derive(Clone, Copy)]

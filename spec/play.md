@@ -18,7 +18,7 @@ runs what is due. `quest_run new-game` runs the loop to its end at once (`NewGam
 whole track the caller gave: `fo4_vm::track::Place::load_with` computes every trigger crossing of the track
 at load, `fo4_vm::talk::load_hello` every hello crossing. The `quest_run` example is a thin caller
 (`fo4_vm::run::main_with`); the voice files' seconds come from the caller (`HeaderSeconds`), which reads them
-with `fo4-audio`.
+with `fo4-audio`, since W2e the first time a line needs them ([voice.md](voice.md)).
 
 Two ways to feed the run input were possible:
 
@@ -2824,6 +2824,22 @@ run's own outputs and its game dropped (3.6 to 4.8 s), the records and archives 
 the timeline and the rest about 0.1 s. Nothing was cut: the scan reads only the store, not the run, so it could run
 before the end or be kept between runs, a change of `fo4-vm`'s outputs path left for its own step. On the two-core
 machine the rest of saving was the objective aid's way round (below, The way round's walks bounded).
+
+**The start's voice reads, the rows' process at the end and a ride's ask left behind (W2e).** The run's start read
+the bytes of every conventional voice file of the mounted archives (some 157,000 files, 3.4 GB) to keep its seconds,
+for the few hundred lines a run plays. It now lists them and reads a file the first time a line needs its seconds
+([voice.md](voice.md)); the outputs are the same. Headless on the Mac the voice part fell from 0.95 s to 0.09 s and
+the window's records and new start from 4.2 to 4.3 s to 3.4 s. The run's start and saving say their parts on the
+error stream (`play: start: part: ...`, `play: saving: part: ...`; measurement only, `Stepper::part`), the window also
+the drop of its own driver. Saving on the Mac stays the next blockers' VMAD scan (2.8 to 5.2 s) and table (0.6 s); the
+drops are 0.1 s. Scanning in runs on threads was tried and was slower (2.8 s to 3.0 to 7.9 s): every record of a
+plugin is read through one locked reader (`FileSource`), and the winners already come in file order. The objective
+aid's rows' process (`--play-waits-rows`) is ended when the input ends (`Driver::ended`, `Waiter`'s stop flag; the
+viewer polls its own child and ends it by its handle, `play: objective waits: the rows' process stopped after ...`):
+in W2d's session Y it was still building its rows (50 s in all) after the input had ended. A ride's draw-ahead ask the walker has since left the
+space of (W2d's session X: the way down's ask, made during the seek, sent at the hand-over) is not drawn (`play: draw
+ahead: ... is not drawn: the walker has left the space it was asked in`). Replays unchanged. Play-mode policies, no
+rule.
 
 **A way a person can walk.** Before the line shows a way, a copy of the walker walks its legs in the walking world
 loaded (`Walker::check_way`, over `fo4_walk::controller::Character::walk_toward`), as far as the walking world is

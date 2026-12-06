@@ -407,6 +407,15 @@ Where saving goes). Open: that scan before the end or kept between runs; the hol
 ours); the cold walking world at a scripted sit (2.6 s on the Mac, 10.4 s on the two-core machine); the start's
 records (about 12 times the Mac's there). Next: a window session on Windows with these.
 
+Windows W2e (W2d's window sessions on that machine, worked headless on the Mac). The run's start read every voice
+file of the archives (3.4 GB) for their seconds: now each is read the first time a line needs it (spec/voice.md);
+headless the voice part 0.95 s to 0.09 s, the records and new start 4.3 s to 3.4 s. The start's and saving's parts are
+said on the error stream. The objective aid's rows' process ends with the input instead of building on after it;
+a ride's draw-ahead ask the walker has left behind is not drawn (spec/play.md, The start's voice reads ...). Open:
+saving's VMAD scan (2.8 to 5.2 s on the Mac; threads were slower behind the plugin's one locked reader), the seek to
+`--play-from` (mostly the run's own scripts), the platforms built at the first slice. Next: a window session on
+Windows with these.
+
 Jump to a situation (a test aid, never game behaviour): a situation file (`fo4-play`, `situation`;
 `--play-situation` in `play_run` and the window; `play.ps1 -Situation`; spec/play.md, Jumping to a situation) names a
 start, forced stages, items, actor values, a level, placed actors and more, and expands into the run's switches

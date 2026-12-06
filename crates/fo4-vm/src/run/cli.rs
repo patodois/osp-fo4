@@ -46,7 +46,7 @@ pub struct Command {
 /// when one is given ([`Stepper`]).
 pub fn main_with(
     args: Vec<String>,
-    seconds: HeaderSeconds<'_>,
+    seconds: HeaderSeconds,
     stepper: Option<&mut dyn Stepper>,
 ) -> Result<(), E> {
     parse(args)?.run(seconds, stepper)
@@ -1390,11 +1390,7 @@ impl Command {
 
     /// Opens the manifest's data and runs the mode; a new-game run with the
     /// scene clock on is stepped by `stepper` when one is given.
-    pub fn run(
-        self,
-        seconds: HeaderSeconds<'_>,
-        stepper: Option<&mut dyn Stepper>,
-    ) -> Result<(), E> {
+    pub fn run(self, seconds: HeaderSeconds, stepper: Option<&mut dyn Stepper>) -> Result<(), E> {
         let Command {
             manifest,
             mode,
@@ -1403,14 +1399,18 @@ impl Command {
             then,
             mut settings,
         } = self;
+        let mut parts = game::Parts(stepper);
+        parts.done("the command line read");
         let m = Manifest::load(&manifest)?;
         // One store and archive index for every thread of a play run that
         // reads records (`fo4_plugin::shared`): the window's data thread,
         // the walker's build-ahead thread and the way's search take this one.
         let opened = fo4_plugin::shared::open(&m)?;
         let (vfs, store) = (&*opened.vfs, &*opened.store);
+        parts.done("the records and archives opened (or taken from another thread)");
         if opts.scenes {
             settings.groups = Some(Rc::new(scene::Groups::read(store)));
+            parts.done("the scenes' info groups read");
         }
         let mut clock = std::mem::take(&mut settings.clock);
         if then.scene_clock > 0 {
@@ -1419,7 +1419,8 @@ impl Command {
             }
             clock.on = true;
             if settings.line_audio {
-                clock.voice = Some(Rc::new(load_voice(&m, vfs, store, seconds)?));
+                clock.voice = Some(Rc::new(load_voice(&m, &opened.vfs, store, seconds)?));
+                parts.done("the voice files listed");
             }
             settings.clock = clock;
         }
@@ -1427,11 +1428,16 @@ impl Command {
         match mode.as_str() {
             "stages" => stages(&m, vfs, store, out, opts, &settings, &then),
             "new-game" => {
-                game::new_game((&m, vfs, store), out, opts, &then, &settings, stepper)?;
+                game::new_game((&m, vfs, store), out, opts, &then, &settings, &mut parts)?;
                 // Every output of a run under the measured preset says so.
                 if let Some(p) = &then.measured {
                     crate::preset::stamp(out, settings.timeline.as_deref(), &p.lines())?;
+                    parts.done("the measured preset's lines stamped");
                 }
+                drop((then, settings));
+                parts.done("the run's switches, scene groups and voice seconds dropped");
+                drop(opened);
+                parts.done("the run's hold on the records and archives dropped");
                 Ok(())
             }
             "fragments" => fragments(&m, vfs, store, out, opts, &settings),

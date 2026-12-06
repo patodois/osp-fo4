@@ -650,6 +650,9 @@ fn game_plugin_full(stages: &[u16], refs: &[u8]) -> Vec<u8> {
 /// the second and the stages done after each.
 struct Steps {
     seen: Vec<(f64, Option<bool>, Option<bool>, bool)>,
+    /// Since W2e: the parts of the run told ([`Stepper::part`]), each with
+    /// whether the stepping was done.
+    parts: Vec<(bool, String)>,
 }
 impl Steps {
     fn note(&mut self, run: &NewGame<'_, '_>) {
@@ -679,6 +682,10 @@ impl Stepper for Steps {
         run.finish_input()?;
         self.note(run);
         Ok(())
+    }
+    fn part(&mut self, part: &str) {
+        let stepped = self.seen.len() == 4;
+        self.parts.push((stepped, part.to_string()));
     }
 }
 
@@ -713,8 +720,11 @@ fn the_new_game_object_advances_slice_by_slice_over_a_synthetic_manifest() {
         "QS:20@8".into(),
     ];
     let none = |_: &[u8], _: &str, _: &Budget| None;
-    let mut steps = Steps { seen: Vec::new() };
-    crate::run::main_with(args, &none, Some(&mut steps)).unwrap();
+    let mut steps = Steps {
+        seen: Vec::new(),
+        parts: Vec::new(),
+    };
+    crate::run::main_with(args, none, Some(&mut steps)).unwrap();
     // The start: the quest runs, nothing done. Slice to 3 s: nothing is
     // due, the run's clock stays at 0. Slice to 6 s: the caller's stage at
     // 5 s is done (the clock at 5 s), the one at 8 s, past the input, not.
@@ -731,6 +741,36 @@ fn the_new_game_object_advances_slice_by_slice_over_a_synthetic_manifest() {
     // The library wrote the run's outputs after the stepper returned.
     let census = std::fs::read_to_string(dir.join("out/quest-run-census.txt")).unwrap();
     assert!(census.contains("a stage set from outside any script at a second"));
+    // Since W2e: the start's parts were told before the stepping, the
+    // end's after it, in order, each once.
+    let said = |stepped: bool| -> Vec<&str> {
+        steps
+            .parts
+            .iter()
+            .filter(|p| p.0 == stepped)
+            .map(|p| p.1.as_str())
+            .collect()
+    };
+    let (start, end) = (said(false), said(true));
+    assert_eq!(start.first(), Some(&"the command line read"));
+    assert_eq!(
+        start.last(),
+        Some(&"the caller's actions at the start and the world's first step")
+    );
+    assert!(start.contains(&"the scenes' info groups read"), "{start:?}");
+    // `--no-line-audio`: no voice files listed.
+    assert!(!start.contains(&"the voice files listed"), "{start:?}");
+    assert_eq!(end.first(), Some(&"the timers' outcomes"));
+    assert_eq!(
+        end.last(),
+        Some(&"the run's hold on the records and archives dropped")
+    );
+    assert!(end.contains(&"the census written"), "{end:?}");
+    let mut all: Vec<&str> = start.iter().chain(&end).copied().collect();
+    let n = all.len();
+    all.sort_unstable();
+    all.dedup();
+    assert_eq!(all.len(), n);
 }
 
 /// Runs `quest_run new-game` over the synthetic manifest with QS's stages
@@ -756,7 +796,7 @@ fn gate_run(name: &str, more: &[&str]) -> std::collections::BTreeMap<i32, f64> {
     ];
     args.extend(more.iter().map(|x| x.to_string()));
     let none = |_: &[u8], _: &str, _: &Budget| None;
-    crate::run::main_with(args, &none, None).unwrap();
+    crate::run::main_with(args, none, None).unwrap();
     let names = std::fs::read_to_string(dir.join("out/quest-run-names.txt")).unwrap();
     let mut at = std::collections::BTreeMap::new();
     let mut now = None;
@@ -1008,7 +1048,7 @@ fn actor_gate_run(name: &str, more: &[&str]) -> (Vec<f64>, std::collections::BTr
     ];
     args.extend(more.iter().map(|x| x.to_string()));
     let none = |_: &[u8], _: &str, _: &Budget| None;
-    crate::run::main_with(args, &none, None).unwrap();
+    crate::run::main_with(args, none, None).unwrap();
     let timeline = std::fs::read_to_string(dir.join("t.timeline")).unwrap();
     let actor = "test.esm:00000965";
     let moves = timeline

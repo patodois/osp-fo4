@@ -70,9 +70,9 @@ pub(super) fn events_on(vm: &mut Vm<'_>, o: Options, settings: &Settings) {
 /// `audio_xwma_dpds_seconds_v1`), and the lines of every topic.
 pub(super) fn load_voice(
     m: &Manifest,
-    vfs: &Vfs,
+    vfs: &std::sync::Arc<Vfs>,
     store: &Store,
-    seconds: HeaderSeconds<'_>,
+    seconds: HeaderSeconds,
 ) -> Result<voice::Voice, E> {
     let mut v = voice::Voice {
         topics: voice::Topics::read(store),
@@ -85,11 +85,19 @@ pub(super) fn load_voice(
         if !winner || voice::parse_path(k).is_none() {
             continue;
         }
-        let b = Budget::new(m.limits.max_payload);
-        let bytes = vfs.read_candidate(x, &b)?;
-        let secs = seconds(&bytes, &x.original, &b);
-        v.files.add(k, secs);
+        v.files.add_mounted(k, i);
     }
+    // Each file read the first time a line needs its seconds (since W2e;
+    // the same bytes and the same seconds as the start read them before).
+    // A file that does not read has no seconds, as one whose header does
+    // not declare them.
+    let (vfs, max) = (std::sync::Arc::clone(vfs), m.limits.max_payload);
+    v.files.set_reader(voice::ReadSeconds(Box::new(move |i| {
+        let x = vfs.candidates.get(i)?;
+        let b = Budget::new(max);
+        let bytes = vfs.read_candidate(x, &b).ok()?;
+        seconds(&bytes, &x.original, &b)
+    })));
     Ok(v)
 }
 

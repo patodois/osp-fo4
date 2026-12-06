@@ -21,7 +21,7 @@ fn seconds(bytes: &[u8], name: &str, b: &Budget) -> Option<f64> {
 }
 
 fn main() {
-    if let Err(e) = fo4_vm::run::main_with(std::env::args().skip(1).collect(), &seconds, None) {
+    if let Err(e) = fo4_vm::run::main_with(std::env::args().skip(1).collect(), seconds, None) {
         eprintln!("{e}");
         std::process::exit(2);
     }

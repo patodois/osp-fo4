@@ -9,13 +9,12 @@ use super::*;
 #[allow(clippy::too_many_arguments)]
 pub(super) fn next_blockers(
     vm: &mut Vm<'_>,
-    m: &Manifest,
-    vfs: &Vfs,
-    store: &Store,
+    (m, vfs, store): (&Manifest, &Vfs, &Store),
     opts: Options,
     quests: &[String],
     outer_calls: bool,
     out: &Path,
+    parts: &mut super::game::Parts<'_, '_>,
 ) -> Result<(), E> {
     use crate::setters::{self, Need, On, ScenePoint};
     let b = Budget::new(m.limits.max_memory);
@@ -58,10 +57,14 @@ pub(super) fn next_blockers(
             });
         }
     }
+    parts.done("next blockers: the stopped scenes' waits");
     let lib = setters::read_all_scripts(vfs, m.limits.max_memory)?;
+    parts.done("next blockers: every compiled script read");
     let (atts, _) = setters::attachments(store, &setters::owners(store), &b)?;
+    parts.done("next blockers: every record's attached scripts read");
     let tree = story_tree(store, opts)?;
     let t = setters::table_with(&lib, &atts, store, tree.as_deref(), &b, outer_calls)?;
+    parts.done("next blockers: the stage-setter table");
     let label =
         |k: &FormKey| bind::label(store, k, &b.child()).unwrap_or_else(|_| bind::record_key(k));
     let mut c = Counts::new();
@@ -298,6 +301,9 @@ pub(super) fn next_blockers(
     std::fs::create_dir_all(out)?;
     std::fs::write(out.join("quest-run-next-blockers.txt"), s)?;
     std::fs::write(out.join("quest-run-next-blockers-names.txt"), names)?;
+    parts.done("next blockers: the setters' needs in the run, written");
+    drop((t, atts, lib, tree));
+    parts.done("next blockers: the table, the attachments and the scripts dropped");
     Ok(())
 }
 

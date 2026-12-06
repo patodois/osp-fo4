@@ -1533,13 +1533,24 @@ mod enabled {
             let Some(s) = self.scripted.as_mut() else {
                 return;
             };
-            let Some((space, square, at)) = seen.draw_ahead.clone() else {
+            let Some((space, square, at, from)) = seen.draw_ahead.clone() else {
                 return;
             };
             if s.ahead_sent.as_ref() == Some(&(space.clone(), square)) {
                 return;
             }
             s.ahead_sent = Some((space.clone(), square));
+            // Since W2e: an ask the walker has since left the space of (a
+            // ride the replay's seek crossed before the window could draw
+            // ahead) is not drawn: the walker no longer rides it.
+            if ahead_left_behind(from.as_ref(), seen.space.as_ref()) {
+                println!(
+                    "play: draw ahead: at {:.3} s the cell beyond a ride's load door into {} at square {square:?} (the ride's world asked at {at:.3} s) is not drawn: the walker has left the space it was asked in",
+                    seen.t,
+                    fo4_scene::timeline::key_text(&space)
+                );
+                return;
+            }
             let mut scene = s.scene.clone();
             if let Some(view) = eye_look(seen) {
                 (scene.eye, scene.look) = view;
@@ -2049,8 +2060,9 @@ mod enabled {
         pub next_cell: Option<FormKey>,
         /// The space and grid square beyond a ride's load door whose
         /// walking world was last asked ahead, and the second (since W2d):
-        /// the window draws that cell ahead ([`PlayRun::draw_ahead`]).
-        pub draw_ahead: Option<(FormKey, [i32; 2], f64)>,
+        /// the window draws that cell ahead ([`PlayRun::draw_ahead`]);
+        /// since W2e with the walker's space when it was asked.
+        pub draw_ahead: Option<(FormKey, [i32; 2], f64, Option<FormKey>)>,
         /// `--draw-cast-settles`: the places of the drawn actors the window
         /// asks the ground under (written by the window,
         /// [`Play::ask_ground`]), and the play thread's answers: for each
@@ -2384,6 +2396,13 @@ mod enabled {
         }
     }
 
+    /// Whether a ride's draw-ahead ask is left behind (since W2e): the
+    /// walker stands now in another space than the one it was asked in.
+    /// An ask or a walker of no known space is not.
+    pub fn ahead_left_behind(asked_in: Option<&FormKey>, now_in: Option<&FormKey>) -> bool {
+        matches!((asked_in, now_in), (Some(a), Some(n)) if a != n)
+    }
+
     /// The run thread's start, said once at its first slice (since W3: on
     /// the two-core machine the play clock first ran about four minutes
     /// after launch and nothing said where the run's thread spent them):
@@ -2549,15 +2568,20 @@ mod enabled {
     /// that build it (some 700 MiB the allocator would keep after the
     /// build) go with that process; the window keeps the rows alone.
     fn waits_rows_in_a_process(manifest: String) -> fo4_play::waits::RowsBuilder {
-        Box::new(move |_| {
+        Box::new(move |_, stop| {
             let exe = waits_rows_exe().map_err(|e| format!("PlayWaitsRows: {e}"))?;
             let started = std::time::Instant::now();
-            let out = std::process::Command::new(exe)
-                .arg(WAITS_ROWS_FLAG)
-                .arg(&manifest)
-                .stdin(std::process::Stdio::null())
-                .output()
-                .map_err(|e| format!("PlayWaitsRows: {e}"))?;
+            let mut cmd = std::process::Command::new(exe);
+            cmd.arg(WAITS_ROWS_FLAG).arg(&manifest);
+            let Some(out) =
+                output_unless_stopped(cmd, stop).map_err(|e| format!("PlayWaitsRows: {e}"))?
+            else {
+                println!(
+                    "play: objective waits: the rows' process stopped after {:.2} s (the input ended)",
+                    started.elapsed().as_secs_f64()
+                );
+                return Err("PlayWaitsRows: the rows' process stopped as the input ended".into());
+            };
             if !out.status.success() {
                 return Err(format!(
                     "PlayWaitsRows: the rows' process ended {}: {}",
@@ -2575,6 +2599,59 @@ mod enabled {
             Ok(rows)
         })
     }
+
+    /// A process's output as `Command::output` gives it, or `None` when
+    /// `stop` is set first: the process is then ended (its own child,
+    /// by its handle) and waited for (since W2e: the rows' process went on
+    /// some 50 s after the input ended, on the two-core machine through
+    /// the window's saving, for rows nobody would read).
+    pub(crate) fn output_unless_stopped(
+        mut cmd: std::process::Command,
+        stop: &std::sync::atomic::AtomicBool,
+    ) -> std::io::Result<Option<std::process::Output>> {
+        use std::process::Stdio;
+        fn drain<R: std::io::Read + Send + 'static>(
+            r: Option<R>,
+        ) -> Option<std::thread::JoinHandle<Vec<u8>>> {
+            r.map(|mut r| {
+                std::thread::spawn(move || {
+                    let mut v = Vec::new();
+                    let _ = r.read_to_end(&mut v);
+                    v
+                })
+            })
+        }
+        let mut child = cmd
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
+        let status = loop {
+            if let Some(s) = child.try_wait()? {
+                break Some(s);
+            }
+            if stop.load(std::sync::atomic::Ordering::SeqCst) {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(STOP_POLL_MS));
+        };
+        let take = |h: Option<std::thread::JoinHandle<Vec<u8>>>| {
+            h.and_then(|h| h.join().ok()).unwrap_or_default()
+        };
+        let (stdout, stderr) = (take(out), take(err));
+        Ok(status.map(|status| std::process::Output {
+            status,
+            stdout,
+            stderr,
+        }))
+    }
+
+    /// How often [`output_unless_stopped`] looks whether its process ended
+    /// or it was told to stop (milliseconds; viewer policy).
+    const STOP_POLL_MS: u64 = 50;
 
     /// The flag that runs this viewer as the waits' rows' process.
     pub const WAITS_ROWS_FLAG: &str = "--play-waits-rows";
@@ -5948,6 +6025,15 @@ mod enabled {
             });
             self.link.next(run)
         }
+
+        /// The input ended (since W2e): the objective aid's waits are
+        /// read no more, so their rows' process, if it still builds, stops
+        /// now rather than going on through the run's saving.
+        fn ended(&mut self, _run: &View<'_, '_>) {
+            if let Some(a) = self.aim.as_mut() {
+                a.waiter = None;
+            }
+        }
     }
 
     /// The person's commands as the walker takes them (`--play-keys`): it
@@ -6198,7 +6284,8 @@ mod enabled {
         let told = seen.clone();
         walker = walker.with_on_ahead(Box::new(move |space, square, t| {
             if let Ok(mut s) = told.lock() {
-                s.draw_ahead = Some((space.clone(), square, t));
+                let from = s.space.clone();
+                s.draw_ahead = Some((space.clone(), square, t, from));
             }
         }));
         // `--play-held-answer-early` (since the sixtieth round): the way
@@ -6290,9 +6377,17 @@ mod enabled {
         paced.started = Some((started, prepared));
         let timeline = fo4_play::situation::timeline_of(&args);
         let given = fo4_play::situation::Given::of(&args);
-        let (_, counts) =
+        let (driver, counts) =
             fo4_play::new_game_with(args, Some(Box::new(paced)), switches.run_options())?;
-        // Measurement only (since W2d): where the window's saving goes.
+        // Measurement only (since W2d): where the window's saving goes;
+        // since W2e the window's own driver too (the walker, its worlds,
+        // the aid and the threads it joins).
+        let dropping = std::time::Instant::now();
+        drop(driver);
+        eprintln!(
+            "play: saving: part: the window's walker, aid and their threads dropped in {:.2} s",
+            dropping.elapsed().as_secs_f64()
+        );
         let ended = std::time::Instant::now();
         drop(opened);
         let dropped = ended.elapsed().as_secs_f64();
@@ -7467,6 +7562,49 @@ mod enabled {
                 "play: the run's thread reached its first slice 9.50 s after it started (its walking world 4.09 s, the game's records and new start 5.41 s)"
             );
             assert!(start_line(3.0, 2.0).ends_with("new start 0.00 s)"));
+        }
+
+        /// W2e: a draw-ahead ask is left behind once the walker stands in
+        /// another space than the one it was asked in (W2d-X: a ride's ask
+        /// of the seek, sent at the hand-over long after its crossing).
+        #[test]
+        fn a_draw_ahead_ask_the_walker_left_is_left_behind() {
+            let k = |id| FormKey {
+                plugin: "a.esm".into(),
+                object_id: id,
+            };
+            assert!(!ahead_left_behind(Some(&k(1)), Some(&k(1))));
+            assert!(ahead_left_behind(Some(&k(1)), Some(&k(2))));
+            assert!(!ahead_left_behind(None, Some(&k(2))));
+            assert!(!ahead_left_behind(Some(&k(1)), None));
+            assert!(!ahead_left_behind(None, None));
+        }
+
+        /// W2e: a process told to stop is ended and gives no output; one
+        /// that ends first gives its output as `Command::output` does.
+        #[cfg(unix)]
+        #[test]
+        fn a_process_told_to_stop_is_ended() {
+            use std::sync::atomic::{AtomicBool, Ordering};
+            let stop = std::sync::Arc::new(AtomicBool::new(false));
+            let mut cmd = std::process::Command::new("/bin/sleep");
+            cmd.arg("60");
+            let told = stop.clone();
+            let teller = std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                told.store(true, Ordering::SeqCst);
+            });
+            let started = std::time::Instant::now();
+            assert!(output_unless_stopped(cmd, &stop).unwrap().is_none());
+            assert!(started.elapsed().as_secs_f64() < 10.0);
+            teller.join().unwrap();
+            let mut cmd = std::process::Command::new("/bin/echo");
+            cmd.arg("rows");
+            let out = output_unless_stopped(cmd, &AtomicBool::new(false))
+                .unwrap()
+                .unwrap();
+            assert!(out.status.success());
+            assert_eq!(out.stdout, b"rows\n");
         }
 
         /// The seek's line is said at the slice that reaches the second

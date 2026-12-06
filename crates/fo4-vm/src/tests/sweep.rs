@@ -136,7 +136,7 @@ fn the_fragment_sweep_counts_runs_cut_at_the_job_limit() {
         arg("out"),
         "--queued".into(),
     ];
-    crate::run::main_with(args, &none, None).unwrap();
+    crate::run::main_with(args, none, None).unwrap();
     let read = |f: &str| std::fs::read_to_string(dir.join("out").join(f)).unwrap();
     let census = read("quest-run-census.txt");
     assert!(

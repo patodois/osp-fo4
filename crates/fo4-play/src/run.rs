@@ -19,8 +19,10 @@ struct Play {
     driver: Box<dyn Driver>,
     options: Options,
     counts: crate::Counts,
-    /// Measurement only: when the stepped run ended.
+    /// Measurement only: when the stepped run ended, and when the last
+    /// part was told ([`Stepper::part`]).
     stepped: Option<std::time::Instant>,
+    part: Option<std::time::Instant>,
 }
 
 impl Stepper for Play {
@@ -29,6 +31,7 @@ impl Stepper for Play {
             region: self.options.region.then_some(crate::rules::REGION),
             recheck_marks: self.options.recheck_marks,
         })?;
+        self.part("the input begun");
         while !run.ended() {
             let next = {
                 let timeline = || run.timeline_now();
@@ -90,8 +93,31 @@ impl Stepper for Play {
         }
         self.counts = run.take_input_counts();
         self.stepped = Some(std::time::Instant::now());
+        self.part = self.stepped;
         Ok(())
     }
+
+    /// Measurement only (since W2e): each part of the run's start before
+    /// its first slice and of saving after its end, with its seconds
+    /// (`play: start: part: ...`, `play: saving: part: ...`).
+    fn part(&mut self, part: &str) {
+        let now = std::time::Instant::now();
+        if let Some(t) = self.part.replace(now) {
+            eprintln!(
+                "{}",
+                part_line(self.stepped.is_some(), part, (now - t).as_secs_f64())
+            );
+        }
+    }
+}
+
+/// The line said for one part of the run's start (`ended` false) or of
+/// saving (measurement only).
+pub(crate) fn part_line(ended: bool, part: &str, seconds: f64) -> String {
+    format!(
+        "play: {}: part: {part} in {seconds:.2} s",
+        if ended { "saving" } else { "start" }
+    )
 }
 
 /// Runs `quest_run` with these arguments (`MANIFEST new-game OUT_DIR
@@ -106,8 +132,9 @@ pub(crate) fn new_game(
         options,
         counts: crate::Counts::new(),
         stepped: None,
+        part: Some(std::time::Instant::now()),
     });
-    let out = fo4_vm::run::main_with(args, &seconds, play.as_mut().map(|p| p as &mut dyn Stepper));
+    let out = fo4_vm::run::main_with(args, seconds, play.as_mut().map(|p| p as &mut dyn Stepper));
     if let Some(t) = play.as_ref().and_then(|p| p.stepped) {
         eprintln!(
             "play: saving: the run's own outputs written and its game dropped in {:.2} s",
@@ -119,4 +146,21 @@ pub(crate) fn new_game(
         None => (None, crate::Counts::new()),
     };
     out.map(|()| (driver, counts))
+}
+
+#[cfg(test)]
+mod tests {
+    /// Since W2e: a part of the run's start, and one of saving after the
+    /// stepped run ended, said with its seconds.
+    #[test]
+    fn a_part_is_said_with_its_side_and_seconds() {
+        assert_eq!(
+            super::part_line(false, "the voice files listed", 0.094),
+            "play: start: part: the voice files listed in 0.09 s"
+        );
+        assert_eq!(
+            super::part_line(true, "the census written", 12.0),
+            "play: saving: part: the census written in 12.00 s"
+        );
+    }
 }

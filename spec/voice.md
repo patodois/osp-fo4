@@ -17,6 +17,11 @@ measured in the running game: every reading below is a pending rule in
   census, which could have refuted each link, holds it.
 - The voice container and its `XWMA` audio half are read by `fo4-audio`
   ([audio.md](audio.md)); the seconds come from `fo4_audio::header_seconds`.
+  A run lists the mounted voice files at its start and reads a file's
+  seconds the first time a line needs them (`VoiceFiles::add_mounted`,
+  `VoiceFiles::seconds`; since W2e, before it read every file's bytes at the
+  start); a file that does not read has no seconds, as one whose header
+  declares none.
 - Topic and line records are read by `fo4-plugin`: the lines of a topic
   from the groups of kind 7 that hold them (`Store::topic_children`), the
   responses, conditions and shared line of a line by

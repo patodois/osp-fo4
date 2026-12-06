@@ -240,7 +240,7 @@ pub(super) fn new_game(
     opts: Options,
     then: &Then,
     settings: &Settings,
-    stepper: Option<&mut dyn Stepper>,
+    parts: &mut Parts<'_, '_>,
 ) -> Result<(), E> {
     let nested = opts.nested;
     let max = m.limits.max_memory;
@@ -317,6 +317,7 @@ pub(super) fn new_game(
     let mut attach = RecordScripts::new(store, max);
     let mut runner = quest::Runner::new(store, max, MAX_GAME_JOBS);
     let mut vm = Vm::new(&mut lib, &mut host);
+    parts.done("the story tree, the host and the interpreter");
     let [anim_on, anim_case, anim_graphs, anim_keys] = then.anim;
     vm.world.anims.on = anim_on;
     vm.world.anims.ignore_case = anim_case;
@@ -492,6 +493,7 @@ pub(super) fn new_game(
     if then.location_placed {
         vm.world.quests.location_placed = Some(Rc::new(quest::LocationPlaced::read(store, &b)));
     }
+    parts.done("the switches and the location's placed references");
     if let Some((track, sw)) = &then.track {
         vm.world.place = crate::track::Place::load_with(
             store,
@@ -601,6 +603,7 @@ pub(super) fn new_game(
             "switch: the player is no record's handle (--player-no-record)",
         );
     }
+    parts.done("the world model about the track");
     // Reference aliases filled by a unique actor, and the player's base
     // as the caller names it.
     let player_base = match &then.player_base {
@@ -656,6 +659,7 @@ pub(super) fn new_game(
             bump(&mut c, l);
         }
     }
+    parts.done("the actor values and the inventories");
     // The damage model (`crate::damage`), when the caller turns it on.
     vm.world.damage.sw = then.damage.clone();
     vm.world.damage.settings = damage_settings(store, &b, &then.damage);
@@ -749,6 +753,7 @@ pub(super) fn new_game(
         *c.entry("talk	placed actors near the track".into())
             .or_default() += vm.world.place.actors.len() as u64;
     }
+    parts.done("the unique actors, the talk and the other models");
     let started = quest::start_new_game(&mut vm, store, &b)?;
     for (_, _, r) in &started {
         bump(
@@ -757,6 +762,7 @@ pub(super) fn new_game(
         );
     }
     let mut top = quest::run_jobs(&mut vm, store, MAX_GAME_JOBS, &b);
+    parts.done("the new game's quests started and their jobs run");
     if opts.location_fills {
         bump(
             &mut c,
@@ -798,6 +804,7 @@ pub(super) fn new_game(
         .and_then(|n| time_scale_global(store, &b, n));
     count_clock(&mut c, then.scene_clock, &settings.clock);
     count_switches(&mut c, opts);
+    parts.done("the caller's actions at the start and the world's first step");
     if then.scene_clock > 0 {
         if then.timers > 0 {
             bump(
@@ -814,7 +821,7 @@ pub(super) fn new_game(
             &mut recorder,
             &b,
         );
-        match stepper {
+        match parts.0.as_deref_mut() {
             Some(s) => {
                 s.step(&mut run)?;
                 if !run.ended {
@@ -899,11 +906,13 @@ pub(super) fn new_game(
             top.extend(quest::run_jobs(&mut vm, store, MAX_GAME_JOBS, &b));
         }
     }
+    parts.done("the timers' outcomes");
     // --timeline: one more look at the end, then the file (reads only).
     if let Some((file, mut rec)) = recorder.take() {
         rec.observe(&vm);
         let t = rec.finish(&vm, store, Some((vfs, &m.language)), &Budget::new(max));
         std::fs::write(&file, t.write())?;
+        parts.done("the timeline written");
     }
     let runs = all_runs(&mut vm, top);
     *c.entry("jobs left in the queue when the run ended".into())
@@ -1121,8 +1130,10 @@ pub(super) fn new_game(
             }
         }
     }
+    parts.done("the census's counts of jobs, quests and models");
     if then.inventories {
         items_report(store, max, &mut vm.world.runstate, &mut c, &mut names);
+        parts.done("the items' report");
     }
     if then.census_run_state {
         for (k, v) in &vm.world.runstate.counts {
@@ -1178,6 +1189,7 @@ pub(super) fn new_game(
             );
         }
     }
+    parts.done("the census's counts of scenes and timers");
     if then.next_blockers {
         let quests: Vec<String> = then
             .actions
@@ -1203,7 +1215,15 @@ pub(super) fn new_game(
                 | What::Move(_) => None,
             })
             .collect();
-        next_blockers(&mut vm, m, vfs, store, opts, &quests, then.outer_calls, out)?;
+        next_blockers(
+            &mut vm,
+            (m, vfs, store),
+            opts,
+            &quests,
+            then.outer_calls,
+            out,
+            parts,
+        )?;
     }
     // Registrations left at the end, by what would raise their event.
     let raised = ["onstageset", "onquestinit", "onquestshutdown"];
@@ -1218,6 +1238,7 @@ pub(super) fn new_game(
         bump(&mut c, format!("registrations at the end\t{what}"));
     }
     drop(vm);
+    parts.done("the interpreter and its world dropped");
     count_conditions(&mut c, &host);
     count_story(&mut c, &host);
     for ((native, a), v) in host.answers.iter().chain(host.data.answers.iter()) {
@@ -1229,7 +1250,11 @@ pub(super) fn new_game(
         };
         *c.entry(format!("host answer\t{native}\t{a}")).or_default() += v;
     }
-    write(out, &c, &names, "new-game")
+    write(out, &c, &names, "new-game")?;
+    parts.done("the census written");
+    drop((host, lib, attach, runner, tree, c, names));
+    parts.done("the host, the scripts and the records' readers dropped");
+    Ok(())
 }
 
 /// A caller that steps a new-game run ([`NewGame`]): the play mode gives it
@@ -1239,6 +1264,24 @@ pub(super) fn new_game(
 /// if its input were over ([`NewGame::finish_input`]).
 pub trait Stepper {
     fn step(&mut self, run: &mut NewGame<'_, '_>) -> Result<(), E>;
+    /// Measurement only (since W2e: on the two-core machine the run's
+    /// start took 61 s before its first slice and its end 32 to 43 s):
+    /// told as each part of the run's start before the stepping and of its
+    /// end after it is done, by name, so the caller can time it. Nothing
+    /// else.
+    fn part(&mut self, _part: &str) {}
+}
+
+/// The run's start and end, part by part, told to the stepper
+/// ([`Stepper::part`]); nothing without one.
+pub(super) struct Parts<'s, 'a>(pub(super) Option<&'s mut (dyn Stepper + 'a)>);
+
+impl Parts<'_, '_> {
+    pub(super) fn done(&mut self, part: &str) {
+        if let Some(s) = self.0.as_deref_mut() {
+            s.part(part);
+        }
+    }
 }
 
 /// Counts of the stepped run's input by text, the play mode's `play.txt`

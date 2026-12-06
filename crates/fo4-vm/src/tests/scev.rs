@@ -172,6 +172,30 @@ fn voice(store: &Store) -> voice::Voice {
     }
 }
 
+/// [`voice`] with each file's seconds read by its number the first time a
+/// line needs them (since W2e, [`VoiceFiles::add_mounted`]).
+fn voice_read_when_needed(store: &Store) -> voice::Voice {
+    let mut files = VoiceFiles::default();
+    for (i, p) in [
+        &b"sound/voice/test.esm/voicea/00000921_1.fuz"[..],
+        b"sound/voice/test.esm/voicea/00000921_2.fuz",
+        b"sound/voice/test.esm/voiceb/00000921_1.fuz",
+        b"sound/voice/test.esm/voiceb/00000921_2.fuz",
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        assert!(files.add_mounted(p, i));
+    }
+    files.set_reader(voice::ReadSeconds(Box::new(|i| {
+        [1.5, 0.5, 9.0, 9.0].get(i).copied()
+    })));
+    voice::Voice {
+        files,
+        topics: voice::Topics::read(store),
+    }
+}
+
 /// Starts a new game with the clock as given and runs the jobs; returns
 /// the scene's log.
 fn run(store: &Store, clock: scene::Clock, steps: usize) -> (Vec<Change>, BTreeSet<&'static str>) {
@@ -219,6 +243,48 @@ fn without_the_clock_phases_wait_on_every_action_as_before() {
     assert_eq!(p, 0);
     assert!(why.contains("kind 2"), "{why}");
     assert!(!log.iter().any(|c| matches!(c, Change::ActionStarted(..))));
+}
+
+/// Since W2e: the voice files' seconds read when a line needs them time
+/// the scene as those read at the start, and only the speaker's files are
+/// read, once.
+#[test]
+fn the_voice_seconds_read_when_needed_time_the_line_as_before() {
+    let s = store(false, 0);
+    let clock = |v: Rc<voice::Voice>| scene::Clock {
+        on: true,
+        timers: true,
+        voice: Some(v),
+        ..scene::Clock::default()
+    };
+    let (before, _) = run(&s, clock(Rc::new(voice(&s))), 10);
+    let lazy = Rc::new(voice_read_when_needed(&s));
+    assert_eq!(lazy.files.read.get(), 0);
+    let (after, _) = run(&s, clock(lazy.clone()), 10);
+    assert_eq!(after, before);
+    assert!(after.iter().any(|c| matches!(c, Change::ActionStarted(..))));
+    assert_eq!(lazy.files.read.get(), 2);
+    // Read again: the seconds are kept.
+    let _ = run(&s, clock(lazy.clone()), 10);
+    assert_eq!(lazy.files.read.get(), 2);
+    // A file that does not read has no seconds, as without a reader.
+    let mut f = VoiceFiles::default();
+    assert!(f.add_mounted(b"sound/voice/a.esm/vt/0001abcd_1.fuz", 7));
+    let k = fo4_plugin::FormKey {
+        plugin: "A.esm".into(),
+        object_id: 0x1abcd,
+    };
+    assert_eq!(f.seconds(&f.get(&k, 1)[0]), None);
+    let mut h = VoiceFiles::default();
+    assert!(h.add_mounted(b"sound/voice/a.esm/vt/0001abcd_1.fuz", 7));
+    h.set_reader(voice::ReadSeconds(Box::new(|_| None)));
+    assert_eq!(h.seconds(&h.get(&k, 1)[0]), None);
+    assert_eq!(h.read.get(), 1);
+    let mut g = VoiceFiles::default();
+    assert!(g.add_mounted(b"sound/voice/a.esm/vt/0001abcd_1.fuz", 7));
+    g.set_reader(voice::ReadSeconds(Box::new(|i| Some(i as f64))));
+    assert_eq!(g.seconds(&g.get(&k, 1)[0]), Some(7.0));
+    assert_eq!(g.read.get(), 1);
 }
 
 #[test]

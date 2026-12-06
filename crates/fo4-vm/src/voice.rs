@@ -5,8 +5,10 @@
 //! `info_shared_response_v1`); nothing here is measured in the running
 //! game.
 //!
-//! The seconds of a voice file come from its caller ([`VoiceFiles::add`]):
-//! the census and `quest_run` read them from the file's header with
+//! The seconds of a voice file come from its caller ([`VoiceFiles::add`],
+//! or the reader [`VoiceFiles::set_reader`] calls the first time a line
+//! needs a mounted file's seconds, [`VoiceFiles::add_mounted`]): the
+//! census and `quest_run` read them from the file's header with
 //! `fo4_audio::header_seconds` (`audio_xwma_dpds_seconds_v1`), so this
 //! crate needs no audio reader.
 use crate::{bind, cond::Truth, rules};
@@ -66,11 +68,26 @@ pub fn parse_path(key: &[u8]) -> Option<VoicePath> {
 }
 
 /// One voice file of a response: its voice type folder and the seconds
-/// its header declares (`None` when the caller could not read them).
+/// its header declares (`None` when the caller could not read them), given
+/// when it was added or read the first time a line needs them
+/// ([`VoiceFiles::seconds`]).
 #[derive(Debug, Clone, PartialEq)]
 pub struct VoiceFile {
     pub voice_type: String,
-    pub seconds: Option<f64>,
+    seconds: std::cell::OnceCell<Option<f64>>,
+    /// The mounted file the reader reads (its number among the mounted
+    /// files), when its seconds were not given.
+    mounted: Option<usize>,
+}
+
+/// What reads a mounted voice file's seconds by its number
+/// ([`VoiceFiles::add_mounted`]); `None` when they cannot be read.
+pub struct ReadSeconds(pub Box<dyn Fn(usize) -> Option<f64>>);
+
+impl std::fmt::Debug for ReadSeconds {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ReadSeconds")
+    }
 }
 
 /// The voice files of the mounted archives by line and response.
@@ -79,12 +96,33 @@ pub struct VoiceFiles {
     files: HashMap<(String, u32, u8), Vec<VoiceFile>>,
     /// Paths added that follow the convention.
     pub named: usize,
+    /// Reads the seconds of the files added by number, the first time a
+    /// line needs them (since W2e: the run's start read every voice file
+    /// of the archives, some 157,000 files and 3.4 GB, for the few
+    /// hundred lines a run plays).
+    reader: Option<ReadSeconds>,
+    /// Mounted files whose seconds were read (for the tests).
+    pub read: std::cell::Cell<usize>,
 }
 
 impl VoiceFiles {
     /// Adds a mounted voice file under the convention; false (and nothing
     /// added) when the path does not follow it.
     pub fn add(&mut self, key: &[u8], seconds: Option<f64>) -> bool {
+        self.put(key, std::cell::OnceCell::from(seconds), None)
+    }
+    /// [`VoiceFiles::add`] whose seconds the reader reads the first time a
+    /// line needs them, the file given by its number among the mounted
+    /// files ([`VoiceFiles::set_reader`]).
+    pub fn add_mounted(&mut self, key: &[u8], mounted: usize) -> bool {
+        self.put(key, std::cell::OnceCell::new(), Some(mounted))
+    }
+    fn put(
+        &mut self,
+        key: &[u8],
+        seconds: std::cell::OnceCell<Option<f64>>,
+        mounted: Option<usize>,
+    ) -> bool {
         let Some(p) = parse_path(key) else {
             return false;
         };
@@ -96,9 +134,14 @@ impl VoiceFiles {
         v.push(VoiceFile {
             voice_type: p.voice_type,
             seconds,
+            mounted,
         });
         v.sort_by(|a, b| a.voice_type.cmp(&b.voice_type));
         true
+    }
+    /// The reader of the mounted files' seconds.
+    pub fn set_reader(&mut self, r: ReadSeconds) {
+        self.reader = Some(r);
     }
     /// The files of one response of a line, by voice type.
     pub fn get(&self, line: &FormKey, response: u8) -> &[VoiceFile] {
@@ -106,6 +149,17 @@ impl VoiceFiles {
             .get(&(line.plugin.to_ascii_lowercase(), line.object_id, response))
             .map(Vec::as_slice)
             .unwrap_or_default()
+    }
+    /// A file's seconds: as given, else read once by the reader (`None`
+    /// with no reader, or when they cannot be read).
+    pub fn seconds(&self, f: &VoiceFile) -> Option<f64> {
+        *f.seconds.get_or_init(|| {
+            let (Some(n), Some(r)) = (f.mounted, self.reader.as_ref()) else {
+                return None;
+            };
+            self.read.set(self.read.get() + 1);
+            (r.0)(n)
+        })
     }
 }
 
@@ -432,7 +486,7 @@ pub fn line_audio(
                 ))
             }
         };
-        match file.seconds {
+        match voice.files.seconds(file) {
             Some(s) => total += s,
             None => return un("a voice file declares no duration".into()),
         }
