@@ -244,12 +244,14 @@ pub struct Switches {
     pub alive_at_start: bool,
     /// `--damage-events`.
     pub events: bool,
+    /// `--damage-death-by-hit` (pending, not measured).
+    pub death_by_hit: bool,
 }
 
-pub(crate) const FLAGS: [(&str, &str); 11] = [
+pub(crate) const FLAGS: [(&str, &str); 12] = [
     ("--damage-outside-e2", "physical damage outside what E2 and DM1 measured, by an attacker other than the player, follows the formula, the multiplier held to 0.05 and 0.99 (pending)"),
     ("--damage-armour", "the worn armours' ratings, or their amounts of the damage type, add to the resistance actor value of a target other than the player and for typed damage (pending)"),
-    ("--damage-death-at-zero", "an actor whose health reaches 0 or less dies (DM1, measured for an actor other than the player; the player's death pending); one an alias holds is left open"),
+    ("--damage-death-at-zero", "an actor whose health a script's value change takes to 0 or less dies (DM1, measured for an actor other than the player; the player's death pending); one an alias holds is left open"),
     ("--damage-kill-native", "Actor.Kill makes its receiver dead, the argument the killer (DM1, measured); one an alias holds is left open"),
     ("--damage-alive-at-start", "the player and the placed actors without record flag 0x200 are alive at the start (pending)"),
     ("--damage-events", "a hit the model computes raises OnHit (pending), a death it decides OnDying then OnDeath (DM1, measured, without the game's 3.2 s between them)"),
@@ -258,6 +260,7 @@ pub(crate) const FLAGS: [(&str, &str); 11] = [
     ("--damage-armour-rating", "the player's worn untemplated armours' ratings add to its damage resistance for a physical hit (DM1, measured)"),
     ("--damage-dead-at-start-flag", "a placed actor whose record carries header flag 0x200 is dead at the start (DM1, measured)"),
     ("--damage-player-shot-factor-two", "the player's shot loses twice its weapon's damage reduced by the formula, a model fitted after DM1's data (pending)"),
+    ("--damage-death-by-hit", "a hit that takes an actor's health to 0 or less kills it (pending, not measured: DM1 killed by DamageValue and Kill)"),
 ];
 
 fn key_arg(a: &[String], i: usize, usage: &'static str) -> Result<FormKey, &'static str> {
@@ -295,6 +298,7 @@ impl Switches {
         s.armour_rating = flag("--damage-armour-rating");
         s.dead_at_start_flag = flag("--damage-dead-at-start-flag");
         s.player_factor_two = flag("--damage-player-shot-factor-two");
+        s.death_by_hit = flag("--damage-death-by-hit");
         if let Some(i) = a.iter().position(|x| x == "--damage-settings") {
             let usage =
                 "--damage-settings FACTOR EXPONENT MIN MAX (four game settings by editor ID)";
@@ -344,6 +348,9 @@ impl Switches {
         if s.formula_dm1 && s.settings.is_none() {
             return Err("--damage-formula-dm1 needs --damage-settings FACTOR EXPONENT MIN MAX");
         }
+        if s.death_by_hit && !s.death_at_zero {
+            return Err("--damage-death-by-hit needs --damage-death-at-zero");
+        }
         Ok(s)
     }
     /// Whether the model is on.
@@ -365,6 +372,7 @@ impl Switches {
             self.armour_rating,
             self.dead_at_start_flag,
             self.player_factor_two,
+            self.death_by_hit,
         ]
         .into_iter()
         .filter(|x| *x)
@@ -394,6 +402,7 @@ impl Switches {
             self.armour_rating,
             self.dead_at_start_flag,
             self.player_factor_two,
+            self.death_by_hit,
         ]) {
             if on {
                 out.push(format!("switch: {what} ({s})"));
@@ -697,16 +706,31 @@ pub fn after_value_change(store: &Store, max: u64, c: &NativeCall, w: &mut World
     }
 }
 
-/// Decides the death of an actor at 0 health or less
-/// (`rules::DAMAGE_DEATH_AT_ZERO`): dead, or open when an alias holds it.
+/// Why a hit's death is left open without its pending rule.
+pub const HIT_DEATH_OPEN: &str = "a hit took the actor's health to 0 or less: death by a hit is not measured (DM1 killed by DamageValue and Kill; --damage-death-by-hit, pending)";
+
+/// Decides the death of an actor at 0 health or less: by a script's value
+/// change (`rules::DAMAGE_DEATH_AT_ZERO_DM1`, the player's
+/// `rules::DAMAGE_DEATH_AT_ZERO`) or by a hit (`rules::DAMAGE_DEATH_BY_HIT`,
+/// pending): dead, or open when an alias holds it or the rule is held.
 fn settle_zero(
     vm: &mut Vm<'_>,
     store: &Store,
     o: ObjId,
     killer: Option<ObjId>,
+    by_hit: bool,
     used: &mut Used,
 ) -> bool {
-    let rule = if vm.world.player != Some(o) {
+    if by_hit && !vm.world.damage.sw.death_by_hit {
+        vm.world.damage.open.insert(o, HIT_DEATH_OPEN);
+        vm.world
+            .damage
+            .count("deaths\tleft open at 0 health: death by a hit is not measured");
+        return false;
+    }
+    let rule = if by_hit {
+        rules::DAMAGE_DEATH_BY_HIT
+    } else if vm.world.player != Some(o) {
         let (aliases, open) = crate::player::holders_of(vm, store, o);
         if !aliases.is_empty() || open > 0 {
             vm.world.damage.open.insert(
@@ -722,6 +746,16 @@ fn settle_zero(
     } else {
         rules::DAMAGE_DEATH_AT_ZERO
     };
+    if by_hit && vm.world.player != Some(o) {
+        let (aliases, open) = crate::player::holders_of(vm, store, o);
+        if !aliases.is_empty() || open > 0 {
+            vm.world.damage.open.insert(o, ALIAS_HELD);
+            vm.world
+                .damage
+                .count("deaths\tleft open: an alias holds the actor at 0 health");
+            return false;
+        }
+    }
     if vm.world.preset.holds(rule) {
         vm.world.damage.open.insert(o, crate::preset::HELD);
         vm.world.damage.count(format!(
@@ -786,7 +820,7 @@ pub fn deliver(vm: &mut Vm<'_>, store: &Store, b: &Budget) -> Result<Vec<Raised>
     }
     for (o, killer) in std::mem::take(&mut vm.world.damage.zero) {
         if !vm.world.damage.dead.contains_key(&o) {
-            settle_zero(vm, store, o, killer, &mut used);
+            settle_zero(vm, store, o, killer, false, &mut used);
         }
     }
     let mut out = Vec::new();
@@ -1372,7 +1406,7 @@ pub fn attack(
         let state = match health {
             Ok(h) => {
                 if h <= 0.0 && vm.world.damage.sw.death_at_zero {
-                    died = settle_zero(vm, store, target, Some(attacker), &mut used);
+                    died = settle_zero(vm, store, target, Some(attacker), true, &mut used);
                 }
                 format!("health {h:.6}")
             }

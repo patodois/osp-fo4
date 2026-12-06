@@ -325,6 +325,12 @@ pub const ENTRIES: &[Entry] = &[
         &["--damage-model"],
     ),
     e(
+        "--damage-death-by-hit",
+        DAMAGE,
+        &[rules::DAMAGE_DEATH_BY_HIT],
+        &["--damage-death-at-zero"],
+    ),
+    e(
         "--damage-player-shot-factor-two",
         DAMAGE,
         &[rules::DAMAGE_PLAYER_SHOT_FACTOR_TWO],

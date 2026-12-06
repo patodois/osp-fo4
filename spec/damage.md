@@ -25,7 +25,8 @@ labelled switch, never on by default and never turned on by `--measured`.
 | `--damage-type DMGT AVIF F E MIN MAX` | Repeated. A damage type the caller names follows the formula with these settings and this resistance actor value (`damage_typed_formula_v2`, pending). The player's typed hit at a resistance above 0 stays open. |
 | `--damage-armour-rating` | DM1, measured. The player's damage resistance for a physical hit adds the FNAM ratings of the untemplated armours it wears (`damage_armour_rating_dm1_v1`). |
 | `--damage-armour` | Worn armour adds to the resistance of other targets and for typed damage (`damage_resistance_armour_sum_v1`, pending). |
-| `--damage-death-at-zero` | An actor whose health reaches 0 or less dies: an actor other than the player that no alias holds by DM1 (`damage_death_at_zero_dm1_v1`), the player pending (`damage_death_at_zero_health_v1`). |
+| `--damage-death-at-zero` | An actor whose health a script's value change takes to 0 or less dies: an actor other than the player that no alias holds by DM1 (`damage_death_at_zero_dm1_v1`), the player pending (`damage_death_at_zero_health_v1`). |
+| `--damage-death-by-hit` | Pending, not measured. A hit that takes an actor's health to 0 or less kills it (`damage_death_by_hit_v1`). Without it the living state after such a hit is left open. It needs `--damage-death-at-zero`; `--measured` refuses it. |
 | `--damage-kill-native` | DM1, measured. `Actor.Kill` kills an actor no alias holds after the running job, the killer as given (`damage_kill_native_dm1_v1`). |
 | `--damage-dead-at-start-flag` | DM1, measured. A placed actor whose record carries header flag 0x200 is dead at the start (`damage_dead_at_start_flag_dm1_v1`). `cond_blockers` takes it too, for function 46. |
 | `--damage-alive-at-start` | The living state at the start of the others (`damage_alive_at_start_v1`, pending). `cond_blockers` takes it too, for function 46. |
@@ -163,9 +164,9 @@ Elsewhere DM1's `damage_physical_formula_dm1_v1` covers DM1's D and R under
 | The player's shots | Base 13 at R 0, 10, 200: 26, 14.3165, 4.7969 (8 hits each); the formula from 26 predicts 18.438 at R 10 | `damage_physical_outside_e2_v1` refuted; `damage_player_shot_factor_two_v1` pending, fitted after the data |
 | Energy | Typed 24, the player's shots at energy resistance 0, 10, 50, 100: 48, 33.0591, 18.3725, 14.2657; at physical 50 and energy 0: 48 | `damage_typed_energy_dm1_v1`, supported for the shape and the separation; `damage_typed_formula_v1` refuted |
 | Radiation | 64.4391 rads a hit at radiation resistance 50 (typed 10); none at 0 (the attacker punched) | `damage_radiation_rads_v1`, pending, no switch |
-| Death at 0 | DamageValue past 0: a placed actor dead within 3 s, killer none; a plain aliased actor the same; an essential aliased actor bled out at 0 and 1 s, not dead, no event | `damage_death_at_zero_dm1_v1`, supported for actors no alias holds |
+| Death at 0 | DamageValue past 0: a placed actor dead within 3 s, killer none; a plain aliased actor the same; an essential aliased actor bled out at 0 and 1 s, not dead, no event | `damage_death_at_zero_dm1_v1`, supported for actors no alias holds and a script's change; death by a hit is `damage_death_by_hit_v1`, pending |
 | `Kill` | With the player and with none: dead, the killer as asked on both events; an essential aliased actor bled out at 0, 1 and 3 s, not dead, no event | `damage_kill_native_dm1_v1`, supported; `damage_kill_native_v1` refuted |
-| Death events | Each of the 5 deaths: one OnDying, then one OnDeath 3.18 to 3.23 s later | `damage_death_events_dm1_v1`, supported; the model raises both in one step |
+| Death events | Each of the 5 deaths: one OnDying, then one OnDeath 3.18 to 3.23 s later (the pilot fight: 9.5 s) | `damage_death_events_dm1_v1`, supported for the order; the delay is **not modelled**: the model raises both in one step |
 | Dead at start | Flag 0x200: 7 of 7 dead; without it 5 of 6 alive, 1 dead | `damage_dead_at_start_flag_dm1_v1`, supported; the unflagged case stays `damage_alive_at_start_v1` (pending) |
 | NPC values | Six placed actors, levels 2 to 14, a creature too: AP = listed + 60 + 10A, CW = listed + 200 + 10S; health: the player's formula fails for all, the listed sum holds for 4, two read listed + 10(L-1) | `av_npc_action_points_dm1_v1` and `av_npc_carry_weight_dm1_v1` supported (`spec/actor-values.md`); NPC health stays open |
 | Restores | 5 of 55 restores reached the maximum: 49 were capped by the rads, 1 met a hit | `damage_hit_health_damage_v1` stays pending |
@@ -202,9 +203,12 @@ The unit tests reproduce every number above from synthetic records
   - Another actor's is open (derived values of actors other than the player are
     not measured) until the caller sets it.
 - **Death.**
-  - Under `--damage-death-at-zero`, health at 0 or less after a hit kills the
-    actor, and so does a script's value change (settled after the job): DM1's
-    rule for an actor other than the player, a pending rule for the player.
+  - Under `--damage-death-at-zero`, a script's value change that takes the
+    health to 0 or less kills the actor (settled after the job): DM1's rule for
+    an actor other than the player, a pending rule for the player.
+  - A hit that takes the health to 0 or less kills only under the pending
+    `--damage-death-by-hit`: DM1 measured deaths after `DamageValue` and `Kill`
+    only. Without it the living state after such a hit is left open.
   - An actor that a running quest's alias holds at that moment is left open:
     DM1's plain aliased actor died and its essential one bled out; the
     essential and protected flags are not read.
@@ -218,8 +222,11 @@ The unit tests reproduce every number above from synthetic records
 - **Kill and Resurrect.** `Kill` kills under its switch, settled after the
   running job (an actor an alias holds is left open, as is the player).
   `Resurrect` is not modelled and leaves the living state open.
-- **Death events.** One `OnDying`, then one `OnDeath`, with the killer. The game
-  raised `OnDeath` about 3.2 s later; the model raises both in the same step.
+- **Death events.** One `OnDying`, then one `OnDeath`, with the killer. The gap
+  is not modelled: the game raised `OnDeath` 3.18 to 3.23 s after `OnDying` in
+  DM1's five deaths and 9.5 s after it in the pilot's fight, so the delay is not
+  one constant and its source is not known. The model raises both in the same
+  step; a script that waits on `OnDeath` runs about 3.2 s early.
 - **Limb conditions.** Each limb condition actor value the caller names is left
   open by every hit. Where a hit lands is not read, and no crippling rule is
   assumed.
@@ -249,7 +256,8 @@ carry weight. What is still open:
 | `damage_resistance_armour_sum_v1` | Armour on an actor other than the player, and an armour's energy amount | An actor wearing one untemplated armour hit by another; the player in an armour with energy resistance hit by an energy weapon |
 | `damage_death_at_zero_health_v1` | The player's death at 0 | The player's health taken to 0 by hits and by DamageValue |
 | Essential and protected | Which record or alias flag keeps an actor from dying | The essential aliased case with its flags read; a protected actor killed by the player and by another actor |
-| The death events' delay | Where the 3.2 s between OnDying and OnDeath comes from | Deaths with the game's time scale changed, and a death by hits |
+| The death events' delay (part C) | Where the 3.2 s between OnDying and OnDeath comes from, and why the pilot's fight gave 9.5 s | Deaths by DamageValue and Kill at two time scales and in two cells; a death by counted hits; OnDying and OnDeath logged with the real and game clocks |
+| `damage_death_by_hit_v1` (part C) | Whether a hit that takes the health to 0 kills as DamageValue does | An actor killed by counted hits from another actor, and the player killed by hits; IsDead and the events |
 | `damage_alive_at_start_v1` | Why one unflagged placed actor read dead | That actor's record and its cell's state read with the same probe; more unflagged actors |
 | `damage_model_events_v1` | OnHit in a script of the target | A script with OnHit on an actor hit by another actor |
 | NPC health | An actor's maximum health from its records | DM1's two actors that read listed + 10(L-1) beside more actors of levels 2 to 6 and Endurance 4 |

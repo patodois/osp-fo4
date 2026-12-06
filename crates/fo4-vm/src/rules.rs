@@ -169,7 +169,7 @@ pub const XESP_BIT1: &str = "xesp_flag_bit1_not_presence_v1";
 pub const XESP_PROPAGATES: &str = "xesp_script_change_propagates_v1";
 
 /// Every rule above.
-pub const ALL: [&str; 302] = [
+pub const ALL: [&str; 303] = [
     ARITHMETIC,
     COMPARE,
     NOT_COPY_CAST,
@@ -428,6 +428,7 @@ pub const ALL: [&str; 302] = [
     DAMAGE_MODEL_EVENTS,
     DAMAGE_PLAYER_SHOT_FACTOR_TWO,
     DAMAGE_RADIATION_RADS,
+    DAMAGE_DEATH_BY_HIT,
     EFFECT_MODEL,
     EFFECT_DURATION_REAL,
     EFFECT_RECOVER_MODIFIER,
@@ -1473,7 +1474,8 @@ pub const DAMAGE_PHYSICAL_FORMULA_DM1: &str = "damage_physical_formula_dm1_v1";
 /// untemplated armours it wears (0, 10, 12).
 pub const DAMAGE_ARMOUR_RATING_DM1: &str = "damage_armour_rating_dm1_v1";
 /// DM1 (`--damage-death-at-zero`): an actor other than the player that no
-/// alias holds dies when its health is taken to 0 or less.
+/// alias holds dies when a script's value change takes its health to 0 or
+/// less (DM1's `DamageValue`; a hit is [`DAMAGE_DEATH_BY_HIT`]'s).
 pub const DAMAGE_DEATH_AT_ZERO_DM1: &str = "damage_death_at_zero_dm1_v1";
 /// DM1 (`--damage-kill-native`): `Actor.Kill` on an actor that no alias
 /// holds makes it dead, the argument the killer; one an alias holds is open
@@ -1499,6 +1501,11 @@ pub const DAMAGE_PLAYER_SHOT_FACTOR_TWO: &str = "damage_player_shot_factor_two_v
 /// Pending, no switch (recorded from DM1, one point): a radiation hit adds
 /// X x clamp((f X / R)^e, min, max) rads, X its rads at resistance 0.
 pub const DAMAGE_RADIATION_RADS: &str = "damage_radiation_rads_v1";
+/// Pending, not measured (`--damage-death-by-hit`, refused by `--measured`):
+/// a hit that takes an actor's health to 0 or less kills it as a script's
+/// value change does. DM1 measured deaths after `DamageValue` and `Kill`
+/// only; its fight between two actors gave no death in its window.
+pub const DAMAGE_DEATH_BY_HIT: &str = "damage_death_by_hit_v1";
 /// DM1 (`--av-npc-derived-dm1`): an actor's (not the player's) action
 /// points are its listed sum plus 60 plus 10 x its Agility.
 pub const AV_NPC_ACTION_POINTS_DM1: &str = "av_npc_action_points_dm1_v1";

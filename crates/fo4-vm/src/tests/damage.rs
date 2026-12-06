@@ -490,6 +490,18 @@ fn the_headless_fight_an_actor_kills_the_player_by_e2_hit_by_hit() {
         alive_at_start: true,
         ..switches()
     };
+    // Without the pending death by a hit: the 30th hit leaves the player's
+    // living state open.
+    for _ in 0..30 {
+        damage::attack(&mut vm, &s, a, p, &Kind::Physical(damage::E2_D), true, &b).unwrap();
+    }
+    assert_eq!(
+        damage::is_dead(&s, MAX, &vm.world, p),
+        Err(damage::HIT_DEATH_OPEN)
+    );
+    vm.world.damage.open.clear();
+    vm.world.runstate.avs = avs(&s);
+    vm.world.damage.sw.death_by_hit = true;
     // The player's damage resistance at 10, as E2 set it.
     vm.world
         .runstate
@@ -516,7 +528,7 @@ fn the_headless_fight_an_actor_kills_the_player_by_e2_hit_by_hit() {
     assert_eq!(n, 30);
     assert_eq!(
         damage::is_dead(&s, MAX, &vm.world, p),
-        Ok((true, rules::DAMAGE_DEATH_AT_ZERO))
+        Ok((true, rules::DAMAGE_DEATH_BY_HIT))
     );
     // IsDead from the model; a hit on the dead loses nothing.
     let isdead = call("isdead", p, Vec::new());
@@ -529,7 +541,7 @@ fn the_headless_fight_an_actor_kills_the_player_by_e2_hit_by_hit() {
     for rule in [
         rules::DAMAGE_PHYSICAL_E2,
         rules::DAMAGE_HIT_HEALTH,
-        rules::DAMAGE_DEATH_AT_ZERO,
+        rules::DAMAGE_DEATH_BY_HIT,
     ] {
         assert!(vm.rules.contains(rule), "{rule}");
     }
@@ -554,6 +566,7 @@ fn the_headless_fight_the_player_kills_an_actor_only_under_pending_rules() {
     vm.world.fights.death_events = true;
     vm.world.damage.sw = Switches {
         death_at_zero: true,
+        death_by_hit: true,
         events: true,
         ..switches()
     };
@@ -593,9 +606,9 @@ fn the_headless_fight_the_player_kills_an_actor_only_under_pending_rules() {
     assert_eq!(var(&vm, me, "deaths"), Val::Int(1));
     assert!(vm.world.fights.dead.contains(&a));
     assert!(vm.rules.contains(rules::DAMAGE_MODEL_EVENTS));
-    // The actor's death at 0 health: DM1's reading for an actor no alias
-    // holds, its events DM1's.
-    assert!(vm.rules.contains(rules::DAMAGE_DEATH_AT_ZERO_DM1));
+    // The actor's death at 0 health by a hit: the pending rule; its events
+    // DM1's.
+    assert!(vm.rules.contains(rules::DAMAGE_DEATH_BY_HIT));
     assert!(vm.rules.contains(rules::DAMAGE_DEATH_EVENTS_DM1));
 }
 
@@ -1254,6 +1267,7 @@ fn dm1_rules_are_registered_measured_or_pending_as_the_data_allows() {
     for r in [
         rules::DAMAGE_PLAYER_SHOT_FACTOR_TWO,
         rules::DAMAGE_RADIATION_RADS,
+        rules::DAMAGE_DEATH_BY_HIT,
         rules::DAMAGE_PHYSICAL_OUTSIDE,
         rules::DAMAGE_TYPED_FORMULA,
         rules::AV_NPC_ATTRIBUTES_PLUS_FOUR,

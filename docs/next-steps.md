@@ -534,7 +534,8 @@ DM1's D and R, its four settings read from the data by the editor IDs the caller
 `--damage-settings`); the player's resistance raised by the worn ratings (`--damage-armour-rating`); death at 0 and
 `Kill` for actors no alias holds (an aliased one stays open: DM1's essential actor bled out); the dead flag at the
 start (`--damage-dead-at-start-flag`, 7 of 7); one OnDying then one OnDeath (the game's 3.2 s between them is not
-kept); NPC action points and carry weight (`--av-npc-derived-dm1`). Refuted: the formula from the loss at 0 for the
+modelled: 9.5 s in DM1's pilot fight); a death by a hit stays pending (`--damage-death-by-hit`, refused by
+`--measured`); NPC action points and carry weight (`--av-npc-derived-dm1`). Refuted: the formula from the loss at 0 for the
 player's shots, for typed damage and `Kill` without the alias exception. Pending, fitted after the data: the player's
 factor 2 (`--damage-player-shot-factor-two`, labelled, never on by default); radiation's one point recorded. The
 preset turns on 46 rules (25 held). The 537 s replay is unchanged with the switches off (timing lines only) and with
