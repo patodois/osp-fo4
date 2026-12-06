@@ -74,6 +74,14 @@ supports, and says so.
   on 478 of 480 weapons and 3 armours. NPC_ DOFT names an OTFT (2,897
   NPC_), and OTFT INAM lists ARMO (607) and LVLI (295).
 - The player's base: no CNTO, not templated, DOFT with 2 outfit items.
+- WEAP `LNAM` (section 6, AM1's ammunition list): 242 of 480 weapons name an
+  LVLI there (97 with an object template, 145 without); 238 have none. Under
+  `--item-weapon-ammo-list` 95 are drawn (templated, list without the use-all
+  flag: AM1's measured case), 147 stay open (untemplated, or a list with the
+  use-all flag; pending), and 238 bring no ammo. List flags: 3 in 227, 1 in
+  7, 4 in 8. Entries: 468 AMMO and 60 nested lists; byte 10 is 0 or above 100
+  (35), never 1 to 100. No such list carries LVLG, LVLM, LVLD, LLKC, LVSG or
+  ONAM. In 21 the list gives one kind other than the weapon's own DNAM.
 
 ## The model
 

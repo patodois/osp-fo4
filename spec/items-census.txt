@@ -1,5 +1,6 @@
 # item_census: counts and values only (spec/items.md). Sections: 1 CNTO of CONT and NPC_; 2 leveled item lists
-# (LVLI, LVLO); 3 value and weight fields and the four-byte slots' readings, BOD2, ETYP; 4 outfits; 5 the player's base.
+# (LVLI, LVLO); 3 value and weight fields and the four-byte slots' readings, BOD2, ETYP; 4 outfits; 5 the player's base;
+# 6 the weapons' ammunition lists (WEAP LNAM, AM1).
 3173	1 CONT	CNTO count	1
 109	1 CONT	CNTO count	10-99
 249	1 CONT	CNTO count	100-999
@@ -231,3 +232,21 @@
 1	5 player's base	DOFT	present
 1	5 player's base	outfit items	2
 1	5 player's base	templated	false
+95	6 WEAP	AM1 reading	drawn (measured)
+238	6 WEAP	AM1 reading	no LNAM: no ammo (measured)
+147	6 WEAP	AM1 reading	open: untemplated or use-all (pending)
+97	6 WEAP	LNAM LVLI	templated
+145	6 WEAP	LNAM LVLI	untemplated
+64	6 WEAP	LNAM absent	templated
+174	6 WEAP	LNAM absent	untemplated
+480	6 WEAP	records
+7	6 WEAP LNAM list	LVLF	1
+227	6 WEAP LNAM list	LVLF	3
+8	6 WEAP LNAM list	LVLF	4
+468	6 WEAP LNAM list	entry	AMMO
+60	6 WEAP LNAM list	entry	LVLI
+493	6 WEAP LNAM list	entry byte 10	0
+35	6 WEAP LNAM list	entry byte 10	above 100
+21	6 WEAP LNAM list	kinds	one kind, another than the weapon's own
+218	6 WEAP LNAM list	kinds	one kind, the weapon's own
+3	6 WEAP LNAM list	kinds	the weapon names no own ammo

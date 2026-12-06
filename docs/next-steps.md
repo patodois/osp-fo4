@@ -556,6 +556,21 @@ preset turns on 46 rules (25 held). The 537 s replay is unchanged with the switc
 `--measured` changes only its preset and switch lines (no hit, `Kill` or `IsDead` in it). Next: DM1's part C (the
 factor 2, radiation at range, other types, limbs, criticals, restores at rads 0).
 
+AM1 into the engine (spec/items.md, AM1): `supported` within AM1's cases, each behind its own switch, off by default
+and on under `--measured`: a weapon brings draws of its ammunition list (WEAP `LNAM`) in the list's kind, one draw a
+unit given directly (to a container, the player, an actor, or in a container's record) and two a weapon a list gives
+(gifts and starts); no LNAM, no ammo (`--item-weapon-ammo-list`); LVLM first-gave on lists whose entries each give at
+most one form (`--item-list-max-count-first-gave`). Pending, opened under the switch with their reasons: an actor's
+own directly held weapon (339 actors), a weapon without an object template or whose list has the use-all flag (147
+of 242 weapons with a list), an outfit's weapon, a list entry of several weapons. Pending, fitted after the data and
+labelled: LVLM first-forms (`--item-list-max-count-open first-forms`), which would settle the 2,007 containers the
+scoped first-gave leaves open. Refuted, kept off for old runs: IT1's listed-weapon ammo, C1's own ammo, LVLM
+pick-first, cap-after and first-gave as written. IT1's LVLG rule stands, now with run-time values (103 of 200 at 50).
+The preset turns on 48 rules (27 held). Seed 1: containers determined 3,746 (3,713), actors 754 (749); actors holding
+ammo with every ammo count determined 651 (43). The 537 s replay is unchanged with the switches off (timing lines
+only) and with `--measured` changes only its preset and switch lines. Next: the measurement of the pending ammo
+cases and of first-forms with the rules fixed first.
+
 Eighteenth-session fixes: the play preset draws the cast with `--actor-template-bits` and `--actor-leveled-seed 1`
 (owner's order; pending, on `docs/unmeasured.md`), and keeps an actor drawn at the walker clear of it
 (`play_cast_kept_clear_of_walker_v1`); a held door's E confirms `held`; the `Go back` cue follows the walker's
