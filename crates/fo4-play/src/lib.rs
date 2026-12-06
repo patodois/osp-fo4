@@ -514,6 +514,14 @@ pub trait Driver {
     /// before its outputs are written: a reader of the final state (the
     /// headless read-outs of a jump) looks here. Nothing by default.
     fn ended(&mut self, _run: &View<'_, '_>) {}
+    /// The run's `--next-blockers` stage-setter table when the driver
+    /// already has it from the same records and scripts
+    /// (`fo4_vm::run::Stepper::setters_table`; since W2f the play window's
+    /// rows' process builds it during play). `None`, the default, has the
+    /// run build it.
+    fn setters_table(&mut self, _story: bool, _outer: bool) -> Option<fo4_vm::setters::Table> {
+        None
+    }
 }
 
 /// The play mode's counts by text.

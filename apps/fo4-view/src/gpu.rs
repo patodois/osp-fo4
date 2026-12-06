@@ -62,12 +62,17 @@ impl Plugin for ViewerPlugin {
                 core_3d::{main_opaque_pass_3d, main_transparent_pass_3d},
                 schedule::Core3d,
             };
-            render.add_systems(
-                Core3d,
-                copy_soft_depth
-                    .after(main_opaque_pass_3d)
-                    .before(main_transparent_pass_3d),
-            );
+            render
+                .add_systems(
+                    Core3d,
+                    copy_soft_depth
+                        .after(main_opaque_pass_3d)
+                        .before(main_transparent_pass_3d),
+                )
+                .add_systems(
+                    bevy::render::Render,
+                    warm_blit_pipelines.in_set(bevy::render::RenderSystems::Prepare),
+                );
         }
         // A render error stops the drawing for good (Bevy's own policy
         // quits as well): the window says why, hides, and quits a frame
@@ -127,6 +132,62 @@ impl Plugin for ViewerPlugin {
             app.add_systems(Last, move || {
                 std::thread::sleep(std::time::Duration::from_millis(ms))
             });
+        }
+    }
+}
+
+/// The keys of the pipelines that copy a view's drawing to its output
+/// (Bevy's upscaling, `BlitPipelineKey`) a view of output `format` and
+/// source `space` may be given: replacing what is there (the first camera
+/// of an output) or blended over it (a later one), as Bevy picks them for
+/// a camera that names no blend.
+pub fn blit_keys(
+    format: bevy::render::render_resource::TextureFormat,
+    space: Option<bevy::camera::CompositingSpace>,
+) -> [bevy::core_pipeline::blit::BlitPipelineKey; 2] {
+    use bevy::core_pipeline::blit::BlitPipelineKey;
+    use bevy::render::render_resource::BlendState;
+    [None, Some(BlendState::ALPHA_BLENDING)].map(|blend_state| BlitPipelineKey {
+        target_format: format,
+        blend_state,
+        samples: 1,
+        source_space: space,
+    })
+}
+
+/// Asks, from a view's first frame, for both pipelines that may copy its
+/// drawing to its output ([`blit_keys`]; viewer policy, since W2f; each
+/// frame, a lookup once asked). Bevy
+/// asks for the one a view needs when its key changes and waits for it
+/// there and then; on Windows the pipelines are built in turn on the
+/// task pool, so in W2e-Y the window's fourth frame (the HUD's camera
+/// given a blended copy once the scene's camera came before it) waited
+/// 13.1 s behind the 35 surface pipelines then being built. Asked here,
+/// the blended copy is built with the first frame's pipelines and ready
+/// by then. Nothing is drawn differently.
+fn warm_blit_pipelines(
+    cache: Res<bevy::render::render_resource::PipelineCache>,
+    blit: Option<Res<bevy::core_pipeline::blit::BlitPipeline>>,
+    mut pipelines: ResMut<
+        bevy::render::render_resource::SpecializedRenderPipelines<
+            bevy::core_pipeline::blit::BlitPipeline,
+        >,
+    >,
+    views: Query<(
+        &bevy::render::view::ViewTarget,
+        Option<&bevy::render::view::ResolvedCompositingSpace>,
+    )>,
+) {
+    let Some(blit) = blit else {
+        return;
+    };
+    for (target, space) in &views {
+        let Some(format) = target.out_texture_view_format() else {
+            continue;
+        };
+        let space = bevy::render::view::ResolvedCompositingSpace::space(space);
+        for key in blit_keys(format, space) {
+            pipelines.specialize(&cache, &blit, key);
         }
     }
 }

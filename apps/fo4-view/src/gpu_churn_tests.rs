@@ -2716,3 +2716,68 @@ fn the_frame_below_the_water_is_tinted_on_the_gpu_as_on_the_cpu() {
         assert_eq!((top[0] - clear[0]).abs() > 0.1, below, "{top:?}");
     }
 }
+
+/// The blit pipelines (Bevy's copy of a view's drawing to its output) the
+/// app's pipeline cache holds.
+fn blit_pipelines(app: &App) -> usize {
+    use bevy::render::render_resource::PipelineDescriptor;
+    app.sub_app(RenderApp)
+        .world()
+        .resource::<PipelineCache>()
+        .pipelines()
+        .filter(|p| match &p.descriptor {
+            PipelineDescriptor::RenderPipelineDescriptor(d) => {
+                d.label.as_deref() == Some("blit pipeline")
+            }
+            _ => false,
+        })
+        .count()
+}
+
+/// W2f: both copies a view may need to its output, replacing and blended
+/// ([`crate::gpu::blit_keys`]), are asked for from its first frames, so a
+/// camera that comes later before it (the scene's camera before the HUD's
+/// in the window) asks for no new one: Bevy would wait for it there, on
+/// Windows behind every pipeline then being built.
+#[test]
+#[ignore = "needs a GPU: draws offscreen through Bevy"]
+fn a_camera_coming_before_another_needs_no_new_copy_pipeline() {
+    let (mut app, target) = app(stream_pbr());
+    capture(&mut app, &target);
+    let first = blit_pipelines(&app);
+    assert_eq!(first, 2, "replacing and blended asked at once");
+    let camera = fo4_scene::camera::look_at(
+        [0., -700., 500.],
+        [0., 0., 0.],
+        fo4_scene::camera::reference_frustum(SIZE),
+        SIZE,
+    )
+    .unwrap();
+    let pose = coords::camera_pose(&camera).unwrap();
+    // A camera before the first on the same output: the first's copy is
+    // now blended.
+    app.world_mut().spawn((
+        camera_bundle(pose, camera.frustum, false, Color::BLACK, -1, 7),
+        RenderTarget::Image(target.clone().into()),
+    ));
+    for _ in 0..3 {
+        frame(&mut app);
+    }
+    assert_eq!(blit_pipelines(&app), first);
+}
+
+/// Without a GPU (W2f): the two copies asked per view are Bevy's keys for
+/// a camera that names no blend, the first of an output (replacing) and a
+/// later one (blended), one sample, the view's format and space.
+#[test]
+fn a_views_copy_keys_are_replacing_and_blended() {
+    use bevy::render::render_resource::BlendState;
+    let keys = crate::gpu::blit_keys(TextureFormat::Bgra8UnormSrgb, None);
+    assert_eq!(keys[0].blend_state, None);
+    assert_eq!(keys[1].blend_state, Some(BlendState::ALPHA_BLENDING));
+    for k in keys {
+        assert_eq!(k.samples, 1);
+        assert_eq!(k.target_format, TextureFormat::Bgra8UnormSrgb);
+        assert_eq!(k.source_space, None);
+    }
+}

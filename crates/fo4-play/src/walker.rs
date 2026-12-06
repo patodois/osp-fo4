@@ -6493,8 +6493,26 @@ impl Walker {
                         let b = Budget::new(m.limits.max_memory);
                         let cell = crate::world::start_cell(store, &k.0, middle, &b)
                             .map_err(|e| e.to_string())?;
-                        crate::world::build_kept(&m, store, vfs, &cell, k.2, Some(&mut kept))
-                            .map_err(|e| e.to_string())
+                        let (from_kept, began) = (kept.counts[0], std::time::Instant::now());
+                        let r =
+                            crate::world::build_kept(&m, store, vfs, &cell, k.2, Some(&mut kept))
+                                .map_err(|e| e.to_string());
+                        // Measurement only (since W2f; the error stream,
+                        // the thread's pace, never an output): whether the
+                        // build started from the graph the last one kept,
+                        // and what the graph holds after it.
+                        eprintln!(
+                            "play: build ahead: square {:?} built in {:.2} s from {} graph, {} MiB kept after",
+                            k.1,
+                            began.elapsed().as_secs_f64(),
+                            if kept.counts[0] > from_kept {
+                                "the kept"
+                            } else {
+                                "an empty"
+                            },
+                            kept.memory_used() >> 20
+                        );
+                        r
                     });
                 },
             )?);

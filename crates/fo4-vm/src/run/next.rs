@@ -58,13 +58,25 @@ pub(super) fn next_blockers(
         }
     }
     parts.done("next blockers: the stopped scenes' waits");
-    let lib = setters::read_all_scripts(vfs, m.limits.max_memory)?;
-    parts.done("next blockers: every compiled script read");
-    let (atts, _) = setters::attachments(store, &setters::owners(store), &b)?;
-    parts.done("next blockers: every record's attached scripts read");
-    let tree = story_tree(store, opts)?;
-    let t = setters::table_with(&lib, &atts, store, tree.as_deref(), &b, outer_calls)?;
-    parts.done("next blockers: the stage-setter table");
+    // The caller's table when it has the one this run would build (since
+    // W2f: the play window's rows' process builds it during play), else
+    // the table built here.
+    let (t, atts, lib, tree) = match parts.setters_table(opts.story, outer_calls) {
+        Some(t) => {
+            parts.done("next blockers: the stage-setter table taken from the caller");
+            (t, Vec::new(), Default::default(), None)
+        }
+        None => {
+            let lib = setters::read_all_scripts(vfs, m.limits.max_memory)?;
+            parts.done("next blockers: every compiled script read");
+            let (atts, _) = setters::attachments(store, &setters::owners(store), &b)?;
+            parts.done("next blockers: every record's attached scripts read");
+            let tree = story_tree(store, opts)?;
+            let t = setters::table_with(&lib, &atts, store, tree.as_deref(), &b, outer_calls)?;
+            parts.done("next blockers: the stage-setter table");
+            (t, atts, lib, tree)
+        }
+    };
     let label =
         |k: &FormKey| bind::label(store, k, &b.child()).unwrap_or_else(|_| bind::record_key(k));
     let mut c = Counts::new();

@@ -689,6 +689,118 @@ impl Stepper for Steps {
     }
 }
 
+/// [`Steps`] that also gives the run a stage-setter table (since W2f),
+/// noting what the run asked it for.
+struct Given {
+    steps: Steps,
+    table: Option<crate::setters::Table>,
+    asked: Vec<(bool, bool)>,
+}
+impl Stepper for Given {
+    fn step(&mut self, run: &mut NewGame<'_, '_>) -> Result<(), Box<dyn std::error::Error>> {
+        self.steps.step(run)
+    }
+    fn part(&mut self, part: &str) {
+        self.steps.part(part);
+    }
+    fn setters_table(&mut self, story: bool, outer: bool) -> Option<crate::setters::Table> {
+        self.asked.push((story, outer));
+        self.table.take()
+    }
+}
+
+/// Since W2f: `--next-blockers` with the stepper's table reads no script and
+/// no attachment, and writes the same files as the run that builds the
+/// table itself (the table given here: the one the run builds, through its
+/// text, as the play window's rows' process gives it).
+#[test]
+fn next_blockers_with_the_callers_table_write_the_same_files() {
+    let run = |name: &str, give: bool| {
+        let dir = TestDir::new(name);
+        std::fs::write(dir.join("test.esm"), game_plugin()).unwrap();
+        let manifest = format!(
+            "{{\"game\":\"fallout4\",\"root\":{:?},\"language\":\"english\",\"build\":\"synthetic\",\"plugins\":[{{\"name\":\"test.esm\",\"path\":\"test.esm\"}}],\"required_masters\":[],\"mounts\":[],\"excluded\":[]}}",
+            dir.to_str().unwrap()
+        );
+        std::fs::write(dir.join("m.json"), manifest).unwrap();
+        std::fs::write(
+            dir.join("t.track"),
+            "0 test.esm:00000930 0 0 0\n9 test.esm:00000930 90 0 0\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.join("out")).unwrap();
+        let arg = |p: &str| dir.join(p).to_str().unwrap().to_string();
+        let args: Vec<String> = vec![
+            arg("m.json"),
+            "new-game".into(),
+            arg("out"),
+            "--scene-clock".into(),
+            "10".into(),
+            "--no-line-audio".into(),
+            "--track".into(),
+            arg("t.track"),
+            "--then".into(),
+            "QS:10@5".into(),
+            "--next-blockers".into(),
+            "--setters-outer-calls".into(),
+        ];
+        // The table the run would build, through its text.
+        let table = give.then(|| {
+            let m = fo4_core::Manifest::load(&dir.join("m.json")).unwrap();
+            let b = Budget::new(m.limits.max_memory);
+            let store = Store::open(&m, &b).unwrap();
+            let vfs = fo4_vfs::Vfs::mount(&m, &b).unwrap();
+            let lib = crate::setters::read_all_scripts(&vfs, m.limits.max_memory).unwrap();
+            let (atts, _) =
+                crate::setters::attachments(&store, &crate::setters::owners(&store), &b).unwrap();
+            let tree = fo4_plugin::story::Tree::read(&store, &b).unwrap();
+            let t = crate::setters::table_with(&lib, &atts, &store, Some(&tree), &b, true).unwrap();
+            crate::setters::parse_const_setters(&crate::setters::const_setters_text(&t)).unwrap()
+        });
+        let none = |_: &[u8], _: &str, _: &Budget| None;
+        let mut given = Given {
+            steps: Steps {
+                seen: Vec::new(),
+                parts: Vec::new(),
+            },
+            table,
+            asked: Vec::new(),
+        };
+        crate::run::main_with(args, none, Some(&mut given)).unwrap();
+        let read = |f: &str| std::fs::read_to_string(dir.join("out").join(f)).unwrap();
+        (
+            read("quest-run-next-blockers.txt"),
+            read("quest-run-next-blockers-names.txt"),
+            given.asked,
+            given.steps.parts,
+        )
+    };
+    let built = run("vm-next-built", false);
+    let given = run("vm-next-given", true);
+    assert_eq!(given.0, built.0);
+    assert_eq!(given.1, built.1);
+    assert!(built.0.contains("waits"), "{}", built.0);
+    // Asked once, with the story manager's tree and the outer calls.
+    assert_eq!(built.2, vec![(true, true)]);
+    assert_eq!(given.2, vec![(true, true)]);
+    let has = |p: &[(bool, String)], s: &str| p.iter().any(|x| x.0 && x.1 == s);
+    assert!(has(&built.3, "next blockers: every compiled script read"));
+    assert!(has(&built.3, "next blockers: the stage-setter table"));
+    assert!(!has(
+        &built.3,
+        "next blockers: the stage-setter table taken from the caller"
+    ));
+    assert!(has(
+        &given.3,
+        "next blockers: the stage-setter table taken from the caller"
+    ));
+    assert!(!has(&given.3, "next blockers: every compiled script read"));
+    assert!(!has(
+        &given.3,
+        "next blockers: every record's attached scripts read"
+    ));
+}
+
 #[test]
 fn the_new_game_object_advances_slice_by_slice_over_a_synthetic_manifest() {
     let dir = TestDir::new("vm-newgame");

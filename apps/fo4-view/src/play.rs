@@ -335,6 +335,63 @@ mod enabled {
         available.is_some_and(|m| m >= DRAW_AHEAD_FREE_MIB)
     }
 
+    /// The memory (MiB) the machine must have available for the play data
+    /// thread to keep a load's assets for the next one (viewer policy,
+    /// since W2f): the kept files, models and asset graph hold some 0.5 to
+    /// 0.9 GiB (`load::KEPT_FILES_MAX`, `load::KEPT_MODELS_MAX`,
+    /// `load::KEPT_ASSETS_MAX`; headless on W2c-X's loads 490 MiB less
+    /// settled without the files and models, the next loads 0.7 s slower).
+    /// Below it the kept assets are dropped after the load, the next load
+    /// reading its files again; on the two-core machine with 8 GB the
+    /// window had 289 MB available at W2e-X's keys. Unread: kept, as
+    /// before. `FO4_VIEW_KEPT_FREE_MIB` sets another (measurement only).
+    pub const KEPT_FREE_MIB: u64 = 1024;
+
+    /// How often at most the play data thread reads the machine's memory
+    /// for [`KEPT_FREE_MIB`] (seconds; on Windows a read takes about a
+    /// second of the thread).
+    pub const KEPT_FREE_READ_SECONDS: f64 = 60.0;
+
+    /// [`KEPT_FREE_MIB`], or `FO4_VIEW_KEPT_FREE_MIB` when set.
+    fn kept_free_mib() -> u64 {
+        std::env::var("FO4_VIEW_KEPT_FREE_MIB")
+            .ok()
+            .and_then(|x| x.parse().ok())
+            .unwrap_or(KEPT_FREE_MIB)
+    }
+
+    /// Whether a load's assets are kept for the next with `available` MiB
+    /// available and `least` asked ([`KEPT_FREE_MIB`]; `None`: not read,
+    /// kept).
+    pub fn keeps_assets(available: Option<u64>, least: u64) -> bool {
+        available.is_none_or(|m| m >= least)
+    }
+
+    /// After a load on the play data thread: the kept assets dropped when
+    /// the machine is short of memory ([`KEPT_FREE_MIB`]), its memory read
+    /// at most every [`KEPT_FREE_READ_SECONDS`] (`last`: the last read).
+    fn trim_kept(
+        kept: &mut crate::load::KeptAssets<'_>,
+        last: &mut Option<std::time::Instant>,
+        after: &str,
+    ) {
+        if kept.assets.is_none()
+            || last.is_some_and(|t| t.elapsed().as_secs_f64() < KEPT_FREE_READ_SECONDS)
+        {
+            return;
+        }
+        *last = Some(std::time::Instant::now());
+        let least = kept_free_mib();
+        let free = crate::free_memory::available_mib();
+        if !keeps_assets(free, least) {
+            kept.assets = None;
+            println!(
+                "play: the assets kept for the next load dropped after {after}: {} MiB available, at least {least} asked to keep them (viewer policy)",
+                free.map_or("not read".to_string(), |m| m.to_string())
+            );
+        }
+    }
+
     /// A cell drawn ahead and kept for its crossing: the cell, the run's
     /// second it was asked at, its load's seconds and the load.
     struct Ready<T> {
@@ -564,6 +621,8 @@ mod enabled {
         }
         // What one cell load leaves for the next (`load::KeptAssets`).
         let mut kept = crate::load::KeptAssets::default();
+        // When the machine's memory was last read for them (since W2f).
+        let mut kept_read: Option<std::time::Instant> = None;
         // The window's first cell, read again here for its assets
         // ([`DataAsk::Prepare`]), once nothing else is asked.
         let mut prepare: Option<(Box<crate::cli::Scene>, bool)> = None;
@@ -672,6 +731,7 @@ mod enabled {
                         crate::thread_clock::clocks_line(wall0.elapsed().as_secs_f64(), cpu)
                     );
                     let _ = a.reply.send(r);
+                    trim_kept(&mut kept, &mut kept_read, "a cell load");
                     // The new cell's cast next, unless a cell is asked
                     // before it starts.
                     if let (true, Some(c)) = (loaded, cast_after) {
@@ -682,6 +742,18 @@ mod enabled {
                     let Ok(src) = &sources else {
                         continue;
                     };
+                    // Read again only to keep its assets: not when the
+                    // machine is short of memory (since W2f).
+                    kept_read = Some(std::time::Instant::now());
+                    let free = crate::free_memory::available_mib();
+                    if !keeps_assets(free, kept_free_mib()) {
+                        println!(
+                            "play: the window's first cell not read again on the play data thread: {} MiB available, at least {} asked to keep its assets (viewer policy)",
+                            free.map_or("not read".to_string(), |m| m.to_string()),
+                            kept_free_mib()
+                        );
+                        continue;
+                    }
                     let started = std::time::Instant::now();
                     match crate::load_scene_with(&first, true, live, Some(src), Some(&mut kept)) {
                         Ok(_) => println!(
@@ -723,6 +795,7 @@ mod enabled {
                     if done.send((ask.cell, ask.sig, r)).is_err() {
                         return;
                     }
+                    trim_kept(&mut kept, &mut kept_read, "a cast");
                 }
                 Some(DataAsk::Ahead(a)) => ahead = Some(a),
                 None => {
@@ -2521,6 +2594,13 @@ mod enabled {
         /// ([`waits_rows_in_a_process`]).
         manifest: String,
         waiter: Option<fo4_play::waits::Waiter>,
+        /// Since W2f: the rows' process's text of the stage-setter table's
+        /// setters (`fo4_vm::setters::const_setters_text`), for the run's
+        /// saving ([`Driver::setters_table`]); empty until it has built.
+        setters: SettersSlot,
+        /// Since W2f: the rows' process was started (once, when the window
+        /// has settled: [`WAITS_SETTLE_SECONDS`]).
+        waits_started: bool,
         waits_asked: Option<fo4_play::waits::Ask>,
         waits_got: Option<WaitsGot>,
         waits_said: String,
@@ -2532,6 +2612,42 @@ mod enabled {
         fo4_play::waits::Ask,
         Result<Vec<fo4_play::waits::Want>, String>,
     );
+
+    /// Where the rows' process leaves the text of the table's setters for
+    /// the run's saving, or why it has none, once it has ended
+    /// ([`waits_rows_in_a_process`]).
+    pub type SettersSlot = Arc<Mutex<Option<Result<String, String>>>>;
+
+    /// How many seconds of the run after the keys (`--play-from`'s second,
+    /// else the run's start) the window waits before it starts the rows'
+    /// process (viewer policy, since W2f): its 1.0 to 1.2 GiB then come
+    /// after the first cell's loads, not with them. The waits' line at a
+    /// target waits as long.
+    pub const WAITS_SETTLE_SECONDS: f64 = 30.0;
+
+    /// The longest the input's end waits for a rows' process still
+    /// building, for its table at the run's saving (since W2f; viewer
+    /// policy). Past it the process is stopped and the saving builds the
+    /// table itself, as before.
+    pub const WAITS_END_WAIT_SECONDS: f64 = 90.0;
+
+    /// The line between the rows and the setters in the rows' process's
+    /// output ([`waits_rows_main`]).
+    pub const SETTERS_MARK: &str = "--- setters\n";
+
+    /// The rows' process's output split at [`SETTERS_MARK`]: the rows'
+    /// text and the setters' text (none in an output without the mark).
+    pub fn split_rows_output(out: &str) -> (&str, Option<&str>) {
+        let at = if out.starts_with(SETTERS_MARK) {
+            Some(0)
+        } else {
+            out.find(&format!("\n{SETTERS_MARK}")).map(|i| i + 1)
+        };
+        match at {
+            Some(i) => (&out[..i], Some(&out[i + SETTERS_MARK.len()..])),
+            None => (out, None),
+        }
+    }
 
     /// Measurement only: the wall seconds of the named parts of one
     /// slice's objective aid, summed by name ([`Laps::lap`]: the time since
@@ -2566,38 +2682,87 @@ mod enabled {
     /// again with `--play-waits-rows MANIFEST` ([`waits_rows_main`]), its
     /// rows read from its output. The table and the records and scripts
     /// that build it (some 700 MiB the allocator would keep after the
-    /// build) go with that process; the window keeps the rows alone.
-    fn waits_rows_in_a_process(manifest: String) -> fo4_play::waits::RowsBuilder {
+    /// build) go with that process; the window keeps the rows alone, and
+    /// since W2f the text of the table's setters in `setters` for the
+    /// run's saving. On Windows the process runs below normal priority
+    /// (since W2f): on two cores it gives way to the window's threads.
+    fn waits_rows_in_a_process(
+        manifest: String,
+        setters: SettersSlot,
+    ) -> fo4_play::waits::RowsBuilder {
         Box::new(move |_, stop| {
-            let exe = waits_rows_exe().map_err(|e| format!("PlayWaitsRows: {e}"))?;
-            let started = std::time::Instant::now();
-            let mut cmd = std::process::Command::new(exe);
-            cmd.arg(WAITS_ROWS_FLAG).arg(&manifest);
-            let Some(out) =
-                output_unless_stopped(cmd, stop).map_err(|e| format!("PlayWaitsRows: {e}"))?
-            else {
+            let (rows, table) = rows_from_a_process(&manifest, stop);
+            if let Ok(mut slot) = setters.lock() {
+                *slot = Some(table);
+            }
+            rows
+        })
+    }
+
+    /// [`waits_rows_in_a_process`]'s build: the rows, and the setters'
+    /// text or why there is none.
+    fn rows_from_a_process(
+        manifest: &str,
+        stop: &std::sync::atomic::AtomicBool,
+    ) -> (
+        Result<fo4_play::waits::Rows, String>,
+        Result<String, String>,
+    ) {
+        let both = |e: String| (Err(e.clone()), Err(e));
+        let exe = match waits_rows_exe() {
+            Ok(x) => x,
+            Err(e) => return both(format!("PlayWaitsRows: {e}")),
+        };
+        let started = std::time::Instant::now();
+        let mut cmd = std::process::Command::new(exe);
+        cmd.arg(WAITS_ROWS_FLAG).arg(manifest);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            // BELOW_NORMAL_PRIORITY_CLASS.
+            cmd.creation_flags(0x0000_4000);
+        }
+        let out = match output_unless_stopped(cmd, stop) {
+            Ok(Some(out)) => out,
+            Ok(None) => {
                 println!(
                     "play: objective waits: the rows' process stopped after {:.2} s (the input ended)",
                     started.elapsed().as_secs_f64()
                 );
-                return Err("PlayWaitsRows: the rows' process stopped as the input ended".into());
-            };
-            if !out.status.success() {
-                return Err(format!(
-                    "PlayWaitsRows: the rows' process ended {}: {}",
-                    out.status,
-                    String::from_utf8_lossy(&out.stderr).trim()
-                ));
+                return both("PlayWaitsRows: the rows' process stopped as the input ended".into());
             }
-            let rows = fo4_play::waits::Rows::parse(&String::from_utf8_lossy(&out.stdout))?;
+            Err(e) => return both(format!("PlayWaitsRows: {e}")),
+        };
+        if !out.status.success() {
+            return both(format!(
+                "PlayWaitsRows: the rows' process ended {}: {}",
+                out.status,
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        let text = String::from_utf8_lossy(&out.stdout);
+        let (rows_text, setters_text) = split_rows_output(&text);
+        let rows = fo4_play::waits::Rows::parse(rows_text);
+        if let Ok(rows) = &rows {
             println!(
                 "play: objective waits: {} rows from the rows' process in {:.2} s ({})",
                 rows.0.len(),
                 started.elapsed().as_secs_f64(),
                 String::from_utf8_lossy(&out.stderr).trim()
             );
-            Ok(rows)
-        })
+        }
+        let table = match setters_text {
+            Some(s) => {
+                println!(
+                    "play: objective waits: the table's setters from the rows' process kept for the saving ({} lines, {} bytes)",
+                    s.lines().count(),
+                    s.len()
+                );
+                Ok(s.to_string())
+            }
+            None => Err("PlayWaitsRows: no setters in the rows' process's output".into()),
+        };
+        (rows, table)
     }
 
     /// A process's output as `Command::output` gives it, or `None` when
@@ -2675,16 +2840,21 @@ mod enabled {
 
     /// `--play-waits-rows MANIFEST`: builds the stage-setter table of the
     /// manifest's records and scripts and writes the waits' rows to
-    /// standard output ([`fo4_play::waits::Rows::text`]), its own resident
-    /// size and seconds to standard error.
+    /// standard output ([`fo4_play::waits::Rows::text`]), then since W2f
+    /// [`SETTERS_MARK`] and the text of the table's setters of constant
+    /// quest and stage (`fo4_vm::setters::const_setters_text`, for the
+    /// run's saving), its seconds to standard error.
     pub fn waits_rows_main(manifest: &str) -> Result<(), String> {
         let started = std::time::Instant::now();
         let m =
             fo4_core::Manifest::load(std::path::Path::new(manifest)).map_err(|e| e.to_string())?;
-        let rows = fo4_play::waits::build_rows(&m)?;
+        let (rows, setters) = fo4_play::waits::build_rows_and_setters(&m)?;
         use std::io::Write as _;
-        std::io::stdout()
-            .write_all(rows.text().as_bytes())
+        let mut out = std::io::stdout().lock();
+        out.write_all(rows.text().as_bytes())
+            .and_then(|()| out.write_all(SETTERS_MARK.as_bytes()))
+            .and_then(|()| out.write_all(setters.as_bytes()))
+            .and_then(|()| out.flush())
             .map_err(|e| e.to_string())?;
         eprintln!(
             "built in {:.2} s in a process of its own",
@@ -4650,6 +4820,29 @@ mod enabled {
                 return;
             };
             a.laps.start();
+            // Since W2f: the rows' process starts once, when the window has
+            // settled, and builds the table at once (for the run's saving
+            // too, whether or not the walker comes to a target).
+            if a.waits
+                && !a.waits_started
+                && run.now() >= from_at.unwrap_or(0.0) + WAITS_SETTLE_SECONDS
+            {
+                a.waits_started = true;
+                match fo4_play::waits::Waiter::spawn_with(
+                    run.sources().0.clone(),
+                    waits_rows_in_a_process(a.manifest.clone(), Arc::clone(&a.setters)),
+                ) {
+                    Ok(mut x) => {
+                        x.build_now();
+                        println!(
+                            "play: objective waits: the rows' process started at {:.3} s of the run (the window settled)",
+                            run.now()
+                        );
+                        a.waiter = Some(x);
+                    }
+                    Err(e) => println!("play: objective waits: {e}"),
+                }
+            }
             let slice_began = std::time::Instant::now();
             let mut key = self.link.objective_key().cloned();
             // No objective displayed: the quest whose stage the run set
@@ -4708,8 +4901,10 @@ mod enabled {
                         waits,
                         waits_latest: _,
                         waits_scene_lines,
-                        manifest,
+                        manifest: _,
                         waiter,
+                        setters: _,
+                        waits_started: _,
                         waits_asked,
                         waits_got,
                         waits_said,
@@ -4905,15 +5100,9 @@ mod enabled {
                                 stages,
                                 scene_lines: *waits_scene_lines,
                             };
-                            if waiter.is_none() {
-                                match fo4_play::waits::Waiter::spawn_with(
-                                    run.sources().0.clone(),
-                                    waits_rows_in_a_process(manifest.clone()),
-                                ) {
-                                    Ok(x) => *waiter = Some(x),
-                                    Err(e) => println!("play: objective waits: {e}"),
-                                }
-                            }
+                            // The rows' process starts once the window has
+                            // settled (since W2f; above): till then the
+                            // line has no waits, as while it builds.
                             if let Some(x) = waiter.as_mut() {
                                 if let Some((got_ask, got, secs)) = x.poll() {
                                     let report = match &got {
@@ -6028,10 +6217,61 @@ mod enabled {
 
         /// The input ended (since W2e): the objective aid's waits are
         /// read no more, so their rows' process, if it still builds, stops
-        /// now rather than going on through the run's saving.
+        /// rather than going on through the run's saving. Since W2f it is
+        /// first given up to [`WAITS_END_WAIT_SECONDS`] to end, for its
+        /// table at the saving ([`Driver::setters_table`]).
         fn ended(&mut self, _run: &View<'_, '_>) {
             if let Some(a) = self.aim.as_mut() {
+                a.waits_started = true;
+                if a.waiter.is_some() {
+                    let began = std::time::Instant::now();
+                    let ready = loop {
+                        if a.setters.lock().map(|s| s.is_some()).unwrap_or(true) {
+                            break true;
+                        }
+                        if began.elapsed().as_secs_f64() >= WAITS_END_WAIT_SECONDS {
+                            break false;
+                        }
+                        std::thread::sleep(std::time::Duration::from_millis(STOP_POLL_MS));
+                    };
+                    println!(
+                        "play: objective waits: the input ended; the rows' process {} after {:.2} s",
+                        if ready { "had ended" } else { "is stopped" },
+                        began.elapsed().as_secs_f64()
+                    );
+                }
                 a.waiter = None;
+            }
+        }
+
+        /// The rows' process's table for the run's saving (since W2f),
+        /// when it built the one the saving asks for.
+        fn setters_table(&mut self, story: bool, outer: bool) -> Option<fo4_vm::setters::Table> {
+            let a = self.aim.as_mut()?;
+            if (story, outer)
+                != (
+                    fo4_play::waits::SETTERS_STORY,
+                    fo4_play::waits::SETTERS_OUTER,
+                )
+            {
+                return None;
+            }
+            let text = a.setters.lock().ok()?.take()?;
+            let began = std::time::Instant::now();
+            let got = text.and_then(|t| fo4_vm::setters::parse_const_setters(&t));
+            match got {
+                Ok(t) => {
+                    eprintln!(
+                        "play: saving: part: the stage-setter table read from the rows' process ({} setters) in {:.2} s",
+                        t.setters.len(),
+                        began.elapsed().as_secs_f64()
+                    );
+                    Some(t)
+                }
+                Err(e) => {
+                    eprintln!("play: saving: no table from the rows' process ({e}); built here");
+                    None
+                }
             }
         }
     }
@@ -7141,6 +7381,20 @@ mod enabled {
             assert!(draws_ahead(Some(DRAW_AHEAD_FREE_MIB)));
         }
 
+        /// W2f: a load's assets are kept for the next unless the machine
+        /// has less than the least asked available; unread, kept as before.
+        #[test]
+        fn kept_assets_need_the_memory_asked() {
+            assert!(keeps_assets(None, KEPT_FREE_MIB));
+            assert!(!keeps_assets(Some(KEPT_FREE_MIB - 1), KEPT_FREE_MIB));
+            assert!(keeps_assets(Some(KEPT_FREE_MIB), KEPT_FREE_MIB));
+            let mut kept = crate::load::KeptAssets::default();
+            let mut last = None;
+            // Nothing kept: the memory is not read.
+            trim_kept(&mut kept, &mut last, "a test");
+            assert!(last.is_none());
+        }
+
         /// code-6b B01: a cast of the cell before still queued when a cell
         /// load ends is dropped for the new cell's cast, not the reverse.
         #[test]
@@ -7605,6 +7859,52 @@ mod enabled {
                 .unwrap();
             assert!(out.status.success());
             assert_eq!(out.stdout, b"rows\n");
+        }
+
+        /// W2f: the rows' process's output parts at the setters' mark; an
+        /// output without it (an older viewer) has rows alone.
+        #[test]
+        fn the_rows_output_parts_at_the_setters_mark() {
+            let rows = "a:00000001\t10\tstage\ta:00000001\t20\n";
+            let setters = "setter\ta:00000001\t20\t0\tk\ts\tstage\n";
+            let both = format!("{rows}{SETTERS_MARK}{setters}");
+            assert_eq!(split_rows_output(&both), (rows, Some(setters)));
+            assert_eq!(split_rows_output(rows), (rows, None));
+            assert_eq!(
+                split_rows_output(&format!("{SETTERS_MARK}{setters}")),
+                ("", Some(setters))
+            );
+            assert_eq!(
+                split_rows_output(&format!("{rows}{SETTERS_MARK}")),
+                (rows, Some(""))
+            );
+        }
+
+        /// W2f: a rows' process that fails still fills the setters' slot
+        /// (with why), so the input's end does not wait for it. Here the
+        /// process is this test binary, which refuses the rows' flag.
+        #[test]
+        fn a_failed_rows_process_fills_the_setters_slot() {
+            if std::env::var_os("FO4_VIEW_WAITS_ROWS_EXE").is_some() {
+                return;
+            }
+            let slot = SettersSlot::default();
+            let build = waits_rows_in_a_process("no-such.manifest".into(), Arc::clone(&slot));
+            let m = fo4_core::Manifest {
+                game: fo4_core::Game::Fallout4,
+                archive_invalidation: None,
+                root: std::path::PathBuf::from("."),
+                language: "english".into(),
+                plugins: vec![],
+                mounts: vec![],
+                required_masters: vec![],
+                excluded: vec![],
+                build: None,
+                limits: fo4_core::Limits::default(),
+            };
+            let rows = build(&m, &std::sync::atomic::AtomicBool::new(false));
+            assert!(rows.is_err());
+            assert!(matches!(slot.lock().unwrap().as_ref(), Some(Err(_))));
         }
 
         /// The seek's line is said at the slice that reaches the second

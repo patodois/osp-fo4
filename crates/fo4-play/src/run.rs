@@ -109,6 +109,11 @@ impl Stepper for Play {
             );
         }
     }
+
+    /// The driver's table (since W2f), if it has one.
+    fn setters_table(&mut self, story: bool, outer: bool) -> Option<fo4_vm::setters::Table> {
+        self.driver.setters_table(story, outer)
+    }
 }
 
 /// The line said for one part of the run's start (`ended` false) or of

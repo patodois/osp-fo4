@@ -20,7 +20,9 @@
 //! work: ...`: the meshes added, changed and removed that frame, the bytes
 //! written, the mesh buffers (slabs) and their size after, and the meshes a
 //! slab's growth moved): W2's long street frames spent about 1 s in the
-//! meshes with no net mesh added. For each main-world update that takes at least MS
+//! meshes with no net mesh added. Since W2f it says how many views were
+//! given a new copy of their drawing to their output (Bevy's upscaling,
+//! which waits for that pipeline there and then). For each main-world update that takes at least MS
 //! milliseconds, one line of its parts around the scripted play's systems.
 //! The marks order the sets they stand between as Bevy already orders
 //! them; nothing is drawn differently.
@@ -207,8 +209,12 @@ fn render_end(
     images: Option<Res<RenderAssets<GpuImage>>>,
     meshes: Option<Res<RenderAssets<RenderMesh>>>,
     materials: Option<Res<ErasedRenderAssets<PreparedMaterial>>>,
+    copies: Query<(), Changed<bevy::core_pipeline::upscaling::ViewUpscalingPipeline>>,
 ) {
     p.marks[7] = Some(Instant::now());
+    // Since W2f: views given a new copy to their output this frame (Bevy
+    // waits for that pipeline where it asks for it).
+    let copies = copies.iter().count();
     let now = images.map_or(0, |i| i.iter().count());
     let added = now as i64 - p.images as i64;
     p.images = now;
@@ -232,8 +238,13 @@ fn render_end(
             let ends = asset_ends(p.marks[0], &p.ends)
                 .map(|e| format!("; {e}"))
                 .unwrap_or_default();
+            let copies = if copies > 0 {
+                format!("; copies to the output given to {copies} views")
+            } else {
+                String::new()
+            };
             println!(
-                "{text}{ends}; textures {now} ({added:+}); meshes {mesh_now} ({mesh_added:+}); materials {material_now} ({material_added:+}); pipelines queued {}, being created {}, ready {}, refused {}; {}",
+                "{text}{ends}; textures {now} ({added:+}); meshes {mesh_now} ({mesh_added:+}); materials {material_now} ({material_added:+}); pipelines queued {}, being created {}, ready {}, refused {}; {}{copies}",
                 n[0], n[1], n[2], n[3],
                 mesh_work_text(&p.work)
             );

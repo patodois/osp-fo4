@@ -531,6 +531,25 @@ pub fn build_rows(m: &Manifest) -> Result<Rows, String> {
     build_table_with(m).map(|(t, _, scene)| Rows::of_with(&t, &scene))
 }
 
+/// [`build_rows`] and, from the same table, the text of its setters of
+/// constant quest and stage (`fo4_vm::setters::const_setters_text`): what
+/// a run's `--next-blockers` reads of the table (built with the story
+/// manager's tree and the outer calls), so that a run given it builds none
+/// at its end (since W2f).
+pub fn build_rows_and_setters(m: &Manifest) -> Result<(Rows, String), String> {
+    build_table_with(m).map(|(t, _, scene)| {
+        (
+            Rows::of_with(&t, &scene),
+            fo4_vm::setters::const_setters_text(&t),
+        )
+    })
+}
+
+/// [`build_rows_and_setters`]'s parameters: the table is built with the
+/// story manager's tree and the outer calls ([`build_table_with`]).
+pub const SETTERS_STORY: bool = true;
+pub const SETTERS_OUTER: bool = true;
+
 /// What builds the rows for a [`Waiter`]: [`build_rows`] on the waits'
 /// thread, or a caller's builder (a process of its own, whose memory goes
 /// with it). The flag is set when the waiter is dropped: a builder that
@@ -540,7 +559,9 @@ pub type RowsBuilder = Box<dyn FnOnce(&Manifest, &AtomicBool) -> Result<Rows, St
 /// One thread that builds the table at its first request and then answers
 /// each request (the newest of those queued).
 pub struct Waiter {
-    to: Option<Sender<Ask>>,
+    /// An ask, or `None` to build the table without one
+    /// ([`Waiter::build_now`]).
+    to: Option<Sender<Option<Ask>>>,
     from: Receiver<Answer>,
     thread: Option<std::thread::JoinHandle<()>>,
     /// Set as the waiter is dropped ([`RowsBuilder`]).
@@ -555,7 +576,7 @@ impl Waiter {
     /// [`Waiter::spawn`] whose rows `build` gives, once, at the first
     /// request.
     pub fn spawn_with(m: Manifest, build: RowsBuilder) -> Result<Self, String> {
-        let (to, requests) = channel::<Ask>();
+        let (to, requests) = channel::<Option<Ask>>();
         let (answers, from) = channel::<Answer>();
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = Arc::clone(&stop);
@@ -566,13 +587,19 @@ impl Waiter {
                 let mut build = Some(build);
                 while let Ok(mut next) = requests.recv() {
                     while let Ok(newer) = requests.try_recv() {
-                        next = newer;
+                        // The newest ask; a build without one keeps it.
+                        if newer.is_some() || next.is_none() {
+                            next = newer;
+                        }
                     }
                     let started = std::time::Instant::now();
                     let t = rows.get_or_insert_with(|| match build.take() {
                         Some(b) => b(&m, &stopped),
                         None => Err("PlayWaitsRows: no builder".into()),
                     });
+                    let Some(next) = next else {
+                        continue;
+                    };
                     let r = match t {
                         Ok(t) => {
                             let mut all = Vec::new();
@@ -606,7 +633,15 @@ impl Waiter {
 
     pub fn ask(&mut self, ask: Ask) {
         if let Some(to) = &self.to {
-            let _ = to.send(ask);
+            let _ = to.send(Some(ask));
+        }
+    }
+
+    /// Has the table built now if it is not yet, with no ask to answer
+    /// (since W2f: once the window has settled, for the run's saving).
+    pub fn build_now(&mut self) {
+        if let Some(to) = &self.to {
+            let _ = to.send(None);
         }
     }
 
@@ -880,5 +915,59 @@ mod tests {
         drop(w);
         assert!(saw.load(Ordering::SeqCst));
         assert!(dropping.elapsed().as_secs_f64() < 10.0);
+    }
+
+    /// Since W2f: a build asked without an ask builds the table once and
+    /// answers nothing; the next ask is answered from it, not built again.
+    #[test]
+    fn a_build_without_an_ask_builds_once_and_answers_nothing() {
+        let m = Manifest {
+            game: fo4_core::Game::Fallout4,
+            archive_invalidation: None,
+            root: std::path::PathBuf::from("."),
+            language: "english".into(),
+            plugins: vec![],
+            mounts: vec![],
+            required_masters: vec![],
+            excluded: vec![],
+            build: None,
+            limits: fo4_core::Limits::default(),
+        };
+        let (built, builds) = channel::<()>();
+        let mut w = Waiter::spawn_with(
+            m,
+            Box::new(move |_: &Manifest, _: &AtomicBool| {
+                let _ = built.send(());
+                Ok(Rows(vec![Row {
+                    quest: key(1),
+                    stage: 10,
+                    then: Then::Act(Act::Use, Subject::Placed(key(2))),
+                }]))
+            }),
+        )
+        .unwrap();
+        w.build_now();
+        builds
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .unwrap();
+        w.build_now();
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        assert!(w.poll().is_none());
+        w.ask(Ask {
+            quest: key(1),
+            stages: vec![10],
+            scene_lines: false,
+        });
+        let started = std::time::Instant::now();
+        let got = loop {
+            if let Some(a) = w.poll() {
+                break a;
+            }
+            assert!(started.elapsed().as_secs() < 30);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert_eq!(got.0.stages, vec![10]);
+        assert_eq!(got.1.unwrap().len(), 1);
+        assert!(builds.try_recv().is_err(), "built once");
     }
 }

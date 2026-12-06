@@ -1270,6 +1270,17 @@ pub trait Stepper {
     /// end after it is done, by name, so the caller can time it. Nothing
     /// else.
     fn part(&mut self, _part: &str) {}
+    /// `--next-blockers`'s stage-setter table, when the caller already has
+    /// it from the same records and scripts, built with the story manager's
+    /// tree when `story` and with the outer calls when `outer` (the setters
+    /// of constant quest and stage, `crate::setters::const_setters_text`;
+    /// since W2f the play window's rows' process builds it during play):
+    /// the run then reads no script and no attachment for it. `None`, the
+    /// default, has the run build it, as before. The table given must be
+    /// the one the run would build; the outputs are then the same.
+    fn setters_table(&mut self, _story: bool, _outer: bool) -> Option<crate::setters::Table> {
+        None
+    }
 }
 
 /// The run's start and end, part by part, told to the stepper
@@ -1281,6 +1292,16 @@ impl Parts<'_, '_> {
         if let Some(s) = self.0.as_deref_mut() {
             s.part(part);
         }
+    }
+    /// The stepper's table ([`Stepper::setters_table`]), if it has one.
+    pub(super) fn setters_table(
+        &mut self,
+        story: bool,
+        outer: bool,
+    ) -> Option<crate::setters::Table> {
+        self.0
+            .as_deref_mut()
+            .and_then(|s| s.setters_table(story, outer))
     }
 }
 

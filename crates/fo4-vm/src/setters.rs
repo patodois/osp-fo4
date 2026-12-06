@@ -28,6 +28,9 @@ use std::{
     rc::Rc,
 };
 
+mod text;
+pub use text::{const_setters_text, parse_const_setters};
+
 /// The functions that set a stage of their quest receiver: the native and
 /// the scripted function that calls it (`quest_set_stage_v1`).
 pub const SET_STAGE: [&str; 2] = ["setstage", "setcurrentstageid"];
