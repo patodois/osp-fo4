@@ -171,6 +171,14 @@ lists and functions 214 and 264):
   (their two entries then stay off and say so), 65 on with them. On the
   second walk's record, whose arguments name no damage resistance, one fewer
   each (47, then 62 and 64).
+- After part C (`effect_detrimental_negative_v1` measured on attributes,
+  `--effect-sign-detrimental` on in the preset): 64 on, 29 held on the
+  537-second record (65 on with the rads and odds roles, one more each); 63
+  and 65 on the second walk's record. Both replays off are the same as
+  before apart from the timing lines; with `--measured` only the preset and
+  switch lines change (the model applies nothing). The stage sweep with
+  EF1's set gains only the switch's line: no entry with flag 0x4 on an
+  attribute is applied in it.
 
 ## EF1
 

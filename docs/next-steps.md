@@ -611,6 +611,14 @@ the order within a list. The preset turns on 63 rules (29 held), 65 with the rad
 now open; the model applies nothing in either replay. Next: the measurement at the end of spec/effects.md (part C,
 the attributes' sign; part D, the odds law stated beforehand).
 
+EF1's part C (`results/ef1-windows-2026-12-06.json` at b96c237, the attributes at 5 first): the sign of flag 0x4 on
+an attribute is measured (5 to 4 for +1, from 0.34 s to 12.05 s), `--effect-sign-detrimental` on in the preset, within
+one attribute, from 5, magnitude 1; other actor values with the flag open; no floor at 1 (part A's attribute at 1 that
+did not fall is reported, not judged: a fall below 1 is open, nothing clamps). `AddSpell` of an addiction-type spell
+measured again at 5 (nothing applies); abilities through `AddSpell` still pending and refused beside the preset. The
+preset turns on 64 rules (29 held), 66 with the rads and odds roles. Next: part D, and a run that names the floor and
+the ability beforehand.
+
 The declared random source made fair (`seeded-draws`; spec/items.md, Draws): `invstore::draw`, behind
 `--item-leveled-seed` and `--effect-addiction-seed`, now mixes its FNV-1a hash with SplitMix64's 64-bit finaliser
 (`invstore::mix`, now `fo4_core::mix64`). FNV-1a's lowest bit is the parity of the input bytes, so a pick between two entries alternated with
