@@ -285,6 +285,9 @@ mod enabled {
         /// The window's first cell, until [`PlayRun::prepare`] asks the
         /// play data thread to read it again.
         prepare: Option<(Box<crate::cli::Scene>, bool)>,
+        /// The space and grid square last asked to be drawn ahead
+        /// ([`PlayRun::draw_ahead`], since W2d).
+        ahead_sent: Option<(FormKey, [i32; 2])>,
     }
 
     /// A cell load asked of the play data thread: the scene's switches for
@@ -302,6 +305,70 @@ mod enabled {
         /// `--timeline-cast`: the new cell's cast, built right after the
         /// cell on the play data thread (viewer policy).
         cast: Option<CastAsk>,
+    }
+
+    /// A cell asked to be drawn ahead of a ride's crossing (viewer policy,
+    /// since W2d): the space beyond the ride's load door and the grid
+    /// square of the door's place in it (its cell found on the play data
+    /// thread, `fo4_play::world::start_cell`), the scene's switches, the
+    /// live world, the run's second and the cell drawn when asked.
+    struct AheadAsk {
+        scene: Box<crate::cli::Scene>,
+        space: FormKey,
+        square: [i32; 2],
+        live: bool,
+        at: f64,
+        from: Option<FormKey>,
+    }
+
+    /// The memory (MiB) the machine must have available for the window to
+    /// draw a ride's far cell ahead (viewer policy, since W2d): holding it
+    /// beside the cell drawn costs about 310 MiB (W2c, the surface's
+    /// drawing beside the vault's); the two-core machine had 1206 MB
+    /// available at the vault's exit and 1895 MB on the lift. Below it, or
+    /// unread, the cell is loaded at the crossing as before.
+    pub const DRAW_AHEAD_FREE_MIB: u64 = 1024;
+
+    /// Whether a cell is drawn ahead with `available` MiB available
+    /// ([`DRAW_AHEAD_FREE_MIB`]; `None`: not read).
+    pub fn draws_ahead(available: Option<u64>) -> bool {
+        available.is_some_and(|m| m >= DRAW_AHEAD_FREE_MIB)
+    }
+
+    /// A cell drawn ahead and kept for its crossing: the cell, the run's
+    /// second it was asked at, its load's seconds and the load.
+    struct Ready<T> {
+        cell: FormKey,
+        at: f64,
+        seconds: f64,
+        value: T,
+    }
+
+    /// The load kept ahead when `cell` is the one asked (taken); any other
+    /// is dropped (`Err` with its cell), so no more than one is held.
+    fn take_ready<T>(
+        ready: &mut Option<Ready<T>>,
+        cell: &FormKey,
+    ) -> Result<Option<Ready<T>>, FormKey> {
+        match ready.take() {
+            Some(r) if r.cell == *cell => Ok(Some(r)),
+            Some(r) => Err(r.cell),
+            None => Ok(None),
+        }
+    }
+
+    /// An ask taken by the play data thread: a cell drawn ahead kept
+    /// aside (the newest; done only when nothing else is asked), the rest
+    /// queued in the order asked.
+    fn route_ask(
+        queue: &mut std::collections::VecDeque<DataAsk>,
+        ahead: &mut Option<AheadAsk>,
+        a: DataAsk,
+    ) {
+        match a {
+            DataAsk::Ahead(x) => *ahead = Some(x),
+            other => queue.push_back(other),
+        }
     }
 
     /// The window's cast (`--play-run ... --timeline-cast`): the play data
@@ -382,6 +449,8 @@ mod enabled {
         Cast(CastAsk),
         Cell(CellAsk),
         Prepare(Box<crate::cli::Scene>, bool),
+        /// A cell drawn ahead of a ride's crossing (since W2d).
+        Ahead(AheadAsk),
     }
 
     /// Whether two cells lie in one worldspace (both exterior cells of it),
@@ -499,15 +568,19 @@ mod enabled {
         // ([`DataAsk::Prepare`]), once nothing else is asked.
         let mut prepare: Option<(Box<crate::cli::Scene>, bool)> = None;
         let mut queue: std::collections::VecDeque<DataAsk> = std::collections::VecDeque::new();
+        // A cell to draw ahead of a ride's crossing, and the one drawn
+        // ahead and kept for it (since W2d).
+        let mut ahead: Option<AheadAsk> = None;
+        let mut ready: Option<Ready<Reloaded>> = None;
         loop {
-            if queue.is_empty() && prepare.is_none() {
+            if queue.is_empty() && prepare.is_none() && ahead.is_none() {
                 match asks.recv() {
-                    Ok(a) => queue.push_back(a),
+                    Ok(a) => route_ask(&mut queue, &mut ahead, a),
                     Err(_) => return,
                 }
             }
             while let Ok(a) = asks.try_recv() {
-                queue.push_back(a);
+                route_ask(&mut queue, &mut ahead, a);
             }
             match next_ask(&mut queue, &mut prepare) {
                 Some(DataAsk::Cell(mut a)) => {
@@ -517,6 +590,34 @@ mod enabled {
                         _ => false,
                     };
                     let cast_after = a.cast.take();
+                    // Drawn ahead (since W2d): the load kept is the answer.
+                    match take_ready(&mut ready, &a.cell) {
+                        Ok(Some(r)) => {
+                            let mut x = r.value;
+                            x.keep_cast = keep_cast;
+                            x.asked_at = a.at;
+                            x.load_seconds = a.started.elapsed().as_secs_f64();
+                            println!(
+                                "play: draw ahead: cell {} asked at {:.3} s of the run taken as drawn ahead (asked ahead at {:.3} s, loaded in {:.2} s on the play data thread)",
+                                fo4_scene::timeline::key_text(&a.cell),
+                                a.at,
+                                r.at,
+                                r.seconds
+                            );
+                            let _ = a.reply.send(Ok(x));
+                            if let Some(c) = cast_after {
+                                cast_after_load(&mut queue, c);
+                            }
+                            continue;
+                        }
+                        Ok(None) => {}
+                        Err(other) => println!(
+                            "play: draw ahead: cell {} drawn ahead dropped: the cell asked at {:.3} s of the run is {}",
+                            fo4_scene::timeline::key_text(&other),
+                            a.at,
+                            fo4_scene::timeline::key_text(&a.cell)
+                        ),
+                    }
                     if let (Ok(src), Some(from), true) = (&sources, &a.from, kept.assets.is_some())
                     {
                         if drops_kept(&src.store, from, &a.cell, a.scene.around) {
@@ -623,8 +724,100 @@ mod enabled {
                         return;
                     }
                 }
-                None => {}
+                Some(DataAsk::Ahead(a)) => ahead = Some(a),
+                None => {
+                    if let (Some(a), Ok(src)) = (ahead.take(), &sources) {
+                        load_ahead(a, src, &mut kept, &mut ready);
+                    }
+                }
             }
+        }
+    }
+
+    /// Draws a ride's far cell ahead on the play data thread (viewer
+    /// policy, since W2d): finds the cell at the ask's space and square;
+    /// unless it is the cell drawn or the one already kept, and when the
+    /// machine has [`DRAW_AHEAD_FREE_MIB`] available, loads it as a cell
+    /// load does (the kept assets dropped first by the same rule) and keeps
+    /// it for the crossing in place of any kept before. Else nothing: the
+    /// crossing loads it as before.
+    fn load_ahead<'s>(
+        a: AheadAsk,
+        src: &'s crate::load::Sources,
+        kept: &mut crate::load::KeptAssets<'s>,
+        ready: &mut Option<Ready<Reloaded>>,
+    ) {
+        let key = fo4_scene::timeline::key_text;
+        let b = fo4_core::Budget::new(1 << 28);
+        let middle = fo4_play::world::square_middle(a.square);
+        let cell = match fo4_play::world::start_cell(&src.store, &a.space, middle, &b) {
+            Ok(c) => c,
+            Err(e) => {
+                eprintln!(
+                    "play: draw ahead: no cell in {} at square {:?}: {e}",
+                    key(&a.space),
+                    a.square
+                );
+                return;
+            }
+        };
+        if a.from.as_ref() == Some(&cell) || ready.as_ref().is_some_and(|r| r.cell == cell) {
+            return;
+        }
+        let free = crate::free_memory::available_mib();
+        if !draws_ahead(free) {
+            println!(
+                "play: draw ahead: cell {} beyond a ride's load door not drawn ahead: {} MiB available, at least {DRAW_AHEAD_FREE_MIB} asked (loaded at its crossing)",
+                key(&cell),
+                free.map_or("not read".to_string(), |m| m.to_string())
+            );
+            return;
+        }
+        *ready = None;
+        if let (Some(from), true) = (&a.from, kept.assets.is_some()) {
+            if drops_kept(&src.store, from, &cell, a.scene.around) {
+                kept.assets = None;
+                println!(
+                    "play: the assets kept for the next load dropped before drawing {} ahead: its squares meet none of {}'s (viewer policy)",
+                    key(&cell),
+                    key(from)
+                );
+            }
+        }
+        let started = std::time::Instant::now();
+        let mut scene = a.scene;
+        scene.cell = key(&cell);
+        match crate::load_scene_with(&scene, true, a.live, Some(src), Some(kept)) {
+            Ok((gpu, options, mut loaded)) => {
+                let mut live = loaded.live.take();
+                if let Some(l) = live.as_mut() {
+                    l.world = loaded.walk.take();
+                }
+                let seconds = started.elapsed().as_secs_f64();
+                println!(
+                    "play: draw ahead: cell {} beyond a ride's load door loaded in {seconds:.2} s on the play data thread (asked at {:.3} s of the run, {} MiB available at its start); kept for its crossing",
+                    key(&cell),
+                    a.at,
+                    free.unwrap_or(0)
+                );
+                *ready = Some(Ready {
+                    cell: cell.clone(),
+                    at: a.at,
+                    seconds,
+                    value: Reloaded {
+                        gpu,
+                        clear: options.clear,
+                        cell,
+                        pick: loaded.pick.take(),
+                        live,
+                        load_seconds: seconds,
+                        waited: 0.0,
+                        asked_at: a.at,
+                        keep_cast: false,
+                    },
+                });
+            }
+            Err(e) => eprintln!("play: draw ahead: loading {}: {e}", key(&cell)),
         }
     }
 
@@ -893,6 +1086,7 @@ mod enabled {
                     data,
                     cell_asked,
                     prepare,
+                    ahead_sent: None,
                 };
                 (to_run, status, thread, Some(scripted))
             }
@@ -1326,6 +1520,45 @@ mod enabled {
             match s.data.send(DataAsk::Cell(ask)) {
                 Ok(()) => s.loading = Some((Mutex::new(rx), started, at)),
                 Err(_) => eprintln!("play: the play data thread is gone"),
+            }
+        }
+
+        /// Asks the play data thread to draw ahead the cell beyond a ride's
+        /// load door the walker's build-ahead was last asked for
+        /// (`Seen::draw_ahead`; viewer policy since W2d), once per space
+        /// and square: the crossing then takes it loaded
+        /// ([`DRAW_AHEAD_FREE_MIB`] guards the memory).
+        pub fn draw_ahead(&mut self, seen: &Seen) {
+            let live = self.live_asked;
+            let Some(s) = self.scripted.as_mut() else {
+                return;
+            };
+            let Some((space, square, at)) = seen.draw_ahead.clone() else {
+                return;
+            };
+            if s.ahead_sent.as_ref() == Some(&(space.clone(), square)) {
+                return;
+            }
+            s.ahead_sent = Some((space.clone(), square));
+            let mut scene = s.scene.clone();
+            if let Some(view) = eye_look(seen) {
+                (scene.eye, scene.look) = view;
+            }
+            println!(
+                "play: draw ahead: at {:.3} s the window asks the cell beyond a ride's load door into {} at square {square:?} (the ride's world asked at {at:.3} s)",
+                seen.t,
+                fo4_scene::timeline::key_text(&space)
+            );
+            let ask = AheadAsk {
+                scene: Box::new(scene),
+                space,
+                square,
+                live,
+                at,
+                from: s.drawn.clone(),
+            };
+            if s.data.send(DataAsk::Ahead(ask)).is_err() {
+                eprintln!("play: the play data thread is gone");
             }
         }
 
@@ -1814,6 +2047,10 @@ mod enabled {
         /// The cell that walking world is being built about: the window
         /// loads its drawing meanwhile.
         pub next_cell: Option<FormKey>,
+        /// The space and grid square beyond a ride's load door whose
+        /// walking world was last asked ahead, and the second (since W2d):
+        /// the window draws that cell ahead ([`PlayRun::draw_ahead`]).
+        pub draw_ahead: Option<(FormKey, [i32; 2], f64)>,
         /// `--draw-cast-settles`: the places of the drawn actors the window
         /// asks the ground under (written by the window,
         /// [`Play::ask_ground`]), and the play thread's answers: for each
@@ -2044,6 +2281,109 @@ mod enabled {
         }
     }
 
+    /// The wall time the way round a hold may take in one slice of the
+    /// run's thread (viewer policy, since W2d): past it a walk not ended
+    /// waits for the next slice. At the platform's edge on the prewar
+    /// street the way round (`fo4_play::walker::Walker::go_round_held`,
+    /// up to about 170 walks of a copy of the walker) found nothing and
+    /// was asked again every slice: 1.6 to 2.5 s each on the Mac, 7 to
+    /// 14 s on the two-core machine, the play clock standing meanwhile.
+    pub const ROUND_WALK_SECONDS: f64 = 0.02;
+    /// The ticks a way round's walk is walked between looks at the clock;
+    /// at least these are walked in a slice, so every search ends.
+    pub const ROUND_WALK_TICKS: u64 = 4;
+    /// A question asked again with the feet within this (game units, on
+    /// the ground and in height) of one searched, and the facing within
+    /// [`ROUND_ASK_TURN`] degrees, takes its search and answer (viewer
+    /// policy, since W2d: a walker held against a shape stands within a
+    /// few units, its feet moving by 3 units from slice to slice).
+    pub const ROUND_ASK_NEAR: f64 = 8.0;
+    pub const ROUND_ASK_TURN: f64 = 5.0;
+    /// The answers kept (the oldest go first).
+    pub const ROUND_KEPT: usize = 8;
+
+    /// The way round a hold asked across slices (viewer policy, since
+    /// W2d): the search begun and not ended
+    /// ([`fo4_play::walker::GoRoundSearch`]), and the answers found, each
+    /// with its question and the walking world it was found in
+    /// ([`fo4_play::walker::Walker::walks_token`]). An answer of no way
+    /// round is kept too: the same hold asked again from the same feet and
+    /// facing is not searched again.
+    #[derive(Default)]
+    pub struct RoundLook {
+        open: Option<fo4_play::walker::GoRoundSearch>,
+        kept: Vec<(
+            fo4_play::walker::GoRoundAsk,
+            u64,
+            Option<fo4_play::walker::GoRound>,
+        )>,
+        /// The last ask went on past its slice: its walks go on.
+        pub pending: bool,
+    }
+
+    impl RoundLook {
+        /// Whether `b` asks what `a` asked (the same hold, side preferred,
+        /// back-off left out and way; the feet within [`ROUND_ASK_NEAR`];
+        /// the facing within [`ROUND_ASK_TURN`] degrees).
+        pub fn same(a: &fo4_play::walker::GoRoundAsk, b: &fo4_play::walker::GoRoundAsk) -> bool {
+            let turn = |f: [f64; 2], g: [f64; 2]| {
+                let d = f[1].atan2(f[0]) - g[1].atan2(g[0]);
+                (d.to_degrees() + 180.0).rem_euclid(360.0) - 180.0
+            };
+            a.held == b.held
+                && a.prefer == b.prefer
+                && a.no_back == b.no_back
+                && a.way == b.way
+                && (a.feet[0] - b.feet[0]).hypot(a.feet[1] - b.feet[1]) <= ROUND_ASK_NEAR
+                && (a.feet[2] - b.feet[2]).abs() <= ROUND_ASK_NEAR
+                && turn(a.forward, b.forward).abs() <= ROUND_ASK_TURN
+        }
+
+        /// The way round `ask` asks of `walker`: a kept answer for the
+        /// same question in the same walking world; else the search for
+        /// it (begun if new: a search for another question or world is
+        /// dropped) walked on [`ROUND_WALK_TICKS`] ticks at a time until it
+        /// ends or [`ROUND_WALK_SECONDS`] since `began` have passed. `None`
+        /// while it goes on ([`RoundLook::pending`] set) or before the
+        /// walker stands; `Some(None)` for no way round.
+        pub fn ask(
+            &mut self,
+            walker: &fo4_play::walker::Walker,
+            ask: fo4_play::walker::GoRoundAsk,
+            began: std::time::Instant,
+        ) -> Option<Option<fo4_play::walker::GoRound>> {
+            self.pending = false;
+            let token = walker.walks_token();
+            if let Some((_, _, g)) = self
+                .kept
+                .iter()
+                .rev()
+                .find(|(a, t, _)| *t == token && Self::same(a, &ask))
+            {
+                return Some(*g);
+            }
+            let mut s = match self.open.take() {
+                Some(s) if s.token == token && Self::same(&s.ask, &ask) => s,
+                _ => walker.go_round_begin(ask)?,
+            };
+            let mut out_of_time = || began.elapsed().as_secs_f64() >= ROUND_WALK_SECONDS;
+            match walker.go_round_on(&mut s, ROUND_WALK_TICKS, &mut out_of_time) {
+                Some(g) => {
+                    if self.kept.len() >= ROUND_KEPT {
+                        self.kept.remove(0);
+                    }
+                    self.kept.push((s.ask, s.token, g));
+                    Some(g)
+                }
+                None => {
+                    self.open = Some(s);
+                    self.pending = true;
+                    None
+                }
+            }
+        }
+    }
+
     /// The run thread's start, said once at its first slice (since W3: on
     /// the two-core machine the play clock first ran about four minutes
     /// after launch and nothing said where the run's thread spent them):
@@ -2127,6 +2467,9 @@ mod enabled {
         /// The way round what holds the walker said with the held cue
         /// (`fo4_play::words::go_round_kept`, since the forty-fifth round).
         go_round: GoRoundState,
+        /// The way round's walks, a few ticks a slice, and the answers
+        /// found ([`RoundLook`], since W2d).
+        round_look: RoundLook,
         /// A block met again (`fo4_play::words::BlockedAgain`, since the
         /// fifty-second round) and where its new way was asked from.
         blocked_again: fo4_play::words::BlockedAgain,
@@ -4298,6 +4641,7 @@ mod enabled {
                         distance: _,
                         distance_said: _,
                         go_round: _,
+                        round_look: _,
                         blocked_again,
                         again_asked,
                         edges,
@@ -5364,6 +5708,7 @@ mod enabled {
                         .and_then(|(_, w)| w.as_ref().ok())
                         .map(|w| w.points.clone());
                     let walker = &self.walker;
+                    let round_look = &mut a.round_look;
                     // The hold and the second the window shows (the run's
                     // own second stands at its last event); a hold let go
                     // whose cue the window still says is answered too
@@ -5392,14 +5737,22 @@ mod enabled {
                             )
                         },
                         |hold, f, d, prefer, no_back| {
-                            let g = walker.go_round_held(
-                                hold,
-                                f,
-                                d,
-                                prefer,
-                                points.as_deref(),
-                                no_back,
-                            );
+                            // Walked a few ticks a slice and kept (since
+                            // W2d): no answer while its walks go on.
+                            let g = round_look
+                                .ask(
+                                    walker,
+                                    fo4_play::walker::GoRoundAsk {
+                                        held: hold,
+                                        feet: f,
+                                        forward: d,
+                                        prefer,
+                                        way: points.clone(),
+                                        no_back,
+                                    },
+                                    slice_began,
+                                )
+                                .flatten();
                             asked = Some((hold, f, g));
                             g
                         },
@@ -5429,7 +5782,12 @@ mod enabled {
                             seen_held.is_some(),
                             f[0],
                             f[1],
-                            g.map_or("none".to_string(), |g| g.words())
+                            match g {
+                                Some(g) => g.words(),
+                                // Since W2d: its walks go on next slice.
+                                None if a.round_look.pending => "its walks go on".to_string(),
+                                None => "none".to_string(),
+                            }
                         );
                     }
                     // A block met again: once its new way is answered, that
@@ -5835,6 +6193,14 @@ mod enabled {
                 }
             }
         }));
+        // The world beyond a ride's load door asked ahead goes to the
+        // window, which draws that cell ahead (since W2d).
+        let told = seen.clone();
+        walker = walker.with_on_ahead(Box::new(move |space, square, t| {
+            if let Ok(mut s) = told.lock() {
+                s.draw_ahead = Some((space.clone(), square, t));
+            }
+        }));
         // `--play-held-answer-early` (since the sixtieth round): the way
         // round answered one slice before the held cue comes up.
         if let Ok(mut s) = seen.lock() {
@@ -5926,7 +6292,10 @@ mod enabled {
         let given = fo4_play::situation::Given::of(&args);
         let (_, counts) =
             fo4_play::new_game_with(args, Some(Box::new(paced)), switches.run_options())?;
+        // Measurement only (since W2d): where the window's saving goes.
+        let ended = std::time::Instant::now();
         drop(opened);
+        let dropped = ended.elapsed().as_secs_f64();
         let _ = writeln!(
             report,
             "seconds: walk world {prepared:.2}, run {:.2} (paced by the window's clock)",
@@ -5949,6 +6318,10 @@ mod enabled {
             measured.as_deref(),
             switches.situation.as_ref().map(|s| (s, given)),
         )?;
+        eprintln!(
+            "play: saving: the records and archives dropped in {dropped:.2} s, the window's report written in {:.2} s",
+            ended.elapsed().as_secs_f64() - dropped
+        );
         Ok(counts)
     }
 
@@ -6287,7 +6660,10 @@ mod enabled {
         /// them, `cast SECOND CELL` (a cast the window built there, built
         /// and waited for in its place in the list, so the kept files see
         /// the casts' reads as the window's did). Prints per load when the
-        /// cast came back and when the cell did.
+        /// cast came back and when the cell did. Since W2d also `ahead
+        /// SECOND SPACE X Y DRAWN` (a ride's far cell asked to be drawn
+        /// ahead, as `PlayRun::draw_ahead` asks it with the cell DRAWN
+        /// drawn) and `sleep SECONDS` (the play between two asks).
         #[test]
         #[ignore = "needs the game data and a session's files named by FO4_VIEW_PLAY_LOADS (measurement only)"]
         fn measure_the_windows_cell_loads() {
@@ -6308,6 +6684,17 @@ mod enabled {
                     ["cast", t, cell] => {
                         loads.push((t.parse::<f64>().unwrap(), cell.to_string(), None))
                     }
+                    // Since W2d: kept in the list's order by their markers.
+                    ["ahead", t, space, x, y, drawn] => loads.push((
+                        t.parse::<f64>().unwrap(),
+                        format!("{space} {x} {y}"),
+                        Some(format!("ahead {drawn}")),
+                    )),
+                    ["sleep", x] => loads.push((
+                        x.parse::<f64>().unwrap(),
+                        String::new(),
+                        Some("sleep".into()),
+                    )),
                     _ => {}
                 }
             }
@@ -6357,6 +6744,25 @@ mod enabled {
             // cell's arrival to its cast's.
             let after = std::env::var("FO4_VIEW_PLAY_PROTOCOL").as_deref() == Ok("after");
             for (second, cell, drawn) in loads {
+                if drawn.as_deref() == Some("sleep") {
+                    std::thread::sleep(std::time::Duration::from_secs_f64(second));
+                    println!("measure: slept {second:.1} s");
+                    continue;
+                }
+                if let Some(d) = drawn.as_deref().and_then(|d| d.strip_prefix("ahead ")) {
+                    let w: Vec<&str> = cell.split_whitespace().collect();
+                    data.send(DataAsk::Ahead(AheadAsk {
+                        scene: Box::new(s.clone()),
+                        space: key(w[0]),
+                        square: [w[1].parse().unwrap(), w[2].parse().unwrap()],
+                        live: true,
+                        at: second,
+                        from: Some(key(d)),
+                    }))
+                    .unwrap();
+                    println!("measure: ahead {cell} asked at {second:.3} s");
+                    continue;
+                }
                 let Some(drawn) = drawn else {
                     let t0 = std::time::Instant::now();
                     data.send(DataAsk::Cast(CastAsk {
@@ -6560,6 +6966,7 @@ mod enabled {
                 Some(DataAsk::Cell(c)) => format!("cell {:x}", c.cell.object_id),
                 Some(DataAsk::Cast(c)) => format!("cast {}", c.sig),
                 Some(DataAsk::Prepare(_, live)) => format!("prepare {live}"),
+                Some(DataAsk::Ahead(a)) => format!("ahead {:x}", a.space.object_id),
                 None => "none".into(),
             };
             assert_eq!(what(next_ask(&mut queue, &mut prepare)), "cell 2");
@@ -6568,6 +6975,75 @@ mod enabled {
             assert!(queue.is_empty());
             assert_eq!(what(next_ask(&mut queue, &mut prepare)), "prepare true");
             assert_eq!(what(next_ask(&mut queue, &mut prepare)), "none");
+        }
+
+        /// W2d: a cell to draw ahead is kept aside as it comes (the newest
+        /// counts) and never queued, so no cell load or cast waits behind
+        /// it; the play data thread draws it only when nothing else is
+        /// asked. A load kept ahead answers only its own cell; another
+        /// cell asked drops it. It is drawn only with the memory asked.
+        #[test]
+        fn a_cell_drawn_ahead_waits_for_the_rest_and_answers_only_its_crossing() {
+            let line = "m d C --under-hypotheses --walk --eye 0,0,0 --look 1,0,0 --play-run s --play-out o --play-input i --timeline-cast";
+            let args: Vec<String> = line.split_whitespace().map(String::from).collect();
+            let crate::cli::Command::Window { scene, .. } = crate::cli::parse(&args).unwrap()
+            else {
+                panic!()
+            };
+            let key = |id: u32| FormKey {
+                plugin: "a.esm".into(),
+                object_id: id,
+            };
+            let ahead = |space: u32| {
+                DataAsk::Ahead(AheadAsk {
+                    scene: Box::new(scene.clone()),
+                    space: key(space),
+                    square: [0, 0],
+                    live: true,
+                    at: 1.0,
+                    from: Some(key(1)),
+                })
+            };
+            let cast = DataAsk::Cast(CastAsk {
+                cell: key(1),
+                timeline: Arc::new(fo4_scene::timeline::Timeline::default()),
+                second: 0.0,
+                sig: 3,
+            });
+            let mut queue = std::collections::VecDeque::new();
+            let mut aside = None;
+            for a in [ahead(7), cast, ahead(8)] {
+                route_ask(&mut queue, &mut aside, a);
+            }
+            assert_eq!(queue.len(), 1);
+            assert_eq!(aside.as_ref().map(|a| a.space.object_id), Some(8));
+            let mut prepare = None;
+            assert!(matches!(
+                next_ask(&mut queue, &mut prepare),
+                Some(DataAsk::Cast(_))
+            ));
+            assert!(next_ask(&mut queue, &mut prepare).is_none());
+            // Kept ahead: its own cell takes it, another drops it.
+            let ready = |cell: u32| {
+                Some(Ready {
+                    cell: key(cell),
+                    at: 1.0,
+                    seconds: 2.0,
+                    value: cell,
+                })
+            };
+            let mut r = ready(5);
+            assert!(matches!(take_ready(&mut r, &key(5)), Ok(Some(x)) if x.value == 5));
+            assert!(r.is_none());
+            let mut r = ready(5);
+            assert_eq!(take_ready(&mut r, &key(6)).err(), Some(key(5)));
+            assert!(r.is_none());
+            let mut r: Option<Ready<u32>> = None;
+            assert!(matches!(take_ready(&mut r, &key(6)), Ok(None)));
+            // The memory guard.
+            assert!(!draws_ahead(None));
+            assert!(!draws_ahead(Some(DRAW_AHEAD_FREE_MIB - 1)));
+            assert!(draws_ahead(Some(DRAW_AHEAD_FREE_MIB)));
         }
 
         /// code-6b B01: a cast of the cell before still queued when a cell
@@ -6762,6 +7238,137 @@ mod enabled {
                     "{key} {at:?}"
                 );
             }
+        }
+
+        /// W2d: at the platform's edge the way round found nothing and was
+        /// searched again every slice, 1.6 to 2.5 s each on the Mac. The
+        /// search goes on a few ticks a slice and answers as the whole
+        /// search does; its answer, none included, is kept for the same
+        /// hold from feet a few units off and the same facing, and a new
+        /// facing, feet, hold or walking world searches again.
+        #[test]
+        fn the_way_round_goes_on_across_slices_and_keeps_its_answer() {
+            use fo4_core::Budget;
+            use fo4_play::walker::GoRoundAsk;
+            let b = Budget::new(1 << 24);
+            let mut world = fo4_walk::World::new();
+            world
+                .add_triangles(
+                    &[
+                        [
+                            [-3000.0, -3000.0, 0.0],
+                            [3000.0, -3000.0, 0.0],
+                            [3000.0, 3000.0, 0.0],
+                        ],
+                        [
+                            [-3000.0, -3000.0, 0.0],
+                            [3000.0, 3000.0, 0.0],
+                            [-3000.0, 3000.0, 0.0],
+                        ],
+                    ],
+                    "ground",
+                    &b,
+                )
+                .unwrap();
+            // A wall across +X 20 units ahead of the feet, ending 120 units
+            // to their right: the way round is on the right.
+            let hull: Vec<[f64; 3]> = (0..8)
+                .map(|i| {
+                    [
+                        if i & 1 == 0 { 20.0 + 17.0 } else { 60.0 },
+                        if i & 2 == 0 { -120.0 } else { 2000.0 },
+                        if i & 4 == 0 { 0.0 } else { 300.0 },
+                    ]
+                })
+                .collect();
+            world.add_hull(&hull, 0.0, "wall", &b).unwrap();
+            world.rebuild(256.0, &b).unwrap();
+            let mut w = fo4_play::walker::Walker::new(
+                world,
+                vec![None, None],
+                fo4_play::input::Script::parse("0 face 0\n2 end\n").unwrap(),
+                fo4_play::walker::Options::default(),
+            )
+            .unwrap();
+            let start = fo4_play::Point {
+                t: 0.0,
+                space: FormKey {
+                    plugin: "a.esm".into(),
+                    object_id: 1,
+                },
+                pos: [0.0, 0.0, 5.0],
+                facing: None,
+            };
+            let _ = w.step(0.0, Some(&start)).unwrap();
+            let feet = w.place().unwrap().0;
+            let ask = |feet: [f64; 3], forward: [f64; 2]| GoRoundAsk {
+                held: None,
+                feet,
+                forward,
+                prefer: None,
+                way: None,
+                no_back: false,
+            };
+            let spent = std::time::Instant::now() - std::time::Duration::from_secs(1);
+            let fresh = std::time::Instant::now() + std::time::Duration::from_secs(3600);
+            let mut look = RoundLook::default();
+            for forward in [[1.0, 0.0], [0.0, 1.0]] {
+                let whole = w.go_round_held(None, feet, forward, None, None, false);
+                let mut slices = 0;
+                let got = loop {
+                    slices += 1;
+                    if let Some(g) = look.ask(&w, ask(feet, forward), spent) {
+                        break g;
+                    }
+                    assert!(look.pending);
+                    assert!(slices < 100_000);
+                };
+                assert_eq!(got, whole, "{forward:?}");
+                assert!(slices > 1, "{forward:?}: {slices}");
+                assert!(!look.pending);
+                // Kept: asked again from feet a few units off and a facing
+                // a few degrees off, answered with no walk (a spent slice
+                // would leave a new search pending).
+                let off = [feet[0] + 5.0, feet[1] - 3.0, feet[2]];
+                let turned = [
+                    forward[0] + 0.05 * forward[1],
+                    forward[1] - 0.05 * forward[0],
+                ];
+                assert_eq!(look.ask(&w, ask(off, turned), spent), Some(whole));
+                assert_eq!(look.ask(&w, ask(feet, forward), fresh), Some(whole));
+            }
+            // A side found ahead; none to the left of the wall's open end.
+            assert!(look.kept.iter().any(|(_, _, g)| g.is_some()));
+            // Another facing, other feet or another hold: searched again
+            // (pending in a spent slice; another walking world, a token
+            // the walker's own test covers, likewise).
+            let held = fo4_play::walker::Held {
+                since: 1.0,
+                at: feet,
+                top: None,
+                edge: false,
+                toward: None,
+                source: None,
+            };
+            for a in [
+                ask(feet, [-1.0, 0.0]),
+                ask([feet[0] + 20.0, feet[1], feet[2]], [1.0, 0.0]),
+                GoRoundAsk {
+                    held: Some(held),
+                    ..ask(feet, [1.0, 0.0])
+                },
+            ] {
+                assert_eq!(look.ask(&w, a.clone(), spent), None, "{a:?}");
+                assert!(look.pending);
+            }
+            assert!(RoundLook::same(
+                &ask(feet, [1.0, 0.0]),
+                &ask(feet, [1.0, 0.08])
+            ));
+            assert!(!RoundLook::same(
+                &ask(feet, [1.0, 0.0]),
+                &ask(feet, [1.0, 0.1])
+            ));
         }
 
         /// W3: the objective aid's drop-words walks held the play clock 2

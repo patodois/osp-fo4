@@ -2667,6 +2667,24 @@ is not done: the surface's drawing would add about 310 MiB resident (scene 500.6
 textures 293.1 MiB, against the vault's 237.9, 10.1 and 95.2) while the machine had 648 to 972 MB free. Replays
 unchanged. A play-mode policy, no rule.
 
+**The cell beyond a ride drawn ahead (W2d).** W2c's session X on the two-core machine still held the crossing at the
+top of the ride up 18.7 s: the window's own load of the surface's cell (16.9 s there, 3.2 s headless on the Mac)
+started at the crossing. Now, when the walker asks the world beyond a ride's load doors (`Walker::with_on_ahead`,
+the same ask as `play: build ahead: a ride ...`), the window sends the cell that holds the doors' far side to its
+play data thread once (`PlayRun::draw_ahead`, `DataAsk::Ahead`), outside a seek's skipped loads. The thread takes it
+only when nothing else is asked, reads the machine's available memory (`free_memory::available_mib`: the system's
+report, `vm_stat` on macOS, `/proc/meminfo` on Linux, the operating system's CIM class on Windows) and, with at
+least `play::DRAW_AHEAD_FREE_MIB` (1024) MiB available, loads the cell's drawing as a cell ask would and keeps it
+(`play: draw ahead: cell ... loaded in ...; kept for its crossing`); below it, or unread, it says so and the cell
+loads at its crossing as before. The report command starts with no console window (Windows' `CREATE_NO_WINDOW`) and
+is stopped and read as unread after `free_memory::REPORT_SECONDS` (5 s). The crossing's ask for that cell is
+answered with the kept drawing at once (`taken as drawn ahead`); an ask for another cell drops it. The drawing costs
+about 310 MiB while kept (W2c's measure); the machine had 1895 MB available on the lift and 1779 MB after the
+crossing. Headless (`measure_the_windows_cell_loads`, X's loads with the ask at 1137.8 s and 60 s of play): the
+crossing's cell back 3.15 s after its ask before, 0.00 s after (drawn ahead in 2.98 s); peak resident size 2470 MiB
+both. The way down's ask falls inside the session's seek, where the window loads nothing ahead. The run and its
+outputs unchanged. A play-mode policy, no rule.
+
 ### The objective's way, the side of the hold, the eye under the water and the recentre (the thirty-third-session step)
 
 **Where the objective is.** The 33rd session's A walked the postwar town's lower forks for 24 minutes with only the
@@ -2797,6 +2815,15 @@ first read and once after (`Store::reads`, `typed::Reads`); a plugin found chang
 record by record, as before. Headless: the start's records and new start 7.1 to 7.2 s down to 4.2 to 4.4 s on the
 Mac, the outputs the same. Left as they are: the condition state's grid of every exterior cell
 (`condstate::Grid`, read once at the start), the voice archive's index, the walking world's own reads.
+
+**Where saving goes (W2d).** Saving took 46 to 73 s on the two-core machine. The window and `play_run` now say its
+parts on the error stream (`play: saving: ...`): the run's end from the last key (0.01 s headless on the Mac), the
+run's own outputs and its game dropped (3.6 to 4.8 s), the records and archives dropped (0.1 s), the window's report
+(0.01 s). Of the outputs, the next blockers' table (`--next-blockers`) is 3.5 s: the VMAD scan of every winning record
+(`setters::attachments`, 2.8 to 3.1 s, about half of it inflating compressed records) and the table over it (0.6 s);
+the timeline and the rest about 0.1 s. Nothing was cut: the scan reads only the store, not the run, so it could run
+before the end or be kept between runs, a change of `fo4-vm`'s outputs path left for its own step. On the two-core
+machine the rest of saving was the objective aid's way round (below, The way round's walks bounded).
 
 **A way a person can walk.** Before the line shows a way, a copy of the walker walks its legs in the walking world
 loaded (`Walker::check_way`, over `fo4_walk::controller::Character::walk_toward`), as far as the walking world is
@@ -3397,6 +3424,25 @@ taking its answer; a point farther than `play::CUE_SIGHT_REACH` (the cue's own r
 in sight. Until the look is answered the cue says its way as before with `(its sight walks go on)`, or, with no way,
 `straight, no way back, not walked yet`. Headless on Y: the cue's slices over `walker::SLOW_SLICE` 2 (27.3 and 25.9
 s) to none, the replay 82 to 93 s to 27 to 29 s; the run, its outputs and `play_run` unchanged. Viewer policy.
+
+**The way round's walks bounded (W2d).** At the edge of the platform at the foot of the ride the walker stood held
+(W2c's session Y, run 681 to 689 s) and the objective aid asked the way round every slice (`Walker::go_round_held`):
+an answer of none was not kept (`play::go_round_kept` keeps found answers), so each slice walked the whole search
+again, twice (with `KEYS_FALL`, then with no fall limit), 1.6 to 2.5 s a slice on the Mac and 7 to 14 s on the
+two-core machine, saving included. The search can now be walked in steps (`Walker::go_round_begin`,
+`Walker::go_round_on`, `walker::round`): each probe walk (`WalkSteps`, `Character::walk_toward_steps`) and each
+key walk is stepped by ticks, and the logic is re-run each pass with the walks already answered returned in order,
+so its answer is the one `go_round_held` gives (a test over pockets, walls, decks, back-offs and turns, at 1, 7 and
+any number of ticks a pass). The window walks it `play::ROUND_WALK_TICKS` (4) ticks at a time until
+`play::ROUND_WALK_SECONDS` (0.02 s) of the slice have passed and goes on next slice (`play::RoundLook`); answers,
+none included, are kept by the walker's token of the walking world and target (`GoRoundSearch::token`) for the same
+hold, prefer and way with the feet within `play::ROUND_ASK_NEAR` (8) units and the facing within
+`play::ROUND_ASK_TURN` (5) degrees, up to `play::ROUND_KEPT` (8). Until answered the aid's line is as with none,
+and its measure says `its walks go on`. Headless on Y's record through the window's run thread: slices over
+`walker::SLOW_SLICE` 39 to 11, the aid's 30 to none, the replay 81 s to 29 s; X and W2-B unchanged; the run, its
+outputs and `play_run` unchanged. In Y's record the search is still walking when the hold ends (a new hold is a new
+ask). The hold itself (source 1080 of the walking world, the feet still for 8 s with the keys pressed) is the
+walker's, as the replay holds there too; its piece is not yet named. Viewer policy.
 
 **The opening faced about.** From the hand-over of a later start (the window: `--play-from` reached) until the
 facing has turned `words::OPENING_TURNED` (120) degrees from its first or the feet moved `words::OPENING_MOVED` (96)

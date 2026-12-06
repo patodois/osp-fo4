@@ -399,6 +399,13 @@ impl WalkSteps {
         self.walked
     }
 
+    /// The walking copy as it stands (where the walk left it once it has
+    /// ended): what [`Character::walk_toward_falls`] leaves in `self`, for
+    /// a caller that walks the next leg of a path from there.
+    pub fn into_character(self) -> Character {
+        self.c
+    }
+
     #[cfg(test)]
     pub(crate) fn begin_for_tests(c: Character, to: V3, slide: f64, fall: f64) -> Self {
         Self::begin(c, to, slide, fall)
@@ -897,6 +904,14 @@ impl Character {
     /// whole walk at once (a viewer's cue, since W2c).
     pub fn walks_to_steps(&self, to: V3) -> WalkSteps {
         WalkSteps::begin(self.clone(), to, self.params.radius, f64::INFINITY)
+    }
+
+    /// [`Character::walk_toward_falls`]'s walk begun on a copy, to be
+    /// walked a number of ticks at a time ([`WalkSteps::on`]); the copy as
+    /// the walk leaves it is [`WalkSteps::into_character`] (since W2d: the
+    /// window's way round a hold, walked across the run's slices).
+    pub fn walk_toward_steps(&self, to: V3, slide: f64, fall: f64) -> WalkSteps {
+        WalkSteps::begin(self.clone(), to, slide, fall)
     }
 
     /// Ticks without input until the character is on the ground and has not

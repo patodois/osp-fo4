@@ -395,6 +395,18 @@ posed and written every frame the play clock moves (needed while their clips pla
 long ones too). Open: drawing the next cell ahead (about 310 MiB more on an 8 GB machine). Next: a window session on
 Windows with these.
 
+Windows W2d (W2c's window sessions on that machine, worked headless on the Mac). The objective aid's way round at the
+platform's edge searched in full every slice while the walker stood held (none was not kept), 7 to 14 s a slice
+there: the search is now walked in steps of a few ticks a slice and every answer kept (spec/play.md, The way round's
+walks bounded); headless from Y's record the aid's slow slices 30 to none, the replay 81 s to 29 s. The ride up's
+crossing (18.7 s, the window's own load of the surface's cell): the cell beyond a ride's load doors is drawn on the
+play data thread when the ride's world is asked, with at least 1024 MiB available, and taken at the crossing
+(spec/play.md, The cell beyond a ride drawn ahead); headless 3.15 s to 0.00 s. Saving: its parts said on the error
+stream; on the Mac 3.5 s is the next blockers' table, 2.8 s of it the VMAD scan of every winning record (spec/play.md,
+Where saving goes). Open: that scan before the end or kept between runs; the hold at the platform's edge (source 1080,
+ours); the cold walking world at a scripted sit (2.6 s on the Mac, 10.4 s on the two-core machine); the start's
+records (about 12 times the Mac's there). Next: a window session on Windows with these.
+
 Jump to a situation (a test aid, never game behaviour): a situation file (`fo4-play`, `situation`;
 `--play-situation` in `play_run` and the window; `play.ps1 -Situation`; spec/play.md, Jumping to a situation) names a
 start, forced stages, items, actor values, a level, placed actors and more, and expands into the run's switches

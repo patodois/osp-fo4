@@ -22,6 +22,9 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+mod round;
+pub use round::{GoRoundAsk, GoRoundSearch, KeysOut, Pending};
+
 /// A tick that moves the walker's feet less than this (world units) from
 /// the last point gives no point: the ground probe's rounding is not a
 /// move (a numerical setting).
@@ -1945,6 +1948,9 @@ pub struct Walker {
     /// (`Some`) and when it is built (`None`): a window that draws what the
     /// walker walks in can start loading that cell at once.
     on_load: Option<OnLoad>,
+    /// Told when the world beyond a ride's load door is first asked of
+    /// the build-ahead thread (since W2d): a window can start drawing it.
+    on_ahead: Option<OnAhead>,
     /// References whose activation also opens them
     /// (`play_activate_opens_v1`, `--play-activate-opens`).
     opens: Vec<FormKey>,
@@ -2022,6 +2028,11 @@ pub fn ahead_squares(feet: [f64; 3], sq: [i32; 2]) -> Vec<[i32; 2]> {
 /// What [`Walker::with_on_load`] calls: the cell a walking world is about
 /// to be built about, then `None` when it is built.
 pub type OnLoad = Box<dyn FnMut(Option<&FormKey>) + Send>;
+
+/// What [`Walker::with_on_ahead`] calls: the space beyond a ride's load
+/// door (an interior cell, or a worldspace) and the grid square of the
+/// door's place in it, and the run's second it was asked at.
+pub type OnAhead = Box<dyn FnMut(&FormKey, [i32; 2], f64) + Send>;
 
 impl Walker {
     /// `refs`: the placed reference of each source of `world`
@@ -2108,6 +2119,7 @@ impl Walker {
             ahead_counted: Vec::new(),
             riding: Vec::new(),
             on_load: None,
+            on_ahead: None,
             opens: Vec::new(),
             persons: Vec::new(),
             written: false,
@@ -2129,6 +2141,16 @@ impl Walker {
     /// while the walker builds. Changes nothing the walker does.
     pub fn with_on_load(mut self, f: OnLoad) -> Walker {
         self.on_load = Some(f);
+        self
+    }
+
+    /// Tells `f` when the walking world beyond a ride's load door is first
+    /// asked of the build-ahead thread ([`Walker::ask_ride_doors_ahead`]):
+    /// the space and grid square asked, and the second. What a window uses
+    /// to draw that cell ahead of the crossing (since W2d). Changes nothing
+    /// the walker does.
+    pub fn with_on_ahead(mut self, f: OnAhead) -> Walker {
+        self.on_ahead = Some(f);
         self
     }
 
@@ -4373,13 +4395,45 @@ impl Walker {
         no_back: bool,
         fall: f64,
     ) -> Option<GoRound> {
-        let c = self.character.as_ref()?;
+        // The walks at once never wait.
+        self.go_round_falls_in(
+            &mut round::AtOnce,
+            held,
+            feet,
+            forward,
+            prefer,
+            way,
+            no_back,
+            fall,
+        )
+        .unwrap_or(None)
+    }
+
+    /// [`Walker::go_round_falls`] with its walks asked of `probes` (since
+    /// W2d: at once, or walked a few ticks a slice and kept,
+    /// [`round::GoRoundSearch`]); `Err` while a walk goes on. The same
+    /// walks in the same order either way, so the same answer.
+    #[allow(clippy::too_many_arguments)]
+    fn go_round_falls_in(
+        &self,
+        probes: &mut dyn round::Probes,
+        held: Option<Held>,
+        feet: [f64; 3],
+        forward: [f64; 2],
+        prefer: Option<bool>,
+        way: Option<&[[f64; 3]]>,
+        no_back: bool,
+        fall: f64,
+    ) -> Result<Option<GoRound>, round::Pending> {
+        let Some(c) = probes.character(self) else {
+            return Ok(None);
+        };
+        let (c_feet, r) = (c.feet, c.params.radius);
         let l = forward[0].hypot(forward[1]);
         if l <= 1e-9 {
-            return None;
+            return Ok(None);
         }
         let f = [forward[0] / l, forward[1] / l];
-        let r = c.params.radius;
         let order = match prefer {
             Some(false) => [false, true],
             _ => [true, false],
@@ -4390,25 +4444,29 @@ impl Walker {
         // are its feet).
         // Since the forty-eighth round a move whose keys fall
         // ([`KEYS_FALL`]) is no answer.
-        let keys = |legs: &[(f64, f64, f64)]| -> bool {
-            self.keys_walk_from_limit(feet, legs, fall)
+        let keys = |probes: &mut dyn round::Probes,
+                    legs: &[(f64, f64, f64)]|
+         -> Result<bool, round::Pending> {
+            Ok(probes
+                .keys(self, feet, legs, fall)?
                 .is_some_and(|(got, _, fell)| {
                     fell.is_none()
                         && got
                             .iter()
                             .zip(legs)
                             .all(|(g, l)| *g >= GO_ROUND_KEYS * l.2 - 1e-6)
-                })
+                }))
         };
         // Held from behind: no back-off at all.
         let behind = held.and_then(|h| h.toward).is_some_and(|t| {
-            ground2(c.feet, feet) <= HELD_PROGRESS
+            ground2(c_feet, feet) <= HELD_PROGRESS
                 && t[0] * f[0] + t[1] * f[1] < GO_ROUND_BEHIND.to_radians().cos()
         });
         let may_back = !no_back && !behind;
         // How far the back key walks from the feet.
         let swept = if may_back {
-            self.keys_walk_from_limit(feet, &[(facing, -1.0, GO_ROUND_BACK_MOST)], fall)
+            probes
+                .keys(self, feet, &[(facing, -1.0, GO_ROUND_BACK_MOST)], fall)?
                 .map_or(0.0, |(g, _, _)| g[0])
         } else {
             0.0
@@ -4419,7 +4477,7 @@ impl Walker {
                 break;
             }
             let start = [feet[0] - f[0] * back, feet[1] - f[1] * back, feet[2]];
-            if back > 0.0 && self.walks_path_falls(feet, &[start], fall) != Some(true) {
+            if back > 0.0 && probes.path(self, feet, &[start], fall)? != Some(true) {
                 break;
             }
             for o in GO_ROUND_ASIDE {
@@ -4432,9 +4490,9 @@ impl Walker {
                     let passes = match way.filter(|w| w.len() >= 2) {
                         Some(w) => {
                             let p3 = point_along(w, feet, GO_ROUND_ON + r + 2.0 * o);
-                            self.walks_path_falls(start, &[p1, p2, p3], fall)
+                            probes.path(self, start, &[p1, p2, p3], fall)?
                         }
-                        None => self.walks_path_falls(start, &[p1, p2], fall),
+                        None => probes.path(self, start, &[p1, p2], fall)?,
                     };
                     if passes != Some(true) {
                         continue;
@@ -4446,15 +4504,15 @@ impl Walker {
                     }
                     legs.push((deg(s), 1.0, o));
                     legs.push((facing, 1.0, GO_ROUND_ON));
-                    if keys(&legs) {
-                        return Some(GoRound {
+                    if keys(probes, &legs)? {
+                        return Ok(Some(GoRound {
                             back,
                             left: Some(left),
                             turn: 0.0,
                             aside: 0.0,
                             not_through: false,
                             gate: None,
-                        });
+                        }));
                     }
                 }
             }
@@ -4462,14 +4520,14 @@ impl Walker {
         // No side: a back-off said alone is what the back key walks, when
         // that is worth saying.
         if may_back && swept >= GO_ROUND_BACK_LEAST {
-            return Some(GoRound {
+            return Ok(Some(GoRound {
                 back: (swept.min(GO_ROUND_BACK_MOST) / 10.0).floor() * 10.0,
                 left: None,
                 turn: 0.0,
                 aside: 0.0,
                 not_through: false,
                 gate: None,
-            });
+            }));
         }
         // The way out: the smallest turn from the facing after which a
         // straight walk of [`GO_ROUND_ON`] gets out (since the forty-sixth
@@ -4480,17 +4538,17 @@ impl Walker {
                 let d = [f[0] * cs - f[1] * sn, f[0] * sn + f[1] * cs];
                 let on = GO_ROUND_ON + r;
                 let to = [feet[0] + d[0] * on, feet[1] + d[1] * on, feet[2]];
-                if self.walks_path_falls(feet, &[to], fall) == Some(true)
-                    && keys(&[(facing + deg_out * sign, 1.0, GO_ROUND_ON)])
+                if probes.path(self, feet, &[to], fall)? == Some(true)
+                    && keys(probes, &[(facing + deg_out * sign, 1.0, GO_ROUND_ON)])?
                 {
-                    return Some(GoRound {
+                    return Ok(Some(GoRound {
                         back: 0.0,
                         left: None,
                         turn: deg_out * sign,
                         aside: 0.0,
                         not_through: false,
                         gate: None,
-                    });
+                    }));
                 }
             }
         }
@@ -4499,12 +4557,13 @@ impl Walker {
         let mut best = (0.0f64, 0.0f64);
         for deg_out in GO_ROUND_OUT {
             for sign in [1.0, -1.0] {
-                let got = self
-                    .keys_walk_from_limit(
+                let got = probes
+                    .keys(
+                        self,
                         feet,
                         &[(facing + deg_out * sign, 1.0, GO_ROUND_ON)],
                         fall,
-                    )
+                    )?
                     .filter(|(_, _, fell)| fell.is_none())
                     .map_or(0.0, |(g, _, _)| g[0]);
                 if got > best.0 + 1e-6 {
@@ -4512,14 +4571,14 @@ impl Walker {
                 }
             }
         }
-        (best.0 >= GO_ROUND_BACK_LEAST).then_some(GoRound {
+        Ok((best.0 >= GO_ROUND_BACK_LEAST).then_some(GoRound {
             back: 0.0,
             left: None,
             turn: best.1,
             aside: 0.0,
             not_through: false,
             gate: None,
-        })
+        }))
     }
 
     /// [`Walker::keys_walk`] from `feet`: the walker as it stands when they
@@ -6403,6 +6462,9 @@ impl Walker {
                         fo4_vm::bind::record_key(&k.0),
                         k.1
                     );
+                    if let Some(f) = self.on_ahead.as_mut() {
+                        f(&k.0, k.1, t);
+                    }
                 }
                 a.ask(k);
             }
@@ -9429,6 +9491,114 @@ mod tests {
         assert_eq!(w.walks_token(), t);
         w.controls.run = !w.controls.run;
         assert_ne!(w.walks_token(), t);
+    }
+
+    /// W2d: the way round walked a few ticks at a time across passes
+    /// ([`Walker::go_round_begin`], [`Walker::go_round_on`]) answers as
+    /// [`Walker::go_round_held`] at once: a side, a back-off, a way out, a
+    /// fall refused and no way round at all, from one tick a pass to the
+    /// whole search in one.
+    #[test]
+    fn the_way_round_in_steps_answers_as_the_way_round_at_once() {
+        let way = vec![[500.0, 0.0, 0.0], [2000.0, 0.0, 0.0]];
+        let pocket = || {
+            walled_hulls(&[
+                [980.0, 1020.0, -2000.0, 2000.0],
+                [920.0, 935.0, -2000.0, 2000.0],
+                [935.0, 980.0, 30.0, 60.0],
+                [935.0, 980.0, -60.0, -30.0],
+            ])
+        };
+        let near = [980.0 - 17.0, 0.0, 0.0];
+        // The walker, feet, facing, side preferred, with the way, no back-off.
+        type Case = (Walker, [f64; 3], [f64; 2], Option<bool>, bool, bool);
+        let mut cases: Vec<Case> = vec![
+            (pocket(), near, [1.0, 0.0], None, false, false),
+            (
+                walled_hulls(&[
+                    [980.0, 1020.0, -2000.0, 2000.0],
+                    [830.0, 845.0, -2000.0, 2000.0],
+                ]),
+                near,
+                [1.0, 0.0],
+                None,
+                false,
+                false,
+            ),
+            (walled(-120.0, 2000.0), near, [1.0, 0.0], None, true, false),
+            (
+                walled(-120.0, 2000.0),
+                near,
+                [1.0, 0.0],
+                Some(true),
+                true,
+                false,
+            ),
+            (
+                walled(-2000.0, 2000.0),
+                near,
+                [1.0, 0.0],
+                Some(false),
+                true,
+                false,
+            ),
+            (walled(-2000.0, 2000.0), near, [1.0, 0.0], None, false, true),
+        ];
+        for (x0, wall, forward) in [
+            (-1000.0, false, [0.0, 1.0]),
+            (850.0, true, [1.0, 0.0]),
+            (850.0, true, [0.6, 0.8]),
+        ] {
+            let w = decked(x0, 100.0, wall);
+            let feet = w.character.as_ref().unwrap().feet;
+            cases.push((w, feet, forward, None, false, false));
+        }
+        let mut answers = Vec::new();
+        for (w, feet, forward, prefer, with_way, no_back) in &cases {
+            let way = with_way.then(|| way.clone());
+            let whole = w.go_round_held(w.held, *feet, *forward, *prefer, way.as_deref(), *no_back);
+            answers.push(whole);
+            for (most, every) in [(1u64, 1usize), (7, 2), (u64::MAX, usize::MAX)] {
+                let ask = GoRoundAsk {
+                    held: w.held,
+                    feet: *feet,
+                    forward: *forward,
+                    prefer: *prefer,
+                    way: way.clone(),
+                    no_back: *no_back,
+                };
+                let mut s = w.go_round_begin(ask).unwrap();
+                let mut asked = 0usize;
+                let mut out_of_time = || {
+                    asked += 1;
+                    asked.is_multiple_of(every)
+                };
+                let got = loop {
+                    if let Some(g) = w.go_round_on(&mut s, most, &mut out_of_time) {
+                        break g;
+                    }
+                    assert!(s.passes < 1_000_000, "the search ends");
+                };
+                assert_eq!(got, whole, "{most} ticks at a time from {feet:?}");
+                // An ended search answers again at once.
+                assert_eq!(w.go_round_on(&mut s, 0, &mut || true), Some(whole));
+                if most == 1 && s.walks() > 0 {
+                    assert!(s.passes > s.walks(), "one tick a pass: several passes");
+                }
+                if most == u64::MAX {
+                    assert_eq!(s.passes, 1, "the whole search in one pass");
+                }
+            }
+        }
+        // The cases cover each kind of answer.
+        assert!(answers.iter().any(|g| g.is_none()), "{answers:?}");
+        assert!(answers.iter().any(|g| g.is_some_and(|g| g.left.is_some())));
+        assert!(answers
+            .iter()
+            .any(|g| g.is_some_and(|g| g.left.is_none() && g.back > 0.0)));
+        assert!(answers
+            .iter()
+            .any(|g| g.is_some_and(|g| g.left.is_none() && g.turn != 0.0)));
     }
 
     /// The 45th B read `back off 200 units`, moved 21 units and read

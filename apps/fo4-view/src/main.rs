@@ -7,6 +7,8 @@ mod clip;
 mod compare;
 mod coords;
 mod fly;
+#[cfg(feature = "script-event")]
+mod free_memory;
 mod gpu;
 #[cfg(feature = "script-event")]
 mod hud;

@@ -19,6 +19,8 @@ struct Play {
     driver: Box<dyn Driver>,
     options: Options,
     counts: crate::Counts,
+    /// Measurement only: when the stepped run ended.
+    stepped: Option<std::time::Instant>,
 }
 
 impl Stepper for Play {
@@ -59,7 +61,19 @@ impl Stepper for Play {
                         );
                     }
                 }
-                Next::Finish => run.finish_input()?,
+                Next::Finish => {
+                    // Measurement only (since W2d: a window's saving took
+                    // 46 to 73 s on the two-core machine): the run's own
+                    // end after the input's.
+                    let started = std::time::Instant::now();
+                    let from = run.now();
+                    run.finish_input()?;
+                    eprintln!(
+                        "play: saving: the run went on from {from:.3} s to its end at {:.3} s in {:.2} s",
+                        run.now(),
+                        started.elapsed().as_secs_f64()
+                    );
+                }
                 Next::Stop => run.stop(),
             }
         }
@@ -75,6 +89,7 @@ impl Stepper for Play {
             self.driver.ended(&view);
         }
         self.counts = run.take_input_counts();
+        self.stepped = Some(std::time::Instant::now());
         Ok(())
     }
 }
@@ -90,8 +105,15 @@ pub(crate) fn new_game(
         driver,
         options,
         counts: crate::Counts::new(),
+        stepped: None,
     });
     let out = fo4_vm::run::main_with(args, &seconds, play.as_mut().map(|p| p as &mut dyn Stepper));
+    if let Some(t) = play.as_ref().and_then(|p| p.stepped) {
+        eprintln!(
+            "play: saving: the run's own outputs written and its game dropped in {:.2} s",
+            t.elapsed().as_secs_f64()
+        );
+    }
     let (driver, counts) = match play {
         Some(p) => (Some(p.driver), p.counts),
         None => (None, crate::Counts::new()),

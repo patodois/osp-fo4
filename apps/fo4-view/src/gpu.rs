@@ -5293,6 +5293,10 @@ fn play_scripted(
             ready = false;
         }
     }
+    // A ride's far cell drawn ahead of its crossing (since W2d).
+    if ready && !p.seek_skips_loads(seen.t) {
+        p.draw_ahead(&seen);
+    }
     // The window draws the walker's own cell: the walker's space is the
     // space drawn.
     if ready && quiet_before && !seen.building && seen.space.is_some() {
