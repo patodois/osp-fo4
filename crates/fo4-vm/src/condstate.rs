@@ -122,16 +122,30 @@ pub fn base_has_keyword(
     base: &FormKey,
     keyword: &FormKey,
 ) -> Result<bool, &'static str> {
+    keyword_in(&base_keywords(store, max, base), keyword)
+}
+
+/// A base's keywords as [`base_has_keyword`] reads them: the set and
+/// whether it covers every source, or why nothing settles it.
+pub type BaseKeywords = Result<(BTreeSet<FormKey>, bool), &'static str>;
+
+/// [`crate::keyword::of_base`] of `base`, for [`keyword_in`].
+pub fn base_keywords(store: &Store, max: u64, base: &FormKey) -> BaseKeywords {
     match crate::keyword::of_base(store, base, &Budget::new(max)) {
-        crate::keyword::Base::Read(set, whole) => {
-            let has = set.contains(keyword);
-            if !has && !whole {
-                return Err(NOT_WHOLE);
-            }
-            Ok(has)
-        }
+        crate::keyword::Base::Read(set, whole) => Ok((set, whole)),
         crate::keyword::Base::Open(why) => Err(why),
     }
+}
+
+/// Whether `keyword` is among a base's keywords ([`base_keywords`]): absent
+/// from a set that does not cover every source is [`NOT_WHOLE`].
+pub fn keyword_in(read: &BaseKeywords, keyword: &FormKey) -> Result<bool, &'static str> {
+    let (set, whole) = read.as_ref().map_err(|why| *why)?;
+    let has = set.contains(keyword);
+    if !has && !whole {
+        return Err(NOT_WHOLE);
+    }
+    Ok(has)
 }
 
 /// The base of a party: a placed reference's `NAME`, or the player's base

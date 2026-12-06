@@ -6279,6 +6279,7 @@ impl Walker {
             Some(a) => {
                 let key = (space.clone(), sq, options);
                 let ready = a.ready(&key);
+                let queued = a.asked(&key);
                 let waited = std::time::Instant::now();
                 let got = a.take(&key);
                 // How it came depends on the thread's pace: the run's
@@ -6298,7 +6299,12 @@ impl Walker {
                     None => {
                         let g = a.build_waiting(&key);
                         let how = format!(
-                            "not asked: built on the thread in {:.2} s",
+                            "{}: built on the thread in {:.2} s",
+                            if queued {
+                                "asked, still queued"
+                            } else {
+                                "not asked"
+                            },
                             waited.elapsed().as_secs_f64()
                         );
                         (g, how)
@@ -6342,6 +6348,16 @@ impl Walker {
             .into_iter()
             .filter(|next| !self.kept_square(run, space, *next, options))
             .collect();
+        // Since W2g: the squares still queued on the thread are built in
+        // the order the feet near them now (W2f-X: the walker turned south
+        // and the square there waited behind two to the north, 22.9 s).
+        if let Some(a) = self.ahead.as_mut() {
+            let order: Vec<AheadKey> = wanted
+                .iter()
+                .map(|q| (space.clone(), *q, options))
+                .collect();
+            a.prefer(&order);
+        }
         if wanted.is_empty() {
             return Ok(());
         }
@@ -6821,11 +6837,18 @@ where
     K: PartialEq + Clone + Send + 'static,
     T: Send + 'static,
 {
+    // Since W2g: the builds of ended rounds the thread skipped so far.
+    let skipped = a.skipped.load(std::sync::atomic::Ordering::Relaxed);
+    let skipped = if skipped > 0 {
+        format!("; {skipped} builds of ended rounds skipped so far")
+    } else {
+        String::new()
+    };
     match (a.last_asked, a.last_seconds) {
         (Some(asked), Some(build)) => {
-            format!(" (asked {asked:.2} s before, its build {build:.2} s on the thread)")
+            format!(" (asked {asked:.2} s before, its build {build:.2} s on the thread{skipped})")
         }
-        (None, Some(build)) => format!(" (its build {build:.2} s on the thread)"),
+        (None, Some(build)) => format!(" (its build {build:.2} s on the thread{skipped})"),
         _ => String::new(),
     }
 }

@@ -2766,6 +2766,60 @@ fn a_camera_coming_before_another_needs_no_new_copy_pipeline() {
     assert_eq!(blit_pipelines(&app), first);
 }
 
+/// W2g: once every copy asked is built, the render world says so
+/// ([`CopiesReady`]); a camera held for them ([`hold_for_copies`]) is let in
+/// at the next frame, and one spawned after that is not held at all.
+#[test]
+#[ignore = "needs a GPU: draws offscreen through Bevy"]
+fn a_held_camera_is_let_in_once_the_copies_are_built() {
+    use std::sync::atomic::Ordering;
+    let (mut app, target) = app(stream_pbr());
+    capture(&mut app, &target);
+    let ready = app.world().resource::<CopiesReady>().clone();
+    assert!(ready.0.load(Ordering::Acquire), "built on the first frames");
+    let camera = fo4_scene::camera::look_at(
+        [0., -700., 500.],
+        [0., 0., 0.],
+        fo4_scene::camera::reference_frustum(SIZE),
+        SIZE,
+    )
+    .unwrap();
+    let pose = coords::camera_pose(&camera).unwrap();
+    let spawn = |app: &mut App| {
+        app.world_mut()
+            .spawn((
+                camera_bundle(pose, camera.frustum, false, Color::BLACK, -1, 7),
+                RenderTarget::Image(target.clone().into()),
+            ))
+            .id()
+    };
+    let free = spawn(&mut app);
+    hold_for_copies(app.world_mut(), free);
+    assert!(app.world().get::<Camera>(free).unwrap().is_active);
+    assert!(app.world().get::<AwaitCopies>(free).is_none());
+    // Not built (as the window's flag before its copies are): held.
+    ready.0.store(false, Ordering::Release);
+    let held = spawn(&mut app);
+    hold_for_copies(app.world_mut(), held);
+    assert!(!app.world().get::<Camera>(held).unwrap().is_active);
+    frame(&mut app);
+    // The render world sets it again (its copies are built): let in.
+    frame(&mut app);
+    assert!(ready.0.load(Ordering::Acquire));
+    assert!(app.world().get::<Camera>(held).unwrap().is_active);
+    assert!(app.world().get::<AwaitCopies>(held).is_none());
+}
+
+/// Without a GPU (W2g): a held camera is let in once the copies are built,
+/// or at the limit whatever they are.
+#[test]
+fn the_copy_gate_opens_when_built_or_at_its_limit() {
+    assert!(!copy_gate_opens(false, 0.0));
+    assert!(!copy_gate_opens(false, COPY_GATE_SECONDS - 0.1));
+    assert!(copy_gate_opens(false, COPY_GATE_SECONDS));
+    assert!(copy_gate_opens(true, 0.0));
+}
+
 /// Without a GPU (W2f): the two copies asked per view are Bevy's keys for
 /// a camera that names no blend, the first of an output (replacing) and a
 /// later one (blended), one sample, the view's format and space.

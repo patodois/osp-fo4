@@ -294,6 +294,30 @@ pub(super) fn state_all() -> Switches {
     s
 }
 
+/// W2g: the data host's kept faction ranks and keywords answer as the
+/// readers do, the second time from what it kept.
+#[test]
+fn the_kept_ranks_and_keywords_answer_as_the_readers() {
+    let s = store();
+    let d = crate::data::DataHost::new(&s, MAX);
+    for _ in 0..2 {
+        for base in [N1, N2, NT] {
+            for f in [F1, F2, F3] {
+                assert_eq!(
+                    d.faction_rank_stored(&key(base), &rk(f)),
+                    condstate::faction_ranks(&s, MAX, &key(base)).map(|m| m.get(&rk(f)).copied())
+                );
+            }
+            for kw in [KW, KW_RACE, KW_NONE] {
+                assert_eq!(
+                    d.base_has_keyword_stored(&key(base), &key(kw)),
+                    condstate::base_has_keyword(&s, MAX, &key(base), &key(kw))
+                );
+            }
+        }
+    }
+}
+
 #[test]
 fn the_readers_take_snam_ranks_prkr_acbs_bit_0_and_leave_a_template_open() {
     let s = store();

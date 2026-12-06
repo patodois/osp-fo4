@@ -704,7 +704,16 @@ pub enum CellKind {
     Interior,
     Exterior,
 }
-#[derive(Debug, Serialize)]
+/// A persistent placed reference of a world ([`Store::world_persistent`]).
+#[derive(Debug, Clone)]
+pub struct PersistentRef {
+    pub child: Child,
+    /// In its cell's active list; else in its initially disabled list.
+    pub active: bool,
+    /// The stored position (`DATA`'s first three values), when it has one.
+    pub position: Option<[f32; 3]>,
+}
+#[derive(Debug, Clone, Serialize)]
 pub struct Child {
     pub key: FormKey,
     pub signature: [u8; 4],
@@ -748,6 +757,10 @@ pub struct Store {
     /// its cells, so the first scan of a world keeps them for the next.
     /// At most one entry per CELL winner (a few MiB for a large world).
     cell_grids: std::sync::Mutex<HashMap<FormKey, Option<[i32; 2]>>>,
+    /// The persistent placed references of a world, by world (lower-case
+    /// plugin), kept by [`Store::world_persistent`]: since W2g, as the
+    /// cells' grid squares above. One entry per such reference.
+    world_persistent: std::sync::Mutex<HashMap<FormKey, std::sync::Arc<Vec<PersistentRef>>>>,
     source_allocation: Option<Budget>,
     _allocation: Budget,
 }
@@ -1119,6 +1132,7 @@ impl Store {
             cell_worlds,
             winning_indices,
             cell_grids: Default::default(),
+            world_persistent: Default::default(),
             source_allocation: None,
             _allocation: allocation,
         })
@@ -1238,6 +1252,77 @@ impl Store {
     pub fn keep_cell_grid(&self, key: &FormKey, grid: Option<[i32; 2]>) {
         let mut kept = self.cell_grids.lock().unwrap_or_else(|e| e.into_inner());
         kept.insert(key.clone(), grid);
+    }
+    /// The placed references (`REFR`) of the persistent groups (kind 8) of
+    /// `world`'s cells, cell by cell in the store's order, each cell's
+    /// active ones then its initially disabled ones, in stored order, each
+    /// with its stored position; a reference whose record does not decode
+    /// to a winner is left out. Read once per world and kept (the store's
+    /// records never change once open): before W2g every walking world build
+    /// read the whole set three times, each record with its two stability
+    /// checks (in W2f-X a square of the large post-war world took 8 to 12 s
+    /// on the two-core machine, 1.1 to 2.9 s here). A read that fails keeps
+    /// nothing. Shared by every thread holding the store.
+    pub fn world_persistent(
+        &self,
+        world: &FormKey,
+        b: &Budget,
+    ) -> Result<std::sync::Arc<Vec<PersistentRef>>> {
+        let lower = |k: &FormKey| FormKey {
+            plugin: k.plugin.to_ascii_lowercase(),
+            object_id: k.object_id,
+        };
+        let world = lower(world);
+        if let Some(kept) = self
+            .world_persistent
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&world)
+        {
+            return Ok(kept.clone());
+        }
+        let mut out = Vec::new();
+        for c in self.cells() {
+            if self.world(&c).map(|w| lower(&w)) != Some(world.clone()) {
+                continue;
+            }
+            let cb = b.child();
+            let ch = self.children(&c, &cb)?;
+            for (kid, active) in ch
+                .active
+                .into_iter()
+                .map(|k| (k, true))
+                .chain(ch.disabled.into_iter().map(|k| (k, false)))
+            {
+                if kid.group_kind != 8 || kid.signature != *b"REFR" {
+                    continue;
+                }
+                let rb = b.child();
+                let Some(r) = self.get::<Refr>(&kid.key, &rb)? else {
+                    continue;
+                };
+                let position = r.data.transform.map(|t| [t[0], t[1], t[2]]);
+                out.push(PersistentRef {
+                    child: kid,
+                    active,
+                    position,
+                });
+            }
+        }
+        let out = std::sync::Arc::new(out);
+        self.world_persistent
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(world)
+            .or_insert_with(|| out.clone());
+        Ok(out)
+    }
+    /// How many worlds' persistent references are kept (measurement only).
+    pub fn kept_world_persistent(&self) -> usize {
+        self.world_persistent
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .len()
     }
     /// How many cells' grid squares are kept (measurement only).
     pub fn kept_cell_grids(&self) -> usize {

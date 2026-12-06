@@ -10,7 +10,9 @@
 //! needed, as before. Either way the world is the one a build in place
 //! would give, and which way it came depends only on what was asked, so a
 //! run is the same with and without it, however fast the thread was.
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Mutex};
 
 /// What a build gives back: the round it was asked in, the request, its
 /// result and the wall seconds the build took on the thread.
@@ -60,6 +62,30 @@ pub struct Ahead<K, T> {
     thread: Option<std::thread::JoinHandle<()>>,
     /// Builds asked, answers taken finished, answers waited for.
     pub counts: [u64; 3],
+    /// The round, shared with the thread (since W2g): a request of an
+    /// ended round still queued is skipped, not built (W2f-X: a square
+    /// asked before a hand-over was built for 16.9 s after it, and the
+    /// square needed next waited behind it).
+    current: Arc<AtomicU64>,
+    /// The caller's order of preference among this round's requests
+    /// ([`Ahead::prefer`]), shared with the thread: the next build is the
+    /// first queued request in it, else the first asked.
+    order: Arc<Mutex<Vec<K>>>,
+    /// Builds of an ended round the thread skipped before they began.
+    pub skipped: Arc<AtomicU64>,
+}
+
+/// The position in `queue` of the request the thread builds next: the
+/// first one whose key comes earliest in `order`, else the first queued
+/// (W2g; [`Ahead::prefer`]).
+fn next_in<K: PartialEq>(
+    queue: &std::collections::VecDeque<(u64, K)>,
+    order: &[K],
+) -> Option<usize> {
+    order
+        .iter()
+        .find_map(|o| queue.iter().position(|q| q.1 == *o))
+        .or(if queue.is_empty() { None } else { Some(0) })
 }
 
 impl<K, T> Ahead<K, T>
@@ -91,6 +117,14 @@ where
     {
         let (to, requests) = channel::<(u64, K)>();
         let (answers, from) = channel::<Told<K, T>>();
+        let current = Arc::new(AtomicU64::new(0));
+        let order: Arc<Mutex<Vec<K>>> = Arc::new(Mutex::new(Vec::new()));
+        let skipped = Arc::new(AtomicU64::new(0));
+        let (now, prefer, skips) = (
+            Arc::clone(&current),
+            Arc::clone(&order),
+            Arc::clone(&skipped),
+        );
         let thread = std::thread::Builder::new()
             .name("play build ahead".into())
             .spawn(move || {
@@ -107,18 +141,30 @@ where
                             queue.push_back(r);
                         }
                         // The requests of the newest round are built in the
-                        // order asked; those of an older round are answered
-                        // as skipped, for the caller to build.
-                        let newest = queue.iter().map(|r| r.0).max().unwrap_or(0);
+                        // caller's order of preference, else in the order
+                        // asked; those of an older round (or of one the
+                        // caller has ended since) are answered as skipped,
+                        // for the caller to build.
+                        let newest = queue
+                            .iter()
+                            .map(|r| r.0)
+                            .max()
+                            .unwrap_or(0)
+                            .max(now.load(Ordering::Acquire));
                         while let Some(i) = queue.iter().position(|r| r.0 < newest) {
                             if let Some((round, k)) = queue.remove(i) {
+                                skips.fetch_add(1, Ordering::Relaxed);
                                 let skipped = Told::Done((round, k, Err(SKIPPED.into()), 0.0));
                                 if answers.send(skipped).is_err() {
                                     return;
                                 }
                             }
                         }
-                        let Some((round, k)) = queue.pop_front() else {
+                        let at = {
+                            let order = prefer.lock().map(|o| o.clone()).unwrap_or_default();
+                            next_in(&queue, &order)
+                        };
+                        let Some((round, k)) = at.and_then(|i| queue.remove(i)) else {
                             continue;
                         };
                         if answers.send(Told::Begun(round, k.clone())).is_err() {
@@ -147,7 +193,23 @@ where
             last_seconds: None,
             asked_at: Vec::new(),
             last_asked: None,
+            current,
+            order,
+            skipped,
         })
+    }
+
+    /// Sets the order in which this round's requests still queued are
+    /// built (the nearest square first, as the caller sees it now): a
+    /// request not in `order` comes after those in it, in the order asked.
+    /// The worlds are the same; only which is ready first differs.
+    pub fn prefer(&mut self, order: &[K]) {
+        if let Ok(mut o) = self.order.lock() {
+            if o.as_slice() != order {
+                o.clear();
+                o.extend(order.iter().cloned());
+            }
+        }
     }
 
     /// Keeps what the thread told of this round.
@@ -221,6 +283,10 @@ where
     /// behind another build (the caller builds it in place). Ends the round:
     /// every other request and answer of it is dropped.
     pub fn take(&mut self, k: &K) -> Option<Result<T, String>> {
+        // The round ends with this hand-over whatever it gives: told to the
+        // thread first, so that the build it begins next (while this one is
+        // waited for) is not one of this round's.
+        self.current.store(self.round + 1, Ordering::Release);
         self.poll();
         self.last_seconds = None;
         self.last_asked = self
@@ -291,6 +357,10 @@ where
     /// Ends the round: every request and answer of it is dropped.
     fn end_round(&mut self) {
         self.round += 1;
+        self.current.store(self.round, Ordering::Release);
+        if let Ok(mut o) = self.order.lock() {
+            o.clear();
+        }
         self.asked.clear();
         self.asked_at.clear();
         self.done.clear();
@@ -298,12 +368,15 @@ where
     }
 }
 
+/// Dropped, the thread is let go without waiting for the build under way
+/// (since W2g: the window's saving joined it and waited for a square's
+/// build of up to 20 s on the two-core machine). It ends after that build,
+/// its answer unread; what it holds (the shared records and files) it holds
+/// until then.
 impl<K, T> Drop for Ahead<K, T> {
     fn drop(&mut self) {
         self.to = None;
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
+        drop(self.thread.take());
     }
 }
 
@@ -519,6 +592,78 @@ mod tests {
         assert!(a.take(&[0, 1]).unwrap().is_ok());
         // The round ended: the others went with it.
         assert!(a.take(&[1, 1]).is_none());
+    }
+
+    /// W2g: a request of a round a hand-over ended, still queued when the
+    /// thread is free, is skipped and never built, even when no newer
+    /// request is queued yet; the next square needed is built at once.
+    #[test]
+    fn a_request_of_an_ended_round_is_not_built() {
+        let gate = Arc::new(Mutex::new(()));
+        let g = Arc::clone(&gate);
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let o = Arc::clone(&order);
+        let (started_tx, started) = std::sync::mpsc::channel::<[i32; 2]>();
+        let mut a: Ahead<[i32; 2], World> = Ahead::spawn(move || {
+            move |k: &[i32; 2]| {
+                let _ = started_tx.send(*k);
+                drop(g.lock().unwrap());
+                o.lock().unwrap().push(*k);
+                square_world(k)
+            }
+        })
+        .unwrap();
+        let held = gate.lock().unwrap();
+        a.ask([1, 0]);
+        a.ask([2, 0]);
+        a.ask([3, 0]);
+        assert_eq!(started.recv().unwrap(), [1, 0]);
+        // The hand-over of the build under way ends the round while the
+        // other two are still queued.
+        drop(held);
+        assert!(a.take(&[1, 0]).unwrap().is_ok());
+        let w = a.build_waiting(&[9, 9]).unwrap().unwrap();
+        assert_eq!(w.bounds, square_world(&[9, 9]).unwrap().bounds);
+        assert_eq!(*order.lock().unwrap(), vec![[1, 0], [9, 9]]);
+        assert_eq!(a.skipped.load(Ordering::Relaxed), 2);
+    }
+
+    /// W2g: the requests still queued are built in the caller's order of
+    /// preference, those it does not name after them in the order asked.
+    #[test]
+    fn the_queued_requests_are_built_in_the_order_preferred() {
+        let gate = Arc::new(Mutex::new(()));
+        let g = Arc::clone(&gate);
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let o = Arc::clone(&order);
+        let (started_tx, started) = std::sync::mpsc::channel::<[i32; 2]>();
+        let mut a: Ahead<[i32; 2], World> = Ahead::spawn(move || {
+            move |k: &[i32; 2]| {
+                let _ = started_tx.send(*k);
+                drop(g.lock().unwrap());
+                o.lock().unwrap().push(*k);
+                square_world(k)
+            }
+        })
+        .unwrap();
+        let held = gate.lock().unwrap();
+        a.ask([1, 0]);
+        assert_eq!(started.recv().unwrap(), [1, 0]);
+        a.ask([2, 0]);
+        a.ask([3, 0]);
+        a.ask([4, 0]);
+        a.prefer(&[[4, 0], [5, 5], [3, 0]]);
+        drop(held);
+        for k in [[1, 0], [2, 0], [3, 0], [4, 0]] {
+            while !a.ready(&k) {
+                std::thread::yield_now();
+            }
+        }
+        assert_eq!(*order.lock().unwrap(), vec![[1, 0], [4, 0], [3, 0], [2, 0]]);
+        assert_eq!(
+            next_in(&std::collections::VecDeque::<(u64, u8)>::new(), &[1]),
+            None
+        );
     }
 
     /// Near two edges, both squares beyond them are asked, the nearer first,

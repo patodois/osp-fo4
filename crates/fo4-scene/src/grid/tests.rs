@@ -3,7 +3,7 @@
 use super::*;
 use crate::RuleLevel;
 use fo4_core::{Game, Limits, Manifest, PluginSpec, TestDir};
-use fo4_plugin::typed::Store;
+use fo4_plugin::typed::{Child, Store};
 
 fn sub(sig: &[u8; 4], data: &[u8]) -> Vec<u8> {
     let mut v = sig.to_vec();
@@ -296,6 +296,38 @@ fn persistent_fixture() -> (TestDir, fo4_core::Manifest) {
     let mut manifest = fixture().manifest;
     manifest.root = root;
     (temp, manifest)
+}
+
+/// W2g: a world's persistent references are read once and kept by the
+/// store; a second square's question is answered from them, the same as
+/// a fresh store's.
+#[test]
+fn a_worlds_persistent_references_are_read_once() {
+    let (_temp, manifest) = persistent_fixture();
+    let b = budget();
+    let store = Store::open(&manifest, &b).unwrap();
+    assert_eq!(store.kept_world_persistent(), 0);
+    let first = persistent_in(&store, &key(0x800), &[[0, 0]], &b).unwrap();
+    assert_eq!(store.kept_world_persistent(), 1);
+    let kept = store.world_persistent(&key(0x800), &b).unwrap();
+    assert!(std::sync::Arc::ptr_eq(
+        &kept,
+        &store.world_persistent(&key(0x800), &b).unwrap()
+    ));
+    for squares in [&[[0, 0]][..], &[[5, 5], [0, 0]], &[[9, 9]]] {
+        let fresh = Store::open(&manifest, &b).unwrap();
+        let a = persistent_in(&store, &key(0x800), squares, &b).unwrap();
+        let f = persistent_in(&fresh, &key(0x800), squares, &b).unwrap();
+        let keys = |v: &(Vec<Child>, Vec<Child>)| {
+            (
+                v.0.iter().map(|k| k.key.clone()).collect::<Vec<_>>(),
+                v.1.iter().map(|k| k.key.clone()).collect::<Vec<_>>(),
+            )
+        };
+        assert_eq!(keys(&a), keys(&f));
+    }
+    assert_eq!(store.kept_world_persistent(), 1);
+    assert_eq!(first.0.len(), 1);
 }
 
 #[test]

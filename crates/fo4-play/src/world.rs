@@ -639,27 +639,15 @@ pub fn persistent_refs(
     b: &Budget,
 ) -> Result<Vec<FormKey>, E> {
     let mut out = Vec::new();
-    for c in store.cells() {
-        if store.world(&c).map(|w| norm(&w)) != Some(norm(space)) {
+    // Since W2g the world's set is read once and kept by the store
+    // (`Store::world_persistent`): the same references in the same order.
+    for p in store.world_persistent(space, b)?.iter() {
+        let Some(t) = p.position else { continue };
+        let sq = square(t.map(f64::from));
+        if (sq[0] - centre[0]).abs() > radius || (sq[1] - centre[1]).abs() > radius {
             continue;
         }
-        let cb = b.child();
-        let ch = store.children(&c, &cb)?;
-        for kid in ch.active.iter().chain(&ch.disabled) {
-            if kid.group_kind != 8 || kid.signature != *b"REFR" {
-                continue;
-            }
-            let rb = b.child();
-            let Some(r) = store.get::<fo4_plugin::typed::Refr>(&kid.key, &rb)? else {
-                continue;
-            };
-            let Some(t) = r.data.transform else { continue };
-            let sq = square([t[0], t[1], t[2]].map(f64::from));
-            if (sq[0] - centre[0]).abs() > radius || (sq[1] - centre[1]).abs() > radius {
-                continue;
-            }
-            out.push(norm(&kid.key));
-        }
+        out.push(norm(&p.child.key));
     }
     Ok(out)
 }
@@ -677,31 +665,20 @@ pub fn persistent_load_doors(
     b: &Budget,
 ) -> Result<Vec<(FormKey, [f64; 3], LoadDoor)>, E> {
     let mut out = Vec::new();
-    for c in store.cells() {
-        if store.world(&c).map(|w| norm(&w)) != Some(norm(space)) {
+    // Since W2g the world's set is read once and kept by the store
+    // (`Store::world_persistent`): the same references in the same order.
+    for p in store.world_persistent(space, b)?.iter() {
+        let Some(t) = p.position else { continue };
+        let at = t.map(f64::from);
+        let sq = square(at);
+        if (sq[0] - centre[0]).abs() > radius || (sq[1] - centre[1]).abs() > radius {
             continue;
         }
-        let cb = b.child();
-        let ch = store.children(&c, &cb)?;
-        for kid in ch.active.iter().chain(&ch.disabled) {
-            if kid.group_kind != 8 || kid.signature != *b"REFR" {
-                continue;
-            }
-            let rb = b.child();
-            let Some(r) = store.get::<fo4_plugin::typed::Refr>(&kid.key, &rb)? else {
-                continue;
-            };
-            let Some(t) = r.data.transform else { continue };
-            let at = [t[0], t[1], t[2]].map(f64::from);
-            let sq = square(at);
-            if (sq[0] - centre[0]).abs() > radius || (sq[1] - centre[1]).abs() > radius {
-                continue;
-            }
-            match load_door(store, &kid.key, &rb) {
-                Ok(Some(d)) => out.push((kid.key.clone(), at, d)),
-                Ok(None) => {}
-                Err(why) => bump(counts, &format!("load doors left out\t{why}")),
-            }
+        let rb = b.child();
+        match load_door(store, &p.child.key, &rb) {
+            Ok(Some(d)) => out.push((p.child.key.clone(), at, d)),
+            Ok(None) => {}
+            Err(why) => bump(counts, &format!("load doors left out\t{why}")),
         }
     }
     Ok(out)

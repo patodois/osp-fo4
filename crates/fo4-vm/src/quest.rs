@@ -2127,10 +2127,7 @@ impl Facts for RunFacts<'_, '_> {
             return Ok(None);
         }
         let base = self.state_base(who)?;
-        let (store, max) = (self.data.store, self.data.max_memory);
-        Ok(crate::condstate::faction_ranks(store, max, &base)?
-            .get(faction)
-            .copied())
+        self.data.faction_rank_stored(&base, faction)
     }
     /// The run's `AddPerk` and `RemovePerk` first (kept only with
     /// `--perks-base`), then the base's list.
@@ -2184,7 +2181,7 @@ impl Facts for RunFacts<'_, '_> {
             }
         }
         let base = self.state_base(who)?;
-        crate::condstate::base_has_keyword(store, max, &base, keyword)
+        self.data.base_has_keyword_stored(&base, keyword)
     }
     /// An actor the run killed (`--dead-state`).
     fn state_dead(&mut self, who: &cond::Party) -> Result<bool, &'static str> {

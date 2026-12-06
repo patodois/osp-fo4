@@ -57,11 +57,17 @@ impl Plugin for ViewerPlugin {
                 bevy::render::extract_component::ExtractComponentPlugin::<SoftDepthCamera>::default(
                 ),
             ));
+        // Since W2g: the scene's cameras wait for the output copies'
+        // pipelines ([`CopiesReady`]).
+        let copies = CopiesReady::default();
+        app.insert_resource(copies.clone())
+            .add_systems(Update, open_copy_gate);
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             use bevy::core_pipeline::{
                 core_3d::{main_opaque_pass_3d, main_transparent_pass_3d},
                 schedule::Core3d,
             };
+            render.insert_resource(copies);
             render
                 .add_systems(
                     Core3d,
@@ -165,6 +171,12 @@ pub fn blit_keys(
 /// 13.1 s behind the 35 surface pipelines then being built. Asked here,
 /// the blended copy is built with the first frame's pipelines and ready
 /// by then. Nothing is drawn differently.
+///
+/// Since W2g, the window's own output too (its format, the space of a
+/// camera that names none), and [`CopiesReady`] is set once every copy
+/// asked is built: W2f-Y's fourth frame still waited 10.7 s, its copies
+/// having been asked with the first frame's pipelines but built, on the
+/// one thread Bevy gives them, after half of them.
 fn warm_blit_pipelines(
     cache: Res<bevy::render::render_resource::PipelineCache>,
     blit: Option<Res<bevy::core_pipeline::blit::BlitPipeline>>,
@@ -177,17 +189,102 @@ fn warm_blit_pipelines(
         &bevy::render::view::ViewTarget,
         Option<&bevy::render::view::ResolvedCompositingSpace>,
     )>,
+    windows: Query<&bevy::render::view::ExtractedWindow>,
+    ready: Option<Res<CopiesReady>>,
 ) {
     let Some(blit) = blit else {
         return;
     };
+    let mut keys = Vec::new();
     for (target, space) in &views {
         let Some(format) = target.out_texture_view_format() else {
             continue;
         };
         let space = bevy::render::view::ResolvedCompositingSpace::space(space);
-        for key in blit_keys(format, space) {
-            pipelines.specialize(&cache, &blit, key);
+        keys.extend(blit_keys(format, space));
+    }
+    for w in &windows {
+        if let Some(format) = w.swap_chain_texture_view_format {
+            keys.extend(blit_keys(format, None));
+        }
+    }
+    let mut built = !keys.is_empty();
+    for key in keys {
+        let id = pipelines.specialize(&cache, &blit, key);
+        built &= matches!(
+            cache.get_render_pipeline_state(id),
+            CachedPipelineState::Ok(_)
+        );
+    }
+    if let Some(r) = ready {
+        if built {
+            r.0.store(true, std::sync::atomic::Ordering::Release);
+        }
+    }
+}
+
+/// Since W2g (viewer policy): set by the render world once every copy to an
+/// output it has asked for ([`warm_blit_pipelines`]) is built. The window's
+/// scene cameras, spawned when the scene is ([`hold_for_copies`]), stay
+/// inactive until then, so no frame waits for a copy's pipeline (Bevy waits
+/// for it where a view first needs it; on Windows the pipelines are built in
+/// turn on one thread, and in W2f-Y the scene's first frame waited 10.7 s
+/// behind 17 of them). Frames go on meanwhile; the scene is drawn from the
+/// frame after. Nothing is drawn differently once it is.
+#[derive(Resource, Clone, Default)]
+pub struct CopiesReady(pub Arc<std::sync::atomic::AtomicBool>);
+
+/// A camera held inactive until [`CopiesReady`] (or [`COPY_GATE_SECONDS`]),
+/// since when.
+#[derive(Component)]
+struct AwaitCopies(std::time::Instant);
+
+/// The longest a scene camera waits for the copies' pipelines: past it, it
+/// is let in and Bevy waits as before.
+const COPY_GATE_SECONDS: f64 = 60.0;
+
+/// Holds the camera `e` inactive until the copies are built
+/// ([`CopiesReady`]); nothing when they already are.
+fn hold_for_copies(world: &mut World, e: Entity) {
+    let ready = world
+        .get_resource::<CopiesReady>()
+        .is_none_or(|r| r.0.load(std::sync::atomic::Ordering::Acquire));
+    if ready {
+        return;
+    }
+    if let Ok(mut c) = world.get_entity_mut(e) {
+        if let Some(mut camera) = c.get_mut::<Camera>() {
+            camera.is_active = false;
+            c.insert(AwaitCopies(std::time::Instant::now()));
+        }
+    }
+}
+
+/// Whether a camera held since `waited` seconds is let in.
+fn copy_gate_opens(ready: bool, waited: f64) -> bool {
+    ready || waited >= COPY_GATE_SECONDS
+}
+
+/// Each frame: the held cameras let in once the copies are built.
+fn open_copy_gate(
+    mut commands: Commands,
+    ready: Option<Res<CopiesReady>>,
+    mut held: Query<(Entity, &mut Camera, &AwaitCopies)>,
+) {
+    let built = ready.is_none_or(|r| r.0.load(std::sync::atomic::Ordering::Acquire));
+    for (e, mut camera, since) in &mut held {
+        let waited = since.0.elapsed().as_secs_f64();
+        if copy_gate_opens(built, waited) {
+            camera.is_active = true;
+            commands.entity(e).remove::<AwaitCopies>();
+            eprintln!(
+                "window: a scene camera held {waited:.2} s for the output copies' pipelines ({})",
+                if built {
+                    "built"
+                } else {
+                    "not built yet: let in at the limit"
+                }
+            );
         }
     }
 }
@@ -196,6 +293,11 @@ fn warm_blit_pipelines(
 /// (the graphics device lost, out of memory, a refused command): set once
 /// by [`render_error_policy`].
 static RENDERER_LOST: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+/// Measurement only (since W2g: on the two-core machine the window hid
+/// 4.4 s after its last frame in W2f-Y and 9.5 s in W2f-X, unlogged): when
+/// the scripted run's end asked the window to close.
+static CLOSE_ASKED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
 /// `text` on one line, its runs of white space (line breaks included) one
 /// space each: a render error's description spans lines (wgpu's "Caused
@@ -1452,7 +1554,7 @@ pub fn headless(
         // `--draw-water`: below the surface the frame is tinted.
         let below = fo4_render::terrain::water_above_eye(&scene.water, camera.translation);
         if below.is_some() && !tag_pass {
-            spawn_tint(
+            let _ = spawn_tint(
                 world,
                 Some(RenderTarget::Image(target.clone().into())),
                 50 + k as isize,
@@ -1683,7 +1785,12 @@ struct WaterSquares(Vec<([i32; 2], f64)>);
 /// far larger than any frame, unlit and blended by the water's opacity, as
 /// `fo4_render::terrain::tint_below_water` blends the CPU frame. Drawn into
 /// `target` (the window's when `None`), shown when `visible`.
-fn spawn_tint(world: &mut World, target: Option<RenderTarget>, order: isize, visible: bool) {
+fn spawn_tint(
+    world: &mut World,
+    target: Option<RenderTarget>,
+    order: isize,
+    visible: bool,
+) -> Entity {
     let mut c = world.spawn((
         Camera3d::default(),
         Camera {
@@ -1701,6 +1808,7 @@ fn spawn_tint(world: &mut World, target: Option<RenderTarget>, order: isize, vis
     if let Some(t) = target {
         c.insert(t);
     }
+    let camera = c.id();
     let [r, g, b, a] = fo4_render::terrain::WATER_RGBA;
     let mesh = world.resource_mut::<Assets<Mesh>>().add(
         Mesh::new(
@@ -1741,6 +1849,7 @@ fn spawn_tint(world: &mut World, target: Option<RenderTarget>, order: isize, vis
         RenderLayers::layer(TINT_LAYER),
         WaterTint,
     ));
+    camera
 }
 
 /// The game position of a Bevy point (`coords::GAME_TO_BEVY` undone).
@@ -2069,7 +2178,8 @@ fn spawn_window_scene(world: &mut World) {
             .next()
             .is_none()
     {
-        spawn_tint(world, None, 50, false);
+        let tint = spawn_tint(world, None, 50, false);
+        hold_for_copies(world, tint);
     }
     world.insert_resource(WaterSquares(scene.water.clone()));
     if scene.light.as_ref().is_some_and(|l| l.sky) {
@@ -2325,6 +2435,7 @@ fn spawn_window_scene(world: &mut World) {
     let soft = world.contains_resource::<SoftEffectsOn>();
     let scaled = render_size_env().map(|size| present_target(world, size));
     let mut c = world.spawn((camera_bundle(pose, frustum, true, clear, 0, 0), FlyCamera));
+    let scene_camera = c.id();
     if let Some(target) = scaled {
         c.insert(RenderTarget::Image(target.into()));
     }
@@ -2342,6 +2453,7 @@ fn spawn_window_scene(world: &mut World) {
         );
         c.insert(bevy::render::view::NoIndirectDrawing);
     }
+    hold_for_copies(world, scene_camera);
 }
 
 /// Mouse motion used for looking this frame: the raw device motion when
@@ -2735,6 +2847,17 @@ pub fn window(
     }
     aids.add_to(&mut app);
     app.run();
+    // Measurement only (since W2g): where the closing goes after the last
+    // frame, the loop's end and the app's world dropped.
+    let ran = std::time::Instant::now();
+    drop(app);
+    if let Some(asked) = CLOSE_ASKED.get() {
+        eprintln!(
+            "play: closing: the window's loop ended {:.2} s after the run asked it to close, its world dropped in {:.2} s",
+            ran.duration_since(*asked).as_secs_f64(),
+            ran.elapsed().as_secs_f64()
+        );
+    }
     window_ended()
 }
 
@@ -5675,6 +5798,7 @@ fn play_scripted(
                 ),
                 Err(e) => eprintln!("play: the scripted run failed: {e}"),
             }
+            let _ = CLOSE_ASKED.set(std::time::Instant::now());
             exit.write(AppExit::Success);
         }
     }

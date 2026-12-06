@@ -360,34 +360,16 @@ pub fn persistent_in(
     b: &Budget,
 ) -> Result<(Vec<fo4_plugin::typed::Child>, Vec<fo4_plugin::typed::Child>)> {
     let (mut active, mut disabled) = (Vec::new(), Vec::new());
-    let world = crate::timeline::norm(world);
-    for c in store.cells() {
-        if store.world(&c).map(|w| crate::timeline::norm(&w)) != Some(world.clone()) {
+    // Since W2g the world's set is read once and kept by the store
+    // (`Store::world_persistent`): the same references in the same order.
+    for p in store.world_persistent(world, b)?.iter() {
+        let Some(t) = p.position else { continue };
+        if !squares.contains(&square_of(t.map(f64::from))) {
             continue;
         }
-        let cb = b.child();
-        let ch = store.children(&c, &cb)?;
-        for (kid, on) in ch
-            .active
-            .into_iter()
-            .map(|k| (k, true))
-            .chain(ch.disabled.into_iter().map(|k| (k, false)))
-        {
-            if kid.group_kind != 8 || kid.signature != *b"REFR" {
-                continue;
-            }
-            let rb = b.child();
-            let Some(r) = store.get::<fo4_plugin::typed::Refr>(&kid.key, &rb)? else {
-                continue;
-            };
-            let Some(t) = r.data.transform else { continue };
-            if !squares.contains(&square_of([t[0], t[1], t[2]].map(f64::from))) {
-                continue;
-            }
-            let to = if on { &mut active } else { &mut disabled };
-            b.reserve(to, 1, FILE, 0)?;
-            to.push(kid);
-        }
+        let to = if p.active { &mut active } else { &mut disabled };
+        b.reserve(to, 1, FILE, 0)?;
+        to.push(p.child.clone());
     }
     Ok((active, disabled))
 }

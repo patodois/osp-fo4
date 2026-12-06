@@ -274,7 +274,16 @@ pub struct DataHost<'s> {
     globals: RefCell<HashMap<FormKey, Result<f32, &'static str>>>,
     /// References' bases read so far ([`DataHost::base_stored`]).
     bases: RefCell<HashMap<FormKey, Result<FormKey, &'static str>>>,
+    /// Actor bases' faction ranks read so far
+    /// ([`DataHost::faction_rank_stored`]; since W2g).
+    faction_ranks: RefCell<FactionRanks>,
+    /// Bases' keywords read so far ([`DataHost::base_has_keyword_stored`];
+    /// since W2g).
+    base_keywords: RefCell<HashMap<FormKey, crate::condstate::BaseKeywords>>,
 }
+
+/// [`DataHost`]'s kept faction ranks by actor base.
+type FactionRanks = HashMap<FormKey, Result<BTreeMap<String, i32>, &'static str>>;
 
 /// Natives of the data host, lower case `script.function`, with the rule
 /// each relies on.
@@ -320,7 +329,43 @@ impl<'s> DataHost<'s> {
             child_flag_ignored: false,
             globals: RefCell::new(HashMap::new()),
             bases: RefCell::new(HashMap::new()),
+            faction_ranks: RefCell::new(HashMap::new()),
+            base_keywords: RefCell::new(HashMap::new()),
         }
+    }
+    /// An actor base's rank in `faction` as its record lists it
+    /// ([`crate::condstate::faction_ranks`]), the base read once per run
+    /// (since W2g: in W2f-Y a scene's dialogue conditions read the same
+    /// bases again in every slice, 2.4 to 4.9 s a slice on the two-core
+    /// machine). The records do not change during a run.
+    pub fn faction_rank_stored(
+        &self,
+        base: &FormKey,
+        faction: &str,
+    ) -> Result<Option<i32>, &'static str> {
+        if let Some(x) = self.faction_ranks.borrow().get(base) {
+            return x.as_ref().map(|m| m.get(faction).copied()).map_err(|e| *e);
+        }
+        let x = crate::condstate::faction_ranks(self.store, self.max_memory, base);
+        let got = x.as_ref().map(|m| m.get(faction).copied()).map_err(|e| *e);
+        self.faction_ranks.borrow_mut().insert(base.clone(), x);
+        got
+    }
+    /// Whether a base's keywords hold `keyword`
+    /// ([`crate::condstate::base_has_keyword`]), the base read once per run
+    /// (since W2g, as [`DataHost::faction_rank_stored`]).
+    pub fn base_has_keyword_stored(
+        &self,
+        base: &FormKey,
+        keyword: &FormKey,
+    ) -> Result<bool, &'static str> {
+        if let Some(x) = self.base_keywords.borrow().get(base) {
+            return crate::condstate::keyword_in(x, keyword);
+        }
+        let x = crate::condstate::base_keywords(self.store, self.max_memory, base);
+        let got = crate::condstate::keyword_in(&x, keyword);
+        self.base_keywords.borrow_mut().insert(base.clone(), x);
+        got
     }
     /// A global's stored value ([`global_fltv`]), read once per run.
     pub fn global_stored(&self, k: &FormKey) -> Result<f32, &'static str> {
