@@ -1237,8 +1237,7 @@ pub(super) fn new_game(
         };
         bump(&mut c, format!("registrations at the end\t{what}"));
     }
-    drop(vm);
-    parts.done("the interpreter and its world dropped");
+    parts.drop_or_leave(vm, "the interpreter and its world");
     count_conditions(&mut c, &host);
     count_story(&mut c, &host);
     for ((native, a), v) in host.answers.iter().chain(host.data.answers.iter()) {
@@ -1252,8 +1251,10 @@ pub(super) fn new_game(
     }
     write(out, &c, &names, "new-game")?;
     parts.done("the census written");
-    drop((host, lib, attach, runner, tree, c, names));
-    parts.done("the host, the scripts and the records' readers dropped");
+    parts.drop_or_leave(
+        (host, lib, attach, runner, tree, c, names),
+        "the host, the scripts and the records' readers",
+    );
     Ok(())
 }
 
@@ -1281,6 +1282,16 @@ pub trait Stepper {
     fn setters_table(&mut self, _story: bool, _outer: bool) -> Option<crate::setters::Table> {
         None
     }
+    /// Whether the caller's process ends soon after the run's outputs are
+    /// written (since W2h: the play window, whose saving on the two-core
+    /// machine spent 3.65 s dropping the interpreter and its world). The
+    /// run then leaves what it would only drop (the interpreter, the host
+    /// and the scripts, its switches) to the process's exit instead of
+    /// dropping it; every output is written before, the same. `false`, the
+    /// default, drops it as before.
+    fn leave_to_exit(&self) -> bool {
+        false
+    }
 }
 
 /// The run's start and end, part by part, told to the stepper
@@ -1302,6 +1313,22 @@ impl Parts<'_, '_> {
         self.0
             .as_deref_mut()
             .and_then(|s| s.setters_table(story, outer))
+    }
+    /// The stepper's [`Stepper::leave_to_exit`]; `false` without one.
+    pub(super) fn leaves(&self) -> bool {
+        self.0.as_deref().is_some_and(|s| s.leave_to_exit())
+    }
+    /// `x` dropped, or left to the process's exit when [`Self::leaves`]
+    /// (never freed: the process ends soon after); the part said either
+    /// way, as `what` and how.
+    pub(super) fn drop_or_leave<T>(&mut self, x: T, what: &str) {
+        if self.leaves() {
+            std::mem::forget(x);
+            self.done(&format!("{what} left to the process's exit"));
+        } else {
+            drop(x);
+            self.done(&format!("{what} dropped"));
+        }
     }
 }
 

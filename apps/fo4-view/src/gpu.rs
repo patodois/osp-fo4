@@ -410,10 +410,28 @@ pub fn render_plugin(synchronous_pipeline_compilation: bool) -> RenderPlugin {
                 .instance_flags
                 .remove(bevy::render::settings::InstanceFlags::VALIDATION_INDIRECT_CALL);
         }
+        settings.memory_hints = gpu_blocks(std::env::var("FO4_VIEW_GPU_BLOCKS").ok().as_deref());
         plugin.render_creation =
             bevy::render::settings::RenderCreation::Automatic(Box::new(settings));
     }
     plugin
+}
+
+/// The blocks wgpu's Direct3D 12 allocator takes from the device (since
+/// W2h, viewer policy, Windows only): small ones (wgpu's `MemoryUsage`
+/// hint, 8 to 64 MiB a block for the GPU's own memory, 4 to 32 MiB for
+/// uploads) unless `FO4_VIEW_GPU_BLOCKS=large` asks for wgpu's default
+/// (`Performance`, 128 to 256 MiB and 64 to 128 MiB). The allocator gives
+/// a block back only once it holds nothing, and keeps one of each kind
+/// even then: on the two-core machine, whose graphics memory is the
+/// system's own, porte3's 54-minute window held 1472 to 1600 MiB of blocks
+/// for 360 to 744 MiB of resources (`FO4_VIEW_MEMORY`), all of it charged
+/// to the process's private bytes. Nothing is drawn differently.
+pub fn gpu_blocks(asked: Option<&str>) -> bevy::render::settings::MemoryHints {
+    match asked {
+        Some("large") => bevy::render::settings::MemoryHints::Performance,
+        _ => bevy::render::settings::MemoryHints::MemoryUsage,
+    }
 }
 
 /// With [`no_indirect`], every camera of the app draws without indirect
@@ -2825,7 +2843,8 @@ pub fn window(
             );
             app.add_systems(Update, walk_lines_update.after(play_scripted));
         }
-        app.insert_resource(Playing(p, String::new(), PlayDrawn::default()));
+        app.insert_resource(Playing(p, String::new(), PlayDrawn::default()))
+            .add_systems(Last, exit_after_frame.after(FrameLogged));
         if let Some(w) = PlayWatch::from_env() {
             println!("play: watching the cast and the held doors (FO4_VIEW_PLAY_WATCH)");
             app.insert_resource(w);
@@ -2859,6 +2878,48 @@ pub fn window(
         );
     }
     window_ended()
+}
+
+/// Since W2h ([`crate::play::leave_at_close`]): the scripted run is done
+/// and has written its outputs; the window's process exits at this frame's
+/// end ([`exit_after_frame`]).
+#[cfg(feature = "script-event")]
+#[derive(Resource)]
+struct ExitAfterFrame;
+
+/// The window's process ends once the scripted run is done (W2h, viewer
+/// policy): the run has written and closed its outputs on its thread, the
+/// frames being written were joined, and here the frame log and the
+/// watch are flushed and the run's close is done as dropping it does (its
+/// counts said); then the process exits with success, as the window's
+/// loop would after the app's world was cleared (W2g-X: 10.63 s on the
+/// two-core machine), leaving that world to the operating system. Not
+/// after a render error: that path closes as before.
+#[cfg(feature = "script-event")]
+fn exit_after_frame(world: &mut World) {
+    if !world.contains_resource::<ExitAfterFrame>() || renderer_lost().is_some() {
+        return;
+    }
+    use std::io::Write as _;
+    if let Some(mut log) = world.get_resource_mut::<FrameLog>() {
+        let _ = log.out.flush();
+    }
+    if let Some(mut w) = world.get_resource_mut::<PlayWatch>() {
+        let _ = w.out.flush();
+    }
+    if let Some(mut p) = world.remove_resource::<Playing>() {
+        p.0.close();
+        std::mem::forget(p);
+    }
+    if let Some(asked) = CLOSE_ASKED.get() {
+        eprintln!(
+            "play: closing: the window's process exits {:.2} s after the run asked it to close, its world left to the exit (viewer policy; FO4_VIEW_DROP_AT_CLOSE drops it)",
+            asked.elapsed().as_secs_f64()
+        );
+    }
+    let _ = std::io::stdout().flush();
+    let _ = std::io::stderr().flush();
+    std::process::exit(0);
 }
 
 /// How a window's loop ended: an error when the drawing stopped for good
@@ -5799,6 +5860,12 @@ fn play_scripted(
                 Err(e) => eprintln!("play: the scripted run failed: {e}"),
             }
             let _ = CLOSE_ASKED.set(std::time::Instant::now());
+            // Since W2h: the run's outputs are written; the process exits
+            // after this frame's last line without dropping its world
+            // ([`exit_after_frame`]).
+            if done.is_ok() && crate::play::leave_at_close() {
+                commands.insert_resource(ExitAfterFrame);
+            }
             exit.write(AppExit::Success);
         }
     }
@@ -6202,7 +6269,7 @@ impl Aids {
         if let Some(file) = self.frame_log {
             app.insert_resource(FrameLog::new(file))
                 .add_systems(First, frame_begin)
-                .add_systems(Last, frame_end);
+                .add_systems(Last, frame_end.in_set(FrameLogged));
         }
         if let Some(script) = self.script {
             app.insert_resource(script)
@@ -6210,6 +6277,11 @@ impl Aids {
         }
     }
 }
+
+/// The set of `--frame-log`'s line of each frame (since W2h: the window's
+/// process exits after it, [`exit_after_frame`]).
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+struct FrameLogged;
 
 /// `--frame-log`: one tab-separated line per frame.
 #[derive(Resource)]
@@ -6552,6 +6624,21 @@ mod tests {
         for bad in ["", "960", "0x540", "960x540,1280x720", "fast"] {
             assert_eq!(window_setting(bad), None, "{bad}");
         }
+    }
+
+    /// W2h: wgpu's small blocks unless `large` is asked.
+    #[test]
+    fn the_gpu_blocks_are_small_unless_large_is_asked() {
+        use bevy::render::settings::MemoryHints;
+        assert!(matches!(super::gpu_blocks(None), MemoryHints::MemoryUsage));
+        assert!(matches!(
+            super::gpu_blocks(Some("small")),
+            MemoryHints::MemoryUsage
+        ));
+        assert!(matches!(
+            super::gpu_blocks(Some("large")),
+            MemoryHints::Performance
+        ));
     }
 
     #[test]

@@ -114,6 +114,11 @@ impl Stepper for Play {
     fn setters_table(&mut self, story: bool, outer: bool) -> Option<fo4_vm::setters::Table> {
         self.driver.setters_table(story, outer)
     }
+
+    /// The caller's [`Options::leave_to_exit`] (since W2h).
+    fn leave_to_exit(&self) -> bool {
+        self.options.leave_to_exit
+    }
 }
 
 /// The line said for one part of the run's start (`ended` false) or of

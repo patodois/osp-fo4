@@ -707,6 +707,7 @@ impl Play {
         crate::Options {
             region: self.region,
             recheck_marks: self.recheck_marks,
+            leave_to_exit: false,
         }
     }
 

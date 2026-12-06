@@ -545,6 +545,11 @@ pub struct Options {
     /// play mode, no game claim: it makes the stepped run log what
     /// `quest_run` logs).
     pub recheck_marks: bool,
+    /// The caller's process ends soon after the run's outputs are written
+    /// (since W2h, the play window's policy at its close): the run leaves
+    /// what it would only drop to the process's exit
+    /// (`fo4_vm::run::Stepper::leave_to_exit`); the outputs are the same.
+    pub leave_to_exit: bool,
 }
 
 /// [`new_game`] with the play mode's own switches.

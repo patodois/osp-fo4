@@ -801,6 +801,107 @@ fn next_blockers_with_the_callers_table_write_the_same_files() {
     ));
 }
 
+/// [`Steps`] whose process ends after the run (since W2h,
+/// [`Stepper::leave_to_exit`]).
+struct Leaves(Steps);
+impl Stepper for Leaves {
+    fn step(&mut self, run: &mut NewGame<'_, '_>) -> Result<(), Box<dyn std::error::Error>> {
+        self.0.step(run)
+    }
+    fn part(&mut self, part: &str) {
+        self.0.part(part);
+    }
+    fn leave_to_exit(&self) -> bool {
+        true
+    }
+}
+
+/// Since W2h: a run whose caller's process ends after it leaves the
+/// interpreter, the host and its switches to the process's exit, says so
+/// in its parts, and writes every output byte for byte as the run that
+/// drops them.
+#[test]
+fn a_run_left_to_the_process_exit_writes_the_same_outputs() {
+    let run = |name: &str, leave: bool| {
+        let dir = TestDir::new(name);
+        std::fs::write(dir.join("test.esm"), game_plugin()).unwrap();
+        let manifest = format!(
+            "{{\"game\":\"fallout4\",\"root\":{:?},\"language\":\"english\",\"build\":\"synthetic\",\"plugins\":[{{\"name\":\"test.esm\",\"path\":\"test.esm\"}}],\"required_masters\":[],\"mounts\":[],\"excluded\":[]}}",
+            dir.to_str().unwrap()
+        );
+        std::fs::write(dir.join("m.json"), manifest).unwrap();
+        std::fs::write(
+            dir.join("t.track"),
+            "0 test.esm:00000930 0 0 0\n9 test.esm:00000930 90 0 0\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(dir.join("out")).unwrap();
+        let arg = |p: &str| dir.join(p).to_str().unwrap().to_string();
+        let args: Vec<String> = vec![
+            arg("m.json"),
+            "new-game".into(),
+            arg("out"),
+            "--scene-clock".into(),
+            "10".into(),
+            "--no-line-audio".into(),
+            "--track".into(),
+            arg("t.track"),
+            "--then".into(),
+            "QS:10@5".into(),
+            "--next-blockers".into(),
+        ];
+        let none = |_: &[u8], _: &str, _: &Budget| None;
+        let steps = Steps {
+            seen: Vec::new(),
+            parts: Vec::new(),
+        };
+        let parts = if leave {
+            let mut l = Leaves(steps);
+            crate::run::main_with(args, none, Some(&mut l)).unwrap();
+            l.0.parts
+        } else {
+            let mut s = steps;
+            crate::run::main_with(args, none, Some(&mut s)).unwrap();
+            s.parts
+        };
+        let mut files: Vec<(String, Vec<u8>)> = std::fs::read_dir(dir.join("out"))
+            .unwrap()
+            .map(|e| {
+                let e = e.unwrap();
+                (
+                    e.file_name().to_string_lossy().into_owned(),
+                    std::fs::read(e.path()).unwrap(),
+                )
+            })
+            .collect();
+        files.sort();
+        let ended: Vec<String> = parts.into_iter().filter(|p| p.0).map(|p| p.1).collect();
+        (files, ended)
+    };
+    let dropped = run("vm-left-dropped", false);
+    let left = run("vm-left-left", true);
+    assert!(dropped.0.len() >= 3, "{:?}", dropped.0.len());
+    assert_eq!(left.0, dropped.0);
+    for what in [
+        "the interpreter and its world",
+        "the host, the scripts and the records' readers",
+        "the run's switches, scene groups and voice seconds",
+    ] {
+        assert!(
+            dropped.1.contains(&format!("{what} dropped")),
+            "{:?}",
+            dropped.1
+        );
+        assert!(
+            left.1
+                .contains(&format!("{what} left to the process's exit")),
+            "{:?}",
+            left.1
+        );
+        assert!(!left.1.contains(&format!("{what} dropped")), "{:?}", left.1);
+    }
+}
+
 #[test]
 fn the_new_game_object_advances_slice_by_slice_over_a_synthetic_manifest() {
     let dir = TestDir::new("vm-newgame");

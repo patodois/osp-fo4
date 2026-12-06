@@ -1445,8 +1445,10 @@ impl Command {
                     crate::preset::stamp(out, settings.timeline.as_deref(), &p.lines())?;
                     parts.done("the measured preset's lines stamped");
                 }
-                drop((then, settings));
-                parts.done("the run's switches, scene groups and voice seconds dropped");
+                parts.drop_or_leave(
+                    (then, settings),
+                    "the run's switches, scene groups and voice seconds",
+                );
                 drop(opened);
                 parts.done("the run's hold on the records and archives dropped");
                 Ok(())

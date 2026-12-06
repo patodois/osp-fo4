@@ -118,6 +118,8 @@ mod enabled {
     /// The window's link to the run: what the frame system needs.
     pub struct PlayRun {
         pub frames: Frames,
+        /// [`PlayRun::close`] was done (since W2h).
+        closed: bool,
         to_run: Sender<ToRun>,
         status: Mutex<Receiver<Status>>,
         thread: Option<link::RunThread>,
@@ -1166,6 +1168,7 @@ mod enabled {
         };
         Ok(PlayRun {
             frames: Frames::new(first),
+            closed: false,
             to_run,
             status: Mutex::new(status),
             thread: Some(thread),
@@ -1800,9 +1803,21 @@ mod enabled {
     }
 
     impl Drop for PlayRun {
-        /// The window closed: the run stops, writes its outputs and the
-        /// window's process waits for it.
         fn drop(&mut self) {
+            self.close();
+        }
+    }
+
+    impl PlayRun {
+        /// The window closed: the run stops, writes its outputs and the
+        /// window's process waits for it; its cast's and its input's
+        /// counts are said. Once: dropping the run does it, and since W2h
+        /// the window's process before it exits without dropping its
+        /// world ([`leave_at_close`]).
+        pub fn close(&mut self) {
+            if std::mem::replace(&mut self.closed, true) {
+                return;
+            }
             let _ = self.to_run.send(ToRun::Stop);
             if let Some(s) = &self.scripted {
                 s.gate.stop();
@@ -2598,6 +2613,9 @@ mod enabled {
         /// setters (`fo4_vm::setters::const_setters_text`), for the run's
         /// saving ([`Driver::setters_table`]); empty until it has built.
         setters: SettersSlot,
+        /// Since W2h: set at the input's end; a rows' process still waiting
+        /// for memory ([`ROWS_FREE_MIB`]) then starts at once.
+        hurry: Arc<std::sync::atomic::AtomicBool>,
         /// Since W2f: the rows' process was started (once, when the window
         /// has settled: [`WAITS_SETTLE_SECONDS`]).
         waits_started: bool,
@@ -2631,11 +2649,130 @@ mod enabled {
     /// target waits as long.
     pub const WAITS_SETTLE_SECONDS: f64 = 30.0;
 
+    /// Whether the window's process ends without dropping what the
+    /// operating system frees anyway, once every output is written (since
+    /// W2h, viewer policy; on the two-core machine W2g-X's close spent
+    /// 3.65 s dropping the interpreter, 2.10 s the walker and its threads,
+    /// and 10.63 s from the run's last output to the window's loop's end,
+    /// the app's world cleared). On unless `FO4_VIEW_DROP_AT_CLOSE` is
+    /// set (measurement: everything dropped as before). The outputs are
+    /// the same either way: each is written and closed before.
+    pub fn leave_at_close() -> bool {
+        std::env::var_os("FO4_VIEW_DROP_AT_CLOSE").is_none()
+    }
+
     /// The longest the input's end waits for a rows' process still
     /// building, for its table at the run's saving (since W2f; viewer
     /// policy). Past it the process is stopped and the saving builds the
     /// table itself, as before.
     pub const WAITS_END_WAIT_SECONDS: f64 = 90.0;
+
+    /// Mebibytes the machine must have available before the rows' process
+    /// starts (since W2h, viewer policy): its peak, 1.0 to 1.05 GiB on the
+    /// Mac (W2f), and half a gibibyte to spare. On the 8 GB machine W2g-X
+    /// had 235 MB available a minute after the keys with the process at
+    /// 974 MiB. `FO4_VIEW_ROWS_FREE_MIB` sets another (measurement only).
+    pub const ROWS_FREE_MIB: u64 = 1536;
+
+    /// Seconds between two reads of the available memory while the rows'
+    /// process waits for it ([`ROWS_FREE_MIB`]; a read on Windows starts a
+    /// PowerShell of about a second, on the waits' own thread).
+    pub const ROWS_FREE_POLL_SECONDS: f64 = 15.0;
+
+    /// The longest the rows' process waits for memory before it starts
+    /// anyway (seconds; viewer policy): its rows and the saving's table
+    /// are wanted within the session. The input's end ends the wait.
+    pub const ROWS_FREE_WAIT_SECONDS: f64 = 120.0;
+
+    /// [`ROWS_FREE_MIB`], or `FO4_VIEW_ROWS_FREE_MIB` when set.
+    fn rows_free_mib() -> u64 {
+        std::env::var("FO4_VIEW_ROWS_FREE_MIB")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or(ROWS_FREE_MIB)
+    }
+
+    /// The first line of the rows' kept output (since W2h,
+    /// [`rows_kept_path`]), before the key of what built it.
+    pub const ROWS_KEPT_HEAD: &str = "# fo4-view waits rows, kept for key ";
+
+    /// FNV-1a, 64 bits: a key that stays the same from one build and run
+    /// to the next (the standard hasher's does not promise that).
+    pub fn fnv64(bytes: &[u8]) -> u64 {
+        let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+        for b in bytes {
+            h ^= u64::from(*b);
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        h
+    }
+
+    /// What the rows' process's output is built from (since W2h): the
+    /// viewer that builds it (its size and time), the manifest file's
+    /// bytes, and each plugin, archive and loose file the manifest names
+    /// (its size and time), as one text; `None` when any cannot be read
+    /// (the process then runs, as before).
+    pub fn rows_inputs(
+        exe: &std::path::Path,
+        manifest_file: &str,
+        m: &fo4_core::Manifest,
+    ) -> Option<String> {
+        use std::fmt::Write as _;
+        let stamp = |p: &std::path::Path| -> Option<String> {
+            let md = std::fs::metadata(p).ok()?;
+            let t = md
+                .modified()
+                .ok()?
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?
+                .as_nanos();
+            Some(format!("{} {t}", md.len()))
+        };
+        let mut text = String::new();
+        let _ = writeln!(text, "viewer {}", stamp(exe)?);
+        let _ = writeln!(
+            text,
+            "manifest {:016x}",
+            fnv64(&std::fs::read(manifest_file).ok()?)
+        );
+        let mut files: Vec<std::path::PathBuf> =
+            m.plugins.iter().map(|p| m.root.join(&p.path)).collect();
+        for mount in &m.mounts {
+            match mount {
+                fo4_core::Mount::Archive { path, .. } => files.push(m.root.join(path)),
+                fo4_core::Mount::Loose { base, files: f, .. } => {
+                    let b = match base {
+                        Some(b) => m.root.join(b),
+                        None => m.root.clone(),
+                    };
+                    files.extend(f.iter().map(|x| b.join(x)));
+                }
+            }
+        }
+        for f in files {
+            let _ = writeln!(text, "{} {}", f.display(), stamp(&f)?);
+        }
+        Some(text)
+    }
+
+    /// Where the rows' process's output is kept for the next window of the
+    /// same viewer and game files (since W2h): beside the viewer, one file
+    /// (`fo4-view.waits-rows.txt`), its first line [`ROWS_KEPT_HEAD`] and
+    /// the key; a new key writes it again. `FO4_VIEW_WAITS_ROWS_KEPT=0`
+    /// keeps nothing (measurement).
+    pub fn rows_kept_path(exe: &std::path::Path) -> Option<std::path::PathBuf> {
+        if std::env::var("FO4_VIEW_WAITS_ROWS_KEPT").is_ok_and(|v| v == "0") {
+            return None;
+        }
+        Some(exe.with_extension("waits-rows.txt"))
+    }
+
+    /// The kept output's text after its first line, when that line holds
+    /// `key`.
+    pub fn rows_kept_text(kept: &str, key: &str) -> Option<String> {
+        let (head, rest) = kept.split_once('\n')?;
+        (head.strip_prefix(ROWS_KEPT_HEAD)? == key).then(|| rest.to_string())
+    }
 
     /// The line between the rows and the setters in the rows' process's
     /// output ([`waits_rows_main`]).
@@ -2706,9 +2843,10 @@ mod enabled {
     fn waits_rows_in_a_process(
         manifest: String,
         setters: SettersSlot,
+        hurry: Arc<std::sync::atomic::AtomicBool>,
     ) -> fo4_play::waits::RowsBuilder {
-        Box::new(move |_, stop| {
-            let (rows, table) = rows_from_a_process(&manifest, stop);
+        Box::new(move |m, stop| {
+            let (rows, table) = rows_from_a_process(&manifest, m, stop, &hurry);
             if let Ok(mut slot) = setters.lock() {
                 *slot = Some(table);
             }
@@ -2720,7 +2858,9 @@ mod enabled {
     /// text or why there is none.
     fn rows_from_a_process(
         manifest: &str,
+        m: &fo4_core::Manifest,
         stop: &std::sync::atomic::AtomicBool,
+        hurry: &std::sync::atomic::AtomicBool,
     ) -> (
         Result<fo4_play::waits::Rows, String>,
         Result<String, String>,
@@ -2731,7 +2871,58 @@ mod enabled {
             Err(e) => return both(format!("PlayWaitsRows: {e}")),
         };
         let started = std::time::Instant::now();
-        let mut cmd = std::process::Command::new(exe);
+        // Since W2h: the output an earlier window of the same viewer and
+        // game files kept, when there is one.
+        let key = rows_inputs(&exe, manifest, m).map(|t| format!("{:016x}", fnv64(t.as_bytes())));
+        let kept = rows_kept_path(&exe);
+        if let (Some(k), Some(path)) = (&key, &kept) {
+            if let Some(text) = std::fs::read_to_string(path)
+                .ok()
+                .and_then(|t| rows_kept_text(&t, k))
+            {
+                println!(
+                    "play: objective waits: the rows' process's output kept by an earlier window of this viewer and these game files read in {:.2} s (no process started)",
+                    started.elapsed().as_secs_f64()
+                );
+                return rows_and_table(&text, started, "kept");
+            }
+        }
+        // Since W2h: the process starts once the machine has the memory
+        // for it, or after the longest wait, or at the input's end.
+        let need = rows_free_mib();
+        let mut last = None;
+        loop {
+            let waited = started.elapsed().as_secs_f64();
+            if hurry.load(std::sync::atomic::Ordering::SeqCst) || waited >= ROWS_FREE_WAIT_SECONDS {
+                break;
+            }
+            if stop.load(std::sync::atomic::Ordering::SeqCst) {
+                println!(
+                    "play: objective waits: the rows' process not started after {waited:.2} s (the input ended)"
+                );
+                return both("PlayWaitsRows: the rows' process stopped as the input ended".into());
+            }
+            last = crate::free_memory::available_mib();
+            match last {
+                Some(a) if a < need => {}
+                _ => break,
+            }
+            let poll = std::time::Instant::now();
+            while poll.elapsed().as_secs_f64() < ROWS_FREE_POLL_SECONDS
+                && !stop.load(std::sync::atomic::Ordering::SeqCst)
+                && !hurry.load(std::sync::atomic::Ordering::SeqCst)
+            {
+                std::thread::sleep(std::time::Duration::from_millis(STOP_POLL_MS));
+            }
+        }
+        let waited = started.elapsed().as_secs_f64();
+        if waited >= 1.0 {
+            println!(
+                "play: objective waits: the rows' process starts after {waited:.2} s waiting for memory ({} MiB available at the last read, at least {need} asked; viewer policy)",
+                last.map_or("unknown".to_string(), |a| a.to_string())
+            );
+        }
+        let mut cmd = std::process::Command::new(&exe);
         cmd.arg(WAITS_ROWS_FLAG).arg(manifest);
         #[cfg(windows)]
         {
@@ -2758,14 +2949,37 @@ mod enabled {
             ));
         }
         let text = String::from_utf8_lossy(&out.stdout);
-        let (rows_text, setters_text) = split_rows_output(&text);
+        // Since W2h: kept for the next window (written beside, then put in
+        // place, so a reader never sees half of it).
+        if let (Some(k), Some(path)) = (&key, &kept) {
+            let part = path.with_extension("txt.part");
+            let written = std::fs::write(&part, format!("{ROWS_KEPT_HEAD}{k}\n{text}"))
+                .and_then(|()| std::fs::rename(&part, path));
+            if let Err(e) = written {
+                println!("play: objective waits: the rows' output not kept ({e})");
+            }
+        }
+        rows_and_table(&text, started, String::from_utf8_lossy(&out.stderr).trim())
+    }
+
+    /// The rows and the setters' text of a rows' process's output (from
+    /// the process, or kept: `from` says), each said.
+    fn rows_and_table(
+        text: &str,
+        started: std::time::Instant,
+        from: &str,
+    ) -> (
+        Result<fo4_play::waits::Rows, String>,
+        Result<String, String>,
+    ) {
+        let (rows_text, setters_text) = split_rows_output(text);
         let rows = fo4_play::waits::Rows::parse(rows_text);
         if let Ok(rows) = &rows {
             println!(
                 "play: objective waits: {} rows from the rows' process in {:.2} s ({})",
                 rows.0.len(),
                 started.elapsed().as_secs_f64(),
-                String::from_utf8_lossy(&out.stderr).trim()
+                from
             );
         }
         let table = match setters_text {
@@ -4847,7 +5061,11 @@ mod enabled {
                 a.waits_started = true;
                 match fo4_play::waits::Waiter::spawn_with(
                     run.sources().0.clone(),
-                    waits_rows_in_a_process(a.manifest.clone(), Arc::clone(&a.setters)),
+                    waits_rows_in_a_process(
+                        a.manifest.clone(),
+                        Arc::clone(&a.setters),
+                        Arc::clone(&a.hurry),
+                    ),
                 ) {
                     Ok(mut x) => {
                         x.build_now();
@@ -4941,6 +5159,7 @@ mod enabled {
                         opening,
                         guide,
                         laps,
+                        hurry: _,
                     } = &mut *a;
                     let cells = cells.get_or_insert_with(|| fo4_vm::track::Cells::read(store));
                     let ids = targets.entry((q.clone(), o)).or_insert_with(|| {
@@ -6253,6 +6472,7 @@ mod enabled {
         fn ended(&mut self, _run: &View<'_, '_>) {
             if let Some(a) = self.aim.as_mut() {
                 a.waits_started = true;
+                a.hurry.store(true, std::sync::atomic::Ordering::SeqCst);
                 if a.waiter.is_some() {
                     let began = std::time::Instant::now();
                     let ready = loop {
@@ -6647,15 +6867,31 @@ mod enabled {
         paced.started = Some((started, prepared));
         let timeline = fo4_play::situation::timeline_of(&args);
         let given = fo4_play::situation::Given::of(&args);
-        let (driver, counts) =
-            fo4_play::new_game_with(args, Some(Box::new(paced)), switches.run_options())?;
+        let leave = leave_at_close();
+        let (driver, counts) = fo4_play::new_game_with(
+            args,
+            Some(Box::new(paced)),
+            fo4_play::Options {
+                leave_to_exit: leave,
+                ..switches.run_options()
+            },
+        )?;
         // Measurement only (since W2d): where the window's saving goes;
         // since W2e the window's own driver too (the walker, its worlds,
-        // the aid and the threads it joins).
+        // the aid and the threads it joins). Since W2h left to the
+        // process's exit with [`leave_at_close`]: the rows' process was
+        // ended at the input's end (`Driver::ended`), and nothing of the
+        // driver writes an output.
         let dropping = std::time::Instant::now();
-        drop(driver);
+        let how = if leave {
+            std::mem::forget(driver);
+            "left to the process's exit"
+        } else {
+            drop(driver);
+            "dropped"
+        };
         eprintln!(
-            "play: saving: part: the window's walker, aid and their threads dropped in {:.2} s",
+            "play: saving: part: the window's walker, aid and their threads {how} in {:.2} s",
             dropping.elapsed().as_secs_f64()
         );
         let ended = std::time::Instant::now();
@@ -7922,6 +8158,55 @@ mod enabled {
             );
         }
 
+        /// W2h: the kept rows' output is read only under its own key, and
+        /// the key follows the viewer, the manifest and every file it names.
+        #[test]
+        fn the_kept_rows_are_read_only_under_their_key() {
+            assert_eq!(fnv64(b""), 0xcbf2_9ce4_8422_2325);
+            assert_eq!(fnv64(b"a"), 0xaf63_dc4c_8601_ec8c);
+            let kept = format!("{ROWS_KEPT_HEAD}00ff\nrows\n{SETTERS_MARK}setters\n");
+            assert_eq!(
+                rows_kept_text(&kept, "00ff").as_deref(),
+                Some(&format!("rows\n{SETTERS_MARK}setters\n")[..])
+            );
+            assert_eq!(rows_kept_text(&kept, "00fe"), None);
+            assert_eq!(rows_kept_text("rows\n", "00ff"), None);
+            let dir =
+                std::env::temp_dir().join(format!("fo4-view-w2h-kept-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let (exe, man, plugin) = (dir.join("viewer"), dir.join("m.json"), dir.join("a.esm"));
+            std::fs::write(&exe, b"viewer").unwrap();
+            std::fs::write(&man, b"{}").unwrap();
+            std::fs::write(&plugin, b"plugin").unwrap();
+            let m = fo4_core::Manifest {
+                game: fo4_core::Game::Fallout4,
+                archive_invalidation: None,
+                root: dir.clone(),
+                language: "english".into(),
+                plugins: vec![fo4_core::PluginSpec {
+                    name: "a.esm".into(),
+                    path: "a.esm".into(),
+                }],
+                mounts: vec![],
+                required_masters: vec![],
+                excluded: vec![],
+                build: None,
+                limits: fo4_core::Limits::default(),
+            };
+            let manifest = man.to_str().unwrap();
+            let first = rows_inputs(&exe, manifest, &m).unwrap();
+            assert_eq!(rows_inputs(&exe, manifest, &m).as_ref(), Some(&first));
+            std::fs::write(&plugin, b"plugin, longer").unwrap();
+            let second = rows_inputs(&exe, manifest, &m).unwrap();
+            assert_ne!(second, first);
+            std::fs::write(&man, b"{ }").unwrap();
+            assert_ne!(rows_inputs(&exe, manifest, &m).unwrap(), second);
+            // A file the manifest names that is not there: nothing kept.
+            std::fs::remove_file(&plugin).unwrap();
+            assert_eq!(rows_inputs(&exe, manifest, &m), None);
+            std::fs::remove_dir_all(&dir).unwrap();
+        }
+
         /// W2f: a rows' process that fails still fills the setters' slot
         /// (with why), so the input's end does not wait for it. Here the
         /// process is this test binary, which refuses the rows' flag.
@@ -7931,7 +8216,11 @@ mod enabled {
                 return;
             }
             let slot = SettersSlot::default();
-            let build = waits_rows_in_a_process("no-such.manifest".into(), Arc::clone(&slot));
+            let build = waits_rows_in_a_process(
+                "no-such.manifest".into(),
+                Arc::clone(&slot),
+                Arc::new(std::sync::atomic::AtomicBool::new(true)),
+            );
             let m = fo4_core::Manifest {
                 game: fo4_core::Game::Fallout4,
                 archive_invalidation: None,
