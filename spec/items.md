@@ -99,7 +99,7 @@ supports, and says so.
   readings (below) are on for its fields; LVSG stays open.
 - **Draws** (`inventory_leveled_draw_seeded_v1`): a declared source, FNV-1a
   over the seed, the holder, the list, the draw number and `pick` or
-  `none`, mixed by SplitMix64's 64-bit finaliser (`invstore::mix`). FNV-1a
+  `none`, mixed by SplitMix64's 64-bit finaliser (`fo4_core::mix64`). FNV-1a
   alone was used until `seeded-draws`: its lowest bit is the parity of the
   input bytes, so a pick between two entries alternated with the draw
   number; `tests::draws` checks picks `% 2, 3, 4, 7, 10` by chi-square and
@@ -285,7 +285,7 @@ on:
 - "Determined" counts a holder with no item open and not every ammo count
   open. Until `seeded-draws` the census counted a holder whose every ammo
   count was open as determined, and the seeded counts came from FNV-1a
-  alone (`invstore::mix` since). The counts above with the earlier census
+  alone (`fo4_core::mix64` since). The counts above with the earlier census
   and source, in the same order: 1,308; 393; 3,713, 5,753, 11,736, 767, 35
   and 23; 991, 3,713, 5,753, 657, 749, 1,825, 25 and 64; 987, 3,746, 33 of
   2,040, 2,007, 5,753, 662, 754, 651, 3,751, 284, 4,575, 18 actors given

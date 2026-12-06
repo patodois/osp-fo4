@@ -134,9 +134,9 @@ struct Picks {
 
 /// The roll [`Readings::chance_none`] compares with a list's LVLD: the
 /// 64-bit FNV-1a hash of [`pick_index`]'s bytes followed by the bytes of
-/// the word `none`, modulo 100.
+/// the word `none`, mixed by [`fo4_core::mix64`], modulo 100.
 pub fn chance_roll(seed: u64, reference: &FormKey, list: &FormKey) -> u8 {
-    (fnv(seed, reference, list, b"none") % 100) as u8
+    (fo4_core::mix64(fnv(seed, reference, list, b"none")) % 100) as u8
 }
 
 fn fnv(seed: u64, reference: &FormKey, list: &FormKey, tail: &[u8]) -> u64 {
@@ -162,8 +162,19 @@ fn fnv(seed: u64, reference: &FormKey, list: &FormKey, tail: &[u8]) -> u64 {
 /// `reference`: the 64-bit FNV-1a hash of the seed's eight bytes (little
 /// endian), the reference's plugin name, a zero byte, its object id (four
 /// bytes, little endian), the list's plugin name, a zero byte and its
-/// object id, modulo `entries`. A caller assumption, not the game's choice.
+/// object id, mixed by SplitMix64's finaliser ([`fo4_core::mix64`], the
+/// mix of the items' declared source `fo4_vm::invstore::draw`), modulo
+/// `entries`. A caller assumption, not the game's choice.
 pub fn pick_index(seed: u64, reference: &FormKey, list: &FormKey, entries: usize) -> usize {
+    (fo4_core::mix64(fnv(seed, reference, list, &[])) % entries.max(1) as u64) as usize
+}
+
+/// [`pick_index`] before `actor-draws`: the FNV-1a hash alone, whose
+/// lowest bit is the parity of the input bytes' lowest bits, so a pick
+/// between two entries alternated with the seed and with the reference's
+/// object id. Kept only so the tests can show why it was replaced; nothing
+/// else calls it.
+pub fn pick_index_unmixed(seed: u64, reference: &FormKey, list: &FormKey, entries: usize) -> usize {
     (fnv(seed, reference, list, &[]) % entries.max(1) as u64) as usize
 }
 

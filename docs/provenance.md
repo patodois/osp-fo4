@@ -955,7 +955,10 @@ its choice); that LVLD is a percent chance of nothing and LVLF bit 2 makes a
 list give every entry; that a model's skinned shapes are bound to its own
 nodes; that a platform's rider passes the terrain below a shaft. The pick's
 hash is FNV-1a, a public-domain hash chosen for being deterministic and
-simple, not taken from any implementation of the game. No source was
+simple, not taken from any implementation of the game; since `actor-draws`
+it is mixed by SplitMix64's 64-bit finaliser (`fo4_core::mix64`, the
+items' source's mix: Steele, Lea and Flood 2014, Stafford's variant-13
+constants, public domain, written from the published algorithm). No source was
 consulted (no network), and no editor, editor source or definition file,
 other implementation, game executable or game run was opened or searched for.
 

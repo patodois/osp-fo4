@@ -485,8 +485,8 @@ off by default (`fo4_scene::actor::Readings`, `resolve_reference_with`; with all
 | Switch | Rule | Reading |
 | --- | --- | --- |
 | `--actor-template-bits` | `npc_template_bits_traits_inventory_v1` | traits (race, ACBS bit 0, skin, head parts) through slot 0 when bit 0 is set, the outfit through slot 8 when bit 8 is set, the keywords (for the start clip) through slot 12 when bit 12 is set; otherwise the NPC_'s own |
-| `--actor-leveled-seed SEED` | `npc_leveled_entry_seeded_pick_v1` | each leveled list reached yields one entry: FNV-1a 64 of the seed, the placed reference's key and the list's key, modulo the entries (`pick_index`); a caller assumption for the game's choice (levels, counts and chances not evaluated); lists with LVLD or LVLM not zero stay refused |
-| `--actor-leveled-chance-none` (with the seed) | `npc_leveled_item_chance_none_seeded_v1` | an outfit's leveled item list whose LVLD is not zero gives nothing when the seed's roll (`chance_roll`, 0 to 99) is below LVLD, else its picked entry: LVLD read as a percent chance of nothing |
+| `--actor-leveled-seed SEED` | `npc_leveled_entry_seeded_pick_v1` | each leveled list reached yields one entry: FNV-1a 64 of the seed, the placed reference's key and the list's key, mixed by SplitMix64's finaliser (`fo4_core::mix64`, as the items' source), modulo the entries (`pick_index`); a caller assumption for the game's choice (levels, counts and chances not evaluated); lists with LVLD or LVLM not zero stay refused |
+| `--actor-leveled-chance-none` (with the seed) | `npc_leveled_item_chance_none_seeded_v1` | an outfit's leveled item list whose LVLD is not zero gives nothing when the seed's roll (`chance_roll`, 0 to 99, mixed the same way) is below LVLD, else its picked entry: LVLD read as a percent chance of nothing |
 | `--actor-leveled-use-all` (with the seed) | `npc_leveled_item_flag_use_all_v1` | an outfit's leveled item list whose LVLF has bit 2 set gives every entry |
 
 Each actor a reading settles carries the rule's blocker, its overlay `character` line ends with `look:` (the

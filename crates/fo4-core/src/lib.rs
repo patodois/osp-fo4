@@ -1393,6 +1393,21 @@ impl serde::Serialize for HexDisplay<'_> {
     }
 }
 
+/// The 64-bit finaliser of SplitMix64 (Steele, Lea and Flood, 2014; the
+/// constants of Stafford's variant 13, public domain), written from the
+/// published algorithm: a bijection on 64 bits after which every output bit
+/// depends on every input bit. The declared random sources mix their FNV-1a
+/// hash with it (`fo4_vm::invstore::draw`, `fo4_scene::actor::pick_index`
+/// and `chance_roll`): FNV-1a alone does not give that, its lowest bit is
+/// the parity of the input bytes' lowest bits, so a pick `% 2` alternated
+/// with a counter in the input, and its low bits depend only on the inputs'
+/// low bits.
+pub fn mix64(mut z: u64) -> u64 {
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    z ^ (z >> 31)
+}
+
 /// IEEE 754 binary16 conversion, including signed zero, subnormals, infinity and NaN.
 pub fn half_to_f32(v: u16) -> f32 {
     let sign = ((v as u32) & 0x8000) << 16;
