@@ -1649,6 +1649,96 @@ fn a_walk_probe_with_a_fall_limit_refuses_a_leg_off_a_deck() {
     assert!(on.reached, "{on:?}");
 }
 
+/// A probe walk spread over several calls of a few ticks each ends where
+/// and as the walk made at once does (W2c: the viewer's cue walks a few
+/// ticks a slice): blocked by a wall, reached on the floor, dropped off a
+/// deck with a fall limit, reached on the deck, refused too far, and
+/// `walks_to`'s answer from `walks_to_steps`.
+#[test]
+fn a_probe_walk_in_steps_ends_as_the_walk_at_once() {
+    let b = budget();
+    let mut w = World::new();
+    floor(&mut w, &b);
+    w.add_hull(
+        &cuboid([-500.0, -100.0, 0.0], [100.0, 100.0, 300.0]),
+        0.0,
+        "deck",
+        &b,
+    )
+    .unwrap();
+    w.add_hull(
+        &cuboid([-300.0, 300.0, 0.0], [-280.0, 900.0, 300.0]),
+        0.0,
+        "wall",
+        &b,
+    )
+    .unwrap();
+    // A long strip on from the floor: far enough to run out of ticks.
+    w.add_triangles(&rect(1000.0, 120_000.0, 400.0, 800.0, 0.0), "strip", &b)
+        .unwrap();
+    w.rebuild(256.0, &b).unwrap();
+    let mut on_deck = character([0.0, 0.0, 305.0]);
+    on_deck.settle(&w, 600);
+    let mut below = character([-100.0, 600.0, 5.0]);
+    below.settle(&w, 600);
+    let cases: [(&Character, V3, f64, f64); 7] = [
+        (&on_deck, [400.0, 0.0, 0.0], 1e9, 150.0),
+        (&on_deck, [130.0, 0.0, 0.0], 1e9, 150.0),
+        (&on_deck, [-400.0, 0.0, 300.0], 1e9, 150.0),
+        (&on_deck, [400.0, 0.0, 0.0], 1e9, f64::INFINITY),
+        (&below, [-600.0, 600.0, 0.0], 16.0, f64::INFINITY),
+        (&below, [600.0, 600.0, 0.0], 16.0, f64::INFINITY),
+        (&below, [100_000.0, 600.0, 0.0], 16.0, f64::INFINITY),
+    ];
+    let mut stops = Vec::new();
+    for (c, to, slide, fall) in cases {
+        let mut whole = c.clone();
+        let at_once = whole.walk_toward_falls(&w, to, slide, fall);
+        stops.push((at_once.reached, at_once.stop));
+        for most in [1, 3, 7, 64] {
+            let mut steps = controller::WalkSteps::begin_for_tests(c.clone(), to, slide, fall);
+            let mut calls = 0;
+            let got = loop {
+                calls += 1;
+                if let Some(p) = steps.on(&w, most) {
+                    break p;
+                }
+            };
+            assert_eq!(got, at_once, "{to:?} by {most}");
+            assert!(
+                calls > steps.walked() as usize / (most as usize + 1),
+                "{calls}"
+            );
+            // Asked again once ended: the same answer, no tick more.
+            let walked = steps.walked();
+            assert_eq!(steps.on(&w, most), Some(at_once));
+            assert_eq!(steps.walked(), walked);
+        }
+    }
+    use crate::controller::ProbeStop;
+    assert_eq!(
+        stops,
+        vec![
+            (false, Some(ProbeStop::Dropped)),
+            (false, Some(ProbeStop::Dropped)),
+            (true, None),
+            (true, None),
+            (false, Some(ProbeStop::Blocked)),
+            (true, None),
+            (false, Some(ProbeStop::TooFar)),
+        ]
+    );
+    for to in [[-600.0, 600.0, 0.0], [600.0, 600.0, 0.0]] {
+        let mut steps = below.walks_to_steps(to);
+        let got = loop {
+            if let Some(p) = steps.on(&w, 5) {
+                break p;
+            }
+        };
+        assert_eq!(got.reached, below.walks_to(&w, to), "{to:?}");
+    }
+}
+
 /// One step for everything that moves (AGENTS.md): frames of any length
 /// give whole steps of the same length, the rest kept for the next frame;
 /// over the same seconds 30, 60 and 144 frames a second give the same

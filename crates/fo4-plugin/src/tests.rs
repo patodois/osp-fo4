@@ -1966,6 +1966,102 @@ fn a_cell_that_does_not_decode_fails_only_its_own_lookup() {
     assert_eq!(store.find_cell("Other", &b).unwrap(), None);
 }
 
+/// A source whose stability checks are counted and can be made to fail.
+struct CheckedSource {
+    bytes: Vec<u8>,
+    checks: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    changed: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+impl ReadAt for CheckedSource {
+    fn check_stable(&self) -> Result<()> {
+        use std::sync::atomic::Ordering::Relaxed;
+        self.checks.fetch_add(1, Relaxed);
+        if self.changed.load(Relaxed) {
+            return Err(fo4_core::Error::new(
+                "FileChanged",
+                "base.esm",
+                0,
+                "original file metadata",
+                "changed",
+            ));
+        }
+        Ok(())
+    }
+    fn name(&self) -> &str {
+        "base.esm"
+    }
+    fn len(&self) -> u64 {
+        self.bytes.len() as u64
+    }
+    fn read_exact_at(&self, o: u64, out: &mut [u8]) -> Result<()> {
+        SliceSource {
+            name: self.name(),
+            bytes: &self.bytes,
+        }
+        .read_exact_at(o, out)
+    }
+}
+
+#[test]
+fn reads_in_a_row_check_each_plugin_once_before_and_once_after() {
+    use crate::typed::Store;
+    use std::sync::atomic::Ordering::Relaxed;
+    let body: Vec<u8> = (0..5u32)
+        .flat_map(|i| record(b"CELL", 0x800 + i, 0, &sub(b"EDID", b"Room\0")))
+        .collect();
+    let base = plugin(MASTER, &[], 0, &group(0, *b"CELL", &body));
+    let checks = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
+    let changed = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let store = Store::from_sources(
+        fo4_core::Game::Fallout4,
+        vec![(
+            "base.esm".into(),
+            Box::new(CheckedSource {
+                bytes: base,
+                checks: checks.clone(),
+                changed: changed.clone(),
+            }),
+        )],
+        Limits::default(),
+        &Budget::new(8 << 20),
+    )
+    .unwrap();
+    let b = Budget::new(1 << 20);
+    let key = |i: u32| FormKey {
+        plugin: "base.esm".into(),
+        object_id: 0x800 + i,
+    };
+    let one = |r: Option<(crate::Record, usize)>| r.map(|(r, p)| (r.form_id, r.signature, p));
+    // Each read gives what `raw_with_plugin` gives; a key with no winner
+    // none; two checks in all where one at a time takes two a record.
+    checks.store(0, Relaxed);
+    let at_once: Vec<_> = (0..6)
+        .map(|i| one(store.raw_with_plugin(&key(i), &b).unwrap()))
+        .collect();
+    assert_eq!(checks.swap(0, Relaxed), 10);
+    let mut reads = store.reads();
+    let in_a_row: Vec<_> = (0..6)
+        .map(|i| one(reads.raw_with_plugin(&key(i), &b).unwrap()))
+        .collect();
+    assert!(reads.end().is_ok());
+    assert_eq!(in_a_row, at_once);
+    assert_eq!(in_a_row[5], None);
+    assert_eq!(checks.swap(0, Relaxed), 2);
+    // A plugin changed after the first check is found at the end.
+    let mut reads = store.reads();
+    assert!(reads.raw_with_plugin(&key(0), &b).unwrap().is_some());
+    changed.store(true, Relaxed);
+    assert!(reads.raw_with_plugin(&key(1), &b).unwrap().is_some());
+    assert_eq!(reads.end().unwrap_err().code, "FileChanged");
+    // One found changed before its first read fails that read, and the
+    // next read checks again.
+    let mut reads = store.reads();
+    assert!(reads.raw_with_plugin(&key(0), &b).is_err());
+    changed.store(false, Relaxed);
+    assert!(reads.raw_with_plugin(&key(1), &b).unwrap().is_some());
+    assert!(reads.end().is_ok());
+}
+
 struct OwnedSource(Vec<u8>);
 impl ReadAt for OwnedSource {
     fn name(&self) -> &str {

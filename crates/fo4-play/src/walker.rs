@@ -1061,6 +1061,13 @@ fn unit2(a: [f64; 3], b: [f64; 3]) -> Option<[f64; 2]> {
     (l > 1e-9).then(|| [d[0] / l, d[1] / l])
 }
 
+/// The distance on the ground (x and y) from `p` to the box `b` (0 inside
+/// it, over or under it).
+fn box_ground_distance(b: ([f64; 3], [f64; 3]), p: [f64; 3]) -> f64 {
+    let d = |i: usize| (b.0[i] - p[i]).max(p[i] - b.1[i]).max(0.0);
+    d(0).hypot(d(1))
+}
+
 /// The ground distance between two points.
 fn ground2(a: [f64; 3], b: [f64; 3]) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
@@ -1960,6 +1967,17 @@ pub type AheadKey = (FormKey, [i32; 2], crate::world::Options);
 /// running at 350 units a second, more than the 3.5 s a warm build took at
 /// the first bridge. A play-mode policy, nothing about the game.
 pub const AHEAD_LEAD: f64 = 1536.0;
+
+/// How near (units on the ground, to its box as stored) the feet come to a
+/// named platform in an interior before the world beyond the load doors
+/// its end can take the walker through is asked of the build-ahead thread,
+/// when the thread has nothing else asked (`--play-build-ahead` with
+/// `--play-elevator-door`; W2c: the ride up from the vault took 9.7 s and
+/// the surface's build 25 s on the two-core machine, so it was asked at
+/// the ride's start and waited for 15.7 s at its end). Only in an interior:
+/// there no grid square waits behind it. A play-mode policy, nothing about
+/// the game: the world is the one a build at the crossing gives.
+pub const RIDE_AHEAD_NEAR: f64 = 2048.0;
 
 /// The grid square beyond the edge of `sq` nearest the feet, when the feet
 /// stand within [`AHEAD_LEAD`] of it (`--play-build-ahead`); `None` in the
@@ -5117,6 +5135,23 @@ impl Walker {
         Some(c.walks_to(&self.way_space(), to))
     }
 
+    /// [`Walker::walks_to`]'s walk begun, to be walked a number of ticks at
+    /// a time ([`Walker::walks_to_on`]): the copy as the walker stands now.
+    /// `None` before the walker stands.
+    pub fn walks_to_begin(&self, to: [f64; 3]) -> Option<fo4_walk::controller::WalkSteps> {
+        Some(self.character.as_ref()?.walks_to_steps(to))
+    }
+
+    /// Walks a begun [`Walker::walks_to_begin`] on by at most `most` ticks
+    /// in the walking world as it is now: its answer once it has ended, the
+    /// same as [`Walker::walks_to`]'s for the same walking world (a
+    /// viewer's bound since W2c: on the prewar street one cue asked 25 such
+    /// walks of up to 1.9 s each on the Mac, 111 s on the two-core machine,
+    /// and the play clock stood meanwhile).
+    pub fn walks_to_on(&self, w: &mut fo4_walk::controller::WalkSteps, most: u64) -> Option<bool> {
+        w.on(&self.way_space(), most).map(|p| p.reached)
+    }
+
     /// The stretches of the way `points` (its first `most` units, as far
     /// as the walking world is loaded) where the walkable ground is narrow
     /// with a drop on both sides (a viewer's policy since the forty-sixth
@@ -6009,6 +6044,19 @@ impl Walker {
         );
         let t = self.t;
         let asked = self.ahead.as_mut().is_some_and(|a| a.asked(&key));
+        // W2c: a build still under way on the thread is waited for; the
+        // window is told the cell now (as a build here tells it as it
+        // starts), so it loads the cell's drawing meanwhile (the ride up's
+        // 15.7 s wait came before the window's 24 s load of the surface).
+        if asked && !self.ahead.as_mut().is_some_and(|a| a.ready(&key)) {
+            let middle = crate::world::square_middle(key.1);
+            if let (Ok(cell), Some(f)) = (
+                crate::world::start_cell(run.store, &key.0, middle, &b),
+                self.on_load.as_mut(),
+            ) {
+                f(Some(&cell));
+            }
+        }
         let ahead = match self.ahead.as_mut().filter(|_| asked) {
             Some(a) => {
                 let ready = a.ready(&key);
@@ -6031,6 +6079,7 @@ impl Walker {
                         (g, how)
                     }
                 };
+                let how = format!("{how}{}", ahead_parts(a));
                 // How it came depends on the thread's pace: the run's
                 // outputs do not carry it.
                 eprintln!(
@@ -6196,6 +6245,7 @@ impl Walker {
                         (g, how)
                     }
                 };
+                let how = format!("{how}{}", ahead_parts(a));
                 eprintln!("play: build ahead: square {sq:?} at {:.3} s {how}", self.t);
                 got.transpose()?
             }
@@ -6265,9 +6315,30 @@ impl Walker {
     /// changes no outcome: the world is the one a build at the crossing
     /// gives, and nothing the run writes counts these asks.
     fn ask_ride_doors_ahead(&mut self, run: &View<'_, '_>) -> Result<(), String> {
-        let riding = std::mem::take(&mut self.riding);
+        let mut riding = std::mem::take(&mut self.riding);
         let door = self.elevator_options.as_ref().is_some_and(|o| o.door);
-        if !self.opts.build_ahead || !door || riding.is_empty() {
+        if !self.opts.build_ahead || !door {
+            return Ok(());
+        }
+        // W2c: a platform near the walker in an interior, asked while the
+        // thread has nothing else asked ([`RIDE_AHEAD_NEAR`]).
+        let carrying = riding.len();
+        let idle = self.ahead.as_mut().is_none_or(|a| a.idle());
+        if let (true, Some(space), Some(c)) = (idle, &self.space, &self.character) {
+            if run.store.signature(space) == Some(*b"CELL") {
+                for (i, e) in self.elevators.iter().enumerate() {
+                    if e.space != *space || riding.contains(&i) {
+                        continue;
+                    }
+                    if e.bounds()
+                        .is_some_and(|b| box_ground_distance(b, c.feet) <= RIDE_AHEAD_NEAR)
+                    {
+                        riding.push(i);
+                    }
+                }
+            }
+        }
+        if riding.is_empty() {
             return Ok(());
         }
         let onward = self
@@ -6289,7 +6360,8 @@ impl Walker {
         };
         let options = self.world_options();
         let mut wanted: Vec<AheadKey> = Vec::new();
-        for i in riding {
+        let mut near: Vec<AheadKey> = Vec::new();
+        for (n, i) in riding.into_iter().enumerate() {
             let Some(bounds) = self.elevators.get(i).and_then(|e| e.bounds()) else {
                 continue;
             };
@@ -6307,6 +6379,9 @@ impl Walker {
                         .any(|(c, o, _)| *c == d.space && *o == options),
                 };
                 if !kept && !wanted.contains(&k) {
+                    if n >= carrying {
+                        near.push(k.clone());
+                    }
                     wanted.push(k);
                 }
             }
@@ -6323,7 +6398,8 @@ impl Walker {
                 // built on the thread's pace.
                 if !a.asked(&k) {
                     eprintln!(
-                        "play: build ahead: a ride carries the walker at {t:.3} s: the world beyond its load door into {} at square {:?} asked",
+                        "play: build ahead: a ride {} the walker at {t:.3} s: the world beyond its load door into {} at square {:?} asked",
+                        if near.contains(&k) { "near" } else { "carries" },
                         fo4_vm::bind::record_key(&k.0),
                         k.1
                     );
@@ -6351,12 +6427,7 @@ impl Walker {
                     serve(&mut |k: &AheadKey| -> Result<crate::world::Built, String> {
                         let o = opened.as_ref().map_err(Clone::clone)?;
                         let (store, vfs) = (&*o.store, &*o.vfs);
-                        let side = crate::world::CELL_SIZE;
-                        let middle = [
-                            (f64::from(k.1[0]) + 0.5) * side,
-                            (f64::from(k.1[1]) + 0.5) * side,
-                            0.0,
-                        ];
+                        let middle = crate::world::square_middle(k.1);
                         let b = Budget::new(m.limits.max_memory);
                         let cell = crate::world::start_cell(store, &k.0, middle, &b)
                             .map_err(|e| e.to_string())?;
@@ -6662,6 +6733,22 @@ impl Driver for Walker {
     }
 }
 
+/// What a hand-over of the build-ahead thread adds to its line (W2c, on the
+/// error stream only: the thread's pace, never an output): the wall seconds
+/// from the ask to the hand-over and the build's own on the thread.
+fn ahead_parts<K, T>(a: &crate::ahead::Ahead<K, T>) -> String
+where
+    K: PartialEq + Clone + Send + 'static,
+    T: Send + 'static,
+{
+    match (a.last_asked, a.last_seconds) {
+        (Some(asked), Some(build)) => {
+            format!(" (asked {asked:.2} s before, its build {build:.2} s on the thread)")
+        }
+        (None, Some(build)) => format!(" (its build {build:.2} s on the thread)"),
+        _ => String::new(),
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -9218,6 +9305,64 @@ mod tests {
             };
             let (_, _, fell) = w.keys_walk_from_falls(feet, &legs).unwrap();
             assert_eq!(fell, None, "{g:?}");
+        }
+    }
+
+    /// W2c: the distance on the ground from a point to a platform's box
+    /// (0 over or under it), which decides a ride near enough to ask the
+    /// world beyond its load doors ahead; a square's middle lies in it.
+    #[test]
+    fn a_box_is_near_by_its_ground_distance() {
+        let b = ([0.0, 0.0, 0.0], [100.0, 50.0, 10.0]);
+        assert_eq!(box_ground_distance(b, [50.0, 25.0, -500.0]), 0.0);
+        assert_eq!(box_ground_distance(b, [130.0, 25.0, 5.0]), 30.0);
+        assert_eq!(box_ground_distance(b, [-30.0, 90.0, 5.0]), 50.0);
+        for sq in [[0, 0], [-22, 22], [-23, -1], [5, -7]] {
+            assert_eq!(crate::world::square(crate::world::square_middle(sq)), sq);
+        }
+    }
+
+    /// W2c: the cue's straight walk ([`Walker::walks_to`]) begun and
+    /// walked a few ticks at a time answers as the walk made at once, on
+    /// the deck and off it, behind the wall and in the open.
+    #[test]
+    fn a_walk_to_a_point_in_steps_answers_as_one_walk() {
+        for (x0, half, wall) in [(-1000.0, 100.0, false), (-1000.0, 100.0, true)] {
+            let w = decked(x0, half, wall);
+            let feet = w.character.as_ref().unwrap().feet;
+            let mut seen = std::collections::BTreeSet::new();
+            for to in [
+                [feet[0] + 300.0, feet[1], feet[2]],
+                [feet[0] - 600.0, feet[1] + 200.0, 0.0],
+                [feet[0], feet[1] + 900.0, 0.0],
+                [feet[0] + 1500.0, feet[1] - 300.0, 0.0],
+            ] {
+                let whole = w.walks_to(to);
+                seen.insert(whole);
+                for most in [1, 3, 7, 50, u64::MAX] {
+                    let mut k = w.walks_to_begin(to).unwrap();
+                    let mut calls = 0;
+                    let got = loop {
+                        calls += 1;
+                        if let Some(x) = w.walks_to_on(&mut k, most) {
+                            break Some(x);
+                        }
+                        assert!(calls < 100_000);
+                    };
+                    assert_eq!(got, whole, "{x0} {wall} {to:?} {most}");
+                    assert_eq!(w.walks_to_on(&mut k, 0), whole);
+                    if most == 1 && k.walked() > 1 {
+                        assert!(
+                            calls > 1,
+                            "a walk of one tick at a time takes several calls"
+                        );
+                    }
+                }
+            }
+            assert!(seen.contains(&Some(true)), "{seen:?}");
+            if wall {
+                assert!(seen.contains(&Some(false)), "{seen:?}");
+            }
         }
     }
 

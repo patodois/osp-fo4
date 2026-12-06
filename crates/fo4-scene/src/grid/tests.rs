@@ -186,6 +186,35 @@ fn neighbours_are_found_by_grid_in_the_same_world() {
 }
 
 #[test]
+fn a_cells_grid_is_read_once_and_kept_by_the_store() {
+    let f = fixture();
+    let b = budget();
+    let store = Store::open(&f.manifest, &b).unwrap();
+    assert_eq!(store.kept_cell_grids(), 0);
+    let first = around(&store, &key(0x810), 2, &b).unwrap();
+    // The centre and the six other exterior cells; nothing for the interior.
+    assert_eq!(store.kept_cell_grids(), 7);
+    assert_eq!(store.kept_cell_grid(&key(0x870)), Some(Some([5, 5])));
+    assert_eq!(store.kept_cell_grid(&key(0x8a0)), None);
+    assert_eq!(grid_of(&store, &key(0x8a0), &b).unwrap(), None);
+    assert_eq!(store.kept_cell_grids(), 7);
+    // Kept answers give the same search.
+    let again = around(&store, &key(0x810), 2, &b).unwrap();
+    assert_eq!(format!("{first:?}"), format!("{again:?}"));
+    assert_eq!(store.kept_cell_grids(), 7);
+    let g = world_grid(&store, &key(0x810), &b).unwrap();
+    assert_eq!(g.cells_scanned, 6);
+    assert_eq!(g.at([-1, 0]), (None, "ambiguous_grid"));
+    // A kept answer is what the record says, not a fresh read: a kept
+    // square stands even under a budget too small to read the cell.
+    let none = Budget::new(0);
+    assert_eq!(grid_of(&store, &key(0x820), &none).unwrap(), Some([1, 0]));
+    let fresh = Store::open(&f.manifest, &b).unwrap();
+    assert!(grid_of(&fresh, &key(0x820), &none).is_err());
+    assert_eq!(fresh.kept_cell_grids(), 0);
+}
+
+#[test]
 fn the_scene_takes_the_references_of_every_cell_around() {
     let f = fixture();
     let b = budget();

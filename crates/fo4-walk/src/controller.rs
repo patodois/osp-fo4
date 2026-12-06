@@ -191,6 +191,219 @@ pub struct WalkProbe {
     pub feet: V3,
     pub wall: Option<Ground>,
 }
+
+/// A probe walk ([`Character::walk_toward_falls`]) walked a number of ticks
+/// at a time: [`WalkSteps::on`] goes on from where the last call stopped,
+/// so a walk spread over several calls ends where and as the walk made at
+/// once does (it is the same code: `walk_toward_falls` walks one of these
+/// to its end).
+#[derive(Debug, Clone)]
+pub struct WalkSteps {
+    c: Character,
+    from: V3,
+    dir: [f64; 2],
+    len: f64,
+    reach: f64,
+    input: Input,
+    floor: f64,
+    slide: f64,
+    fall: f64,
+    /// The walk's ticks, and those walked.
+    limit: u64,
+    walked: u64,
+    aloft: Option<f64>,
+    /// Reached in the air with a fall limit: the height the feet left the
+    /// ground at and the ticks of letting them come down.
+    landing: Option<(f64, u64)>,
+    out: WalkProbe,
+    done: bool,
+}
+
+impl WalkSteps {
+    /// The walk of `c` toward `to` begun (`c` set to the probe's tick, at
+    /// rest), nothing walked yet.
+    fn begin(mut c: Character, to: V3, slide: f64, fall: f64) -> Self {
+        // A tick moves the copy at most half a radius: a longer move
+        // raised by the step height crosses more than one riser of a
+        // flight of steps and is refused where the walker, at its own
+        // tick, climbs (porch steps of 8 units).
+        let speed = c.params.run_speed.max(c.params.walk_speed);
+        let tick = if speed > 0.0 && c.params.radius > 0.0 {
+            WALK_PROBE_TICK.min(0.5 * c.params.radius / speed)
+        } else {
+            WALK_PROBE_TICK
+        };
+        c.settings.tick = tick;
+        c.clock.reset();
+        c.velocity = [0.0; 3];
+        let from = c.feet;
+        let d = [to[0] - from[0], to[1] - from[1]];
+        let len = d[0].hypot(d[1]);
+        let reach = 0.5 * c.params.radius;
+        let mut out = WalkProbe {
+            reached: false,
+            stop: None,
+            feet: from,
+            wall: None,
+        };
+        let floor = from[2].min(to[2]) - c.params.height;
+        let mut steps = Self {
+            from,
+            dir: [0.0, 0.0],
+            len,
+            reach,
+            input: Input::default(),
+            floor,
+            slide,
+            fall,
+            limit: 0,
+            walked: 0,
+            aloft: None,
+            landing: None,
+            out,
+            done: false,
+            c,
+        };
+        if len <= reach {
+            out.reached = true;
+            steps.out = out;
+            steps.done = true;
+            return steps;
+        }
+        let dir = [d[0] / len, d[1] / len];
+        let heading = dir[1].atan2(dir[0]);
+        steps.dir = dir;
+        steps.input = Input {
+            forward: 1.0,
+            right: 0.0,
+            heading,
+            run: true,
+        };
+        let per_tick = speed * tick;
+        if per_tick.is_nan() || per_tick <= 0.0 {
+            out.stop = Some(ProbeStop::Blocked);
+            steps.out = out;
+            steps.done = true;
+            return steps;
+        }
+        // Twice the flat walk's ticks and WALK_PROBE_SLACK_TICKS more: a
+        // copy that begins in the air falls before it walks, one that
+        // steps or slides loses ticks; eight ticks over the flat walk
+        // refused legs the character walks (the 37th A's hillside).
+        let ticks = (WALK_PROBE_LEG_TIMES * len / per_tick).ceil() as u64 + WALK_PROBE_SLACK_TICKS;
+        // As far as WALK_PROBE_MAX_TICKS ticks of WALK_PROBE_TICK go.
+        let most = (WALK_PROBE_MAX_TICKS as f64 * WALK_PROBE_TICK / tick).ceil() as u64;
+        steps.limit = ticks.min(most);
+        steps
+    }
+
+    /// Walks on by at most `most` ticks (the walk's own, then those of
+    /// letting a copy that reached in the air come down): where the walk
+    /// ended once it has, `None` while it goes on.
+    pub fn on<W: Space + ?Sized>(&mut self, world: &W, most: u64) -> Option<WalkProbe> {
+        if self.done {
+            return Some(self.out);
+        }
+        let mut left = most;
+        let c = &mut self.c;
+        let out = &mut self.out;
+        if self.landing.is_none() {
+            while self.walked < self.limit {
+                if left == 0 {
+                    return None;
+                }
+                left -= 1;
+                self.walked += 1;
+                let z0 = c.feet[2];
+                let s = c.tick(world, self.input);
+                out.feet = s.feet;
+                let rel = [s.feet[0] - self.from[0], s.feet[1] - self.from[1]];
+                let off = (rel[0] * self.dir[1] - rel[1] * self.dir[0]).abs();
+                if s.grounded {
+                    self.aloft = None;
+                } else if self.aloft.is_none() {
+                    self.aloft = Some(z0);
+                }
+                let fell = self.aloft.is_some_and(|z| z - s.feet[2] > self.fall);
+                let stop = if s.blocked {
+                    Some(ProbeStop::Blocked)
+                } else if off > self.slide {
+                    Some(ProbeStop::Slid)
+                } else if s.feet[2] < self.floor || fell {
+                    Some(ProbeStop::Dropped)
+                } else {
+                    None
+                };
+                if stop.is_some() {
+                    out.stop = stop;
+                    out.wall = s.wall;
+                    self.done = true;
+                    return Some(*out);
+                }
+                // Reached: as far along the line as the target, less the
+                // reach (a tick may step past it).
+                if rel[0] * self.dir[0] + rel[1] * self.dir[1] >= self.len - self.reach {
+                    // Reached in the air with a fall limit: let it come
+                    // down first (no key), the fall still counted.
+                    match (self.aloft, self.fall.is_finite()) {
+                        (Some(z), true) => {
+                            self.landing = Some((z, 0));
+                            break;
+                        }
+                        _ => {
+                            out.reached = true;
+                            self.done = true;
+                            return Some(*out);
+                        }
+                    }
+                }
+            }
+            if self.landing.is_none() {
+                out.stop = Some(ProbeStop::TooFar);
+                self.done = true;
+                return Some(*out);
+            }
+        }
+        if let Some((z, n)) = self.landing.as_mut() {
+            let still = Input {
+                forward: 0.0,
+                ..self.input
+            };
+            while *n < WALK_PROBE_SLACK_TICKS * 4 {
+                if left == 0 {
+                    return None;
+                }
+                left -= 1;
+                *n += 1;
+                let s = c.tick(world, still);
+                out.feet = s.feet;
+                if *z - s.feet[2] > self.fall {
+                    out.stop = Some(ProbeStop::Dropped);
+                    out.wall = s.wall;
+                    self.done = true;
+                    return Some(*out);
+                }
+                if s.grounded {
+                    break;
+                }
+            }
+            out.reached = true;
+            self.done = true;
+            return Some(*out);
+        }
+        None
+    }
+
+    /// The ticks walked so far (the walk's own).
+    pub fn walked(&self) -> u64 {
+        self.walked
+    }
+
+    #[cfg(test)]
+    pub(crate) fn begin_for_tests(c: Character, to: V3, slide: f64, fall: f64) -> Self {
+        Self::begin(c, to, slide, fall)
+    }
+}
 /// Most ticks one [`Character::step`] runs; a longer frame drops the rest.
 pub const MAX_TICKS_PER_STEP: u32 = 30;
 
@@ -668,111 +881,22 @@ impl Character {
         slide: f64,
         fall: f64,
     ) -> WalkProbe {
-        let c = self;
-        let mut aloft: Option<f64> = None;
-        // A tick moves the copy at most half a radius: a longer move
-        // raised by the step height crosses more than one riser of a
-        // flight of steps and is refused where the walker, at its own
-        // tick, climbs (porch steps of 8 units).
-        let speed = c.params.run_speed.max(c.params.walk_speed);
-        let tick = if speed > 0.0 && c.params.radius > 0.0 {
-            WALK_PROBE_TICK.min(0.5 * c.params.radius / speed)
-        } else {
-            WALK_PROBE_TICK
-        };
-        c.settings.tick = tick;
-        c.clock.reset();
-        c.velocity = [0.0; 3];
-        let from = c.feet;
-        let d = [to[0] - from[0], to[1] - from[1]];
-        let len = d[0].hypot(d[1]);
-        let reach = 0.5 * c.params.radius;
-        let mut out = WalkProbe {
-            reached: false,
-            stop: None,
-            feet: from,
-            wall: None,
-        };
-        if len <= reach {
-            out.reached = true;
-            return out;
-        }
-        let dir = [d[0] / len, d[1] / len];
-        let heading = dir[1].atan2(dir[0]);
-        let input = Input {
-            forward: 1.0,
-            right: 0.0,
-            heading,
-            run: true,
-        };
-        let per_tick = speed * tick;
-        if per_tick.is_nan() || per_tick <= 0.0 {
-            out.stop = Some(ProbeStop::Blocked);
-            return out;
-        }
-        let floor = from[2].min(to[2]) - c.params.height;
-        // Twice the flat walk's ticks and WALK_PROBE_SLACK_TICKS more: a
-        // copy that begins in the air falls before it walks, one that
-        // steps or slides loses ticks; eight ticks over the flat walk
-        // refused legs the character walks (the 37th A's hillside).
-        let ticks = (WALK_PROBE_LEG_TIMES * len / per_tick).ceil() as u64 + WALK_PROBE_SLACK_TICKS;
-        // As far as WALK_PROBE_MAX_TICKS ticks of WALK_PROBE_TICK go.
-        let most = (WALK_PROBE_MAX_TICKS as f64 * WALK_PROBE_TICK / tick).ceil() as u64;
-        for _ in 0..ticks.min(most) {
-            let z0 = c.feet[2];
-            let s = c.tick(world, input);
-            out.feet = s.feet;
-            let rel = [s.feet[0] - from[0], s.feet[1] - from[1]];
-            let off = (rel[0] * dir[1] - rel[1] * dir[0]).abs();
-            if s.grounded {
-                aloft = None;
-            } else if aloft.is_none() {
-                aloft = Some(z0);
+        let mut steps = WalkSteps::begin(self.clone(), to, slide, fall);
+        let out = loop {
+            if let Some(out) = steps.on(world, u64::MAX) {
+                break out;
             }
-            let fell = aloft.is_some_and(|z| z - s.feet[2] > fall);
-            let stop = if s.blocked {
-                Some(ProbeStop::Blocked)
-            } else if off > slide {
-                Some(ProbeStop::Slid)
-            } else if s.feet[2] < floor || fell {
-                Some(ProbeStop::Dropped)
-            } else {
-                None
-            };
-            if stop.is_some() {
-                out.stop = stop;
-                out.wall = s.wall;
-                return out;
-            }
-            // Reached: as far along the line as the target, less the
-            // reach (a tick may step past it).
-            if rel[0] * dir[0] + rel[1] * dir[1] >= len - reach {
-                // Reached in the air with a fall limit: let it come down
-                // first (no key), the fall still counted.
-                if let (Some(z), true) = (aloft, fall.is_finite()) {
-                    let still = Input {
-                        forward: 0.0,
-                        ..input
-                    };
-                    for _ in 0..WALK_PROBE_SLACK_TICKS * 4 {
-                        let s = c.tick(world, still);
-                        out.feet = s.feet;
-                        if z - s.feet[2] > fall {
-                            out.stop = Some(ProbeStop::Dropped);
-                            out.wall = s.wall;
-                            return out;
-                        }
-                        if s.grounded {
-                            break;
-                        }
-                    }
-                }
-                out.reached = true;
-                return out;
-            }
-        }
-        out.stop = Some(ProbeStop::TooFar);
+        };
+        *self = steps.c;
         out
+    }
+
+    /// [`Character::walks_to`]'s walk begun on a copy, to be walked a
+    /// number of ticks at a time ([`WalkSteps::on`]): the same answer as
+    /// `walks_to` for the same world, for a caller that must not spend the
+    /// whole walk at once (a viewer's cue, since W2c).
+    pub fn walks_to_steps(&self, to: V3) -> WalkSteps {
+        WalkSteps::begin(self.clone(), to, self.params.radius, f64::INFINITY)
     }
 
     /// Ticks without input until the character is on the ground and has not

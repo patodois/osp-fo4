@@ -381,6 +381,20 @@ hold a second cell in memory on an 8 GB machine). The start: the run's thread sa
 slice (`play::start_line`), and the loading title says up to five minutes on a small machine (the keys came 4 min 23
 to 29 s after launch). Next: a window session on Windows with these (the vault exit, the ride up, the street).
 
+Windows W2c (W2b's window sessions on that machine, worked headless on the Mac). The go-back cue held the play clock
+111 s on the prewar street (and 108 s while saving): its sight walks toward points 3,000 to 4,800 units away, up to
+25 a look, 0.7 to 1.9 s each on the Mac; they are now walked a few ticks a slice, kept per look, and none beyond the
+cue's reach (spec/play.md, The go-back cue's sight walks bounded): headless from Y's record, 2 cue slices of 27 s
+to none. The ride up's 41 s crossing: the walker waited 15.7 s for the surface's build asked at the ride's start, then
+the window loaded the cell 24 s (16 s finding its neighbours) while the run read the timeline 5 s; the build is now
+asked when a platform is near in an interior, the window told the cell during any wait, and the worldspace's
+cells' grid squares kept by the store (spec/play.md, The ride's world asked earlier): headless, finished 19 s before
+the crossing. The start: the alias matcher's index read with each plugin checked once (spec/play.md, The run's
+start reads), 7.2 s to 4.2 s on the Mac. The street's long frames change 307 meshes: the cast's skinned meshes,
+posed and written every frame the play clock moves (needed while their clips play; every street frame does it, the
+long ones too). Open: drawing the next cell ahead (about 310 MiB more on an 8 GB machine). Next: a window session on
+Windows with these.
+
 Jump to a situation (a test aid, never game behaviour): a situation file (`fo4-play`, `situation`;
 `--play-situation` in `play_run` and the window; `play.ps1 -Situation`; spec/play.md, Jumping to a situation) names a
 start, forced stages, items, actor values, a level, placed actors and more, and expands into the run's switches

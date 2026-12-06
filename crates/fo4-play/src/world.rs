@@ -481,6 +481,16 @@ pub fn start_cell(store: &Store, space: &FormKey, pos: [f64; 3], b: &Budget) -> 
     }
 }
 
+/// The middle of an exterior grid square, on the ground plane (where the
+/// build-ahead thread finds a square's cell, [`start_cell`]).
+pub fn square_middle(sq: [i32; 2]) -> [f64; 3] {
+    [
+        (f64::from(sq[0]) + 0.5) * CELL_SIZE,
+        (f64::from(sq[1]) + 0.5) * CELL_SIZE,
+        0.0,
+    ]
+}
+
 /// The exterior grid square holding a position.
 pub fn square(p: [f64; 3]) -> [i32; 2] {
     [

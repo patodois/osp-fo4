@@ -12,9 +12,9 @@
 //! run is the same with and without it, however fast the thread was.
 use std::sync::mpsc::{channel, Receiver, Sender};
 
-/// What a build gives back: the round it was asked in, the request and its
-/// result.
-type Done<K, T> = (u64, K, Result<T, String>);
+/// What a build gives back: the round it was asked in, the request, its
+/// result and the wall seconds the build took on the thread.
+type Done<K, T> = (u64, K, Result<T, String>, f64);
 
 /// What the thread tells: a build begun, a build done.
 enum Told<K, T> {
@@ -48,8 +48,15 @@ pub struct Ahead<K, T> {
     round: u64,
     /// Requests of this round not answered yet.
     asked: Vec<K>,
-    /// Answers of this round not taken yet.
-    done: Vec<(K, Result<T, String>)>,
+    /// Answers of this round not taken yet, with their builds' seconds.
+    done: Vec<(K, Result<T, String>, f64)>,
+    /// The wall seconds the build last handed over took on the thread
+    /// (W2c: said with the hand-over; the thread's pace, never an output).
+    pub last_seconds: Option<f64>,
+    /// When each request of this round was asked, and the wall seconds
+    /// from the ask to the last hand-over (W2c, as `last_seconds`).
+    asked_at: Vec<(K, std::time::Instant)>,
+    pub last_asked: Option<f64>,
     thread: Option<std::thread::JoinHandle<()>>,
     /// Builds asked, answers taken finished, answers waited for.
     pub counts: [u64; 3],
@@ -105,7 +112,7 @@ where
                         let newest = queue.iter().map(|r| r.0).max().unwrap_or(0);
                         while let Some(i) = queue.iter().position(|r| r.0 < newest) {
                             if let Some((round, k)) = queue.remove(i) {
-                                let skipped = Told::Done((round, k, Err(SKIPPED.into())));
+                                let skipped = Told::Done((round, k, Err(SKIPPED.into()), 0.0));
                                 if answers.send(skipped).is_err() {
                                     return;
                                 }
@@ -117,8 +124,10 @@ where
                         if answers.send(Told::Begun(round, k.clone())).is_err() {
                             return;
                         }
+                        let began = std::time::Instant::now();
                         let r = build(&k);
-                        if answers.send(Told::Done((round, k, r))).is_err() {
+                        let took = began.elapsed().as_secs_f64();
+                        if answers.send(Told::Done((round, k, r, took))).is_err() {
                             return;
                         }
                     }
@@ -135,6 +144,9 @@ where
             done: Vec::new(),
             thread: Some(thread),
             counts: [0; 3],
+            last_seconds: None,
+            asked_at: Vec::new(),
+            last_asked: None,
         })
     }
 
@@ -146,7 +158,7 @@ where
                     self.begun = Some(k);
                 }
             }
-            Told::Done((round, k, r)) => {
+            Told::Done((round, k, r, took)) => {
                 if round != self.round {
                     return;
                 }
@@ -156,7 +168,7 @@ where
                 if let Some(i) = self.asked.iter().position(|a| *a == k) {
                     self.asked.remove(i);
                 }
-                self.done.push((k, r));
+                self.done.push((k, r, took));
             }
         }
     }
@@ -175,6 +187,7 @@ where
         }
         if let Some(to) = &self.to {
             if to.send((self.round, k.clone())).is_ok() {
+                self.asked_at.push((k.clone(), std::time::Instant::now()));
                 self.asked.push(k);
                 self.counts[0] += 1;
             }
@@ -187,6 +200,13 @@ where
     pub fn asked(&mut self, k: &K) -> bool {
         self.poll();
         self.asked.contains(k) || self.done.iter().any(|d| d.0 == *k)
+    }
+
+    /// Whether nothing of this round is asked and unanswered (W2c: an ask
+    /// made only when it can delay no other build).
+    pub fn idle(&mut self) -> bool {
+        self.poll();
+        self.asked.is_empty()
     }
 
     /// Whether the answer for `k` has arrived.
@@ -202,15 +222,24 @@ where
     /// every other request and answer of it is dropped.
     pub fn take(&mut self, k: &K) -> Option<Result<T, String>> {
         self.poll();
+        self.last_seconds = None;
+        self.last_asked = self
+            .asked_at
+            .iter()
+            .find(|a| a.0 == *k)
+            .map(|a| a.1.elapsed().as_secs_f64());
         let got = if let Some(i) = self.done.iter().position(|d| d.0 == *k) {
             self.counts[1] += 1;
-            Some(self.done.swap_remove(i).1)
+            let (_, r, took) = self.done.swap_remove(i);
+            self.last_seconds = Some(took);
+            Some(r)
         } else if self.begun.as_ref() == Some(k) {
             let mut got = None;
             while let Ok(told) = self.from.recv() {
                 match told {
-                    Told::Done((round, d, r)) if round == self.round && d == *k => {
+                    Told::Done((round, d, r, took)) if round == self.round && d == *k => {
                         got = Some(r);
+                        self.last_seconds = Some(took);
                         break;
                     }
                     other => self.keep(other),
@@ -244,8 +273,9 @@ where
         let mut got = None;
         while let Ok(told) = self.from.recv() {
             match told {
-                Told::Done((round, d, r)) if round == self.round && d == *k => {
+                Told::Done((round, d, r, took)) if round == self.round && d == *k => {
                     got = Some(r);
+                    self.last_seconds = Some(took);
                     break;
                 }
                 _ => {}
@@ -262,6 +292,7 @@ where
     fn end_round(&mut self) {
         self.round += 1;
         self.asked.clear();
+        self.asked_at.clear();
         self.done.clear();
         self.begun = None;
     }
@@ -299,6 +330,34 @@ mod tests {
         )
         .map_err(|e| e.to_string())?;
         Ok(w)
+    }
+
+    /// W2c: a hand-over says how long its build took on the thread and how
+    /// long before it was asked; a build in place (never asked) says none.
+    #[test]
+    fn a_hand_over_says_its_builds_seconds() {
+        let mut a: Ahead<[i32; 2], World> = Ahead::spawn(|| {
+            |k: &[i32; 2]| {
+                std::thread::sleep(std::time::Duration::from_millis(30));
+                square_world(k)
+            }
+        })
+        .unwrap();
+        assert!(a.idle());
+        a.ask([1, 0]);
+        assert!(!a.idle() || a.ready(&[1, 0]));
+        while !a.ready(&[1, 0]) {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        // Answered: nothing asked is left unanswered.
+        assert!(a.idle());
+        assert!(a.take(&[1, 0]).is_some_and(|r| r.is_ok()));
+        let (asked, build) = (a.last_asked.unwrap(), a.last_seconds.unwrap());
+        assert!(build >= 0.03 && asked >= build, "{asked} {build}");
+        assert!(a.take(&[2, 0]).is_none());
+        assert_eq!((a.last_asked, a.last_seconds), (None, None));
+        assert!(a.build_waiting(&[2, 0]).is_some_and(|r| r.is_ok()));
+        assert!(a.last_seconds.is_some_and(|x| x >= 0.03));
     }
 
     /// The handover: a world asked ahead comes back whole, built on the

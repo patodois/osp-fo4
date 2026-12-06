@@ -1897,6 +1897,8 @@ mod enabled {
         /// The use cue's last account in the window's log (a report: why
         /// it names a target or none), printed at each change.
         use_why: String,
+        /// The go-back cue's sight walks of its place's look (since W2c).
+        cue_look: CueLook,
         /// The progress second whose stall was last reported.
         stall_said: f64,
         /// The end of the last slice handed to the run: the input's clock
@@ -2897,6 +2899,111 @@ mod enabled {
     /// bound on the work of one look).
     pub const CUE_SIGHT_TRIES: usize = 24;
 
+    /// The wall time the go-back cue's sight walks may take in one slice of
+    /// the run's thread (viewer policy, since W2c): past it a walk not
+    /// ended waits for the next slice. On the prewar street by the platform
+    /// ramp one cue asked 25 walks ([`fo4_play::walker::Walker::walks_to`])
+    /// of up to 1.9 s each on the Mac, 27 s in all (111 s on the two-core
+    /// machine), and the play clock stood meanwhile.
+    pub const CUE_WALK_SECONDS: f64 = 0.02;
+    /// The ticks a sight walk is walked between looks at the clock; at
+    /// least these are walked in a slice, so every walk ends.
+    pub const CUE_WALK_TICKS: u64 = 4;
+    /// The farthest point (game units on the ground from the feet) the cue
+    /// walks to for a sight line (viewer policy, since W2c): no farther
+    /// than the farthest place it names ([`CUE_REACH`]); a point beyond is
+    /// not in sight. The street's walks of 3,000 to 4,800 units took 0.7
+    /// to 1.9 s each and none got there.
+    pub const CUE_SIGHT_REACH: f64 = CUE_REACH;
+    /// Feet within this (game units) of where a look began keep its
+    /// answers (viewer policy, since W2c: as the drop words keep theirs,
+    /// `fo4_play::words::EDGE_AGAIN`); farther, the look begins again.
+    pub const CUE_LOOK_AGAIN: f64 = 32.0;
+    /// A point asked within this (game units) of one a look answered takes
+    /// its answer (the place's nearest point moves with the feet).
+    pub const CUE_ASK_NEAR: f64 = 8.0;
+
+    /// The go-back cue's sight walks of one look (viewer policy, since
+    /// W2c): for one place, from one start of the feet, in one walking
+    /// world (the walker's token, `Walker::walks_token`), the points
+    /// answered, the walk begun and not ended, and whether this slice's
+    /// pass left a point unanswered.
+    #[derive(Default)]
+    pub struct CueLook {
+        key: String,
+        feet: [f64; 3],
+        token: u64,
+        answers: Vec<([f64; 3], bool)>,
+        open: Option<([f64; 3], fo4_walk::controller::WalkSteps)>,
+        /// A point went unanswered in this pass: the look is not done.
+        pub pending: bool,
+    }
+
+    impl CueLook {
+        /// A slice's pass for the place `key` from `feet` in the walking
+        /// world `token`: the look begins again when the place or the
+        /// world changed or the feet moved more than [`CUE_LOOK_AGAIN`].
+        pub fn pass(&mut self, key: &str, feet: [f64; 3], token: u64) {
+            let moved = (feet[0] - self.feet[0]).hypot(feet[1] - self.feet[1]) > CUE_LOOK_AGAIN
+                || (feet[2] - self.feet[2]).abs() > CUE_LOOK_AGAIN;
+            if key != self.key || token != self.token || moved {
+                *self = CueLook {
+                    key: key.to_string(),
+                    feet,
+                    token,
+                    ..CueLook::default()
+                };
+            }
+            self.pending = false;
+        }
+
+        /// Whether the walker's body walks straight from `feet` to `p`
+        /// ([`fo4_play::walker::Walker::walks_to`]) as far as this pass
+        /// may ask: a point beyond [`CUE_SIGHT_REACH`] is not walked
+        /// (`Some(false)`); one answered (within [`CUE_ASK_NEAR`]) takes
+        /// its answer; else, unless a point already went unanswered in this
+        /// pass, its walk is walked on [`CUE_WALK_TICKS`] ticks at a time
+        /// until it ends or [`CUE_WALK_SECONDS`] since `began` have passed.
+        /// `None` while the walk goes on ([`CueLook::pending`] set) or
+        /// before the walker stands.
+        pub fn ask(
+            &mut self,
+            walker: &fo4_play::walker::Walker,
+            feet: [f64; 3],
+            p: [f64; 3],
+            began: std::time::Instant,
+        ) -> Option<bool> {
+            if (p[0] - feet[0]).hypot(p[1] - feet[1]) > CUE_SIGHT_REACH {
+                return Some(false);
+            }
+            let near = |a: &[f64; 3]| {
+                (a[0] - p[0]).hypot(a[1] - p[1]) <= CUE_ASK_NEAR
+                    && (a[2] - p[2]).abs() <= CUE_ASK_NEAR
+            };
+            if let Some((_, x)) = self.answers.iter().find(|(a, _)| near(a)) {
+                return Some(*x);
+            }
+            if self.pending {
+                return None;
+            }
+            let mut steps = match self.open.take() {
+                Some((a, w)) if near(&a) => w,
+                _ => walker.walks_to_begin(p)?,
+            };
+            loop {
+                if let Some(x) = walker.walks_to_on(&mut steps, CUE_WALK_TICKS) {
+                    self.answers.push((p, x));
+                    return Some(x);
+                }
+                if began.elapsed().as_secs_f64() >= CUE_WALK_SECONDS {
+                    self.open = Some((p, steps));
+                    self.pending = true;
+                    return None;
+                }
+            }
+        }
+    }
+
     /// The cue when the walker can see ahead (viewer policy): `to` is the
     /// place's nearest point, `way` the way back [`cue_way`] gives (from
     /// the feet to the place), `seen` whether the straight line from the
@@ -2913,7 +3020,7 @@ mod enabled {
         feet: [f64; 3],
         to: [f64; 3],
         way: &[[f64; 3]],
-        seen: impl Fn([f64; 3]) -> bool,
+        mut seen: impl FnMut([f64; 3]) -> bool,
     ) -> ([f64; 3], f64, bool) {
         let flat = |a: [f64; 3], b: [f64; 3]| (b[0] - a[0]).hypot(b[1] - a[1]);
         if seen(to) {
@@ -4026,6 +4133,12 @@ mod enabled {
                                 // Along the walker's own trail when it
                                 // passed the place in this space.
                                 let log = self.log.borrow();
+                                let walker = &self.walker;
+                                // The sight walks of this place's look,
+                                // a few ticks a slice (since W2c).
+                                let look = &mut self.cue_look;
+                                look.pass(&key, f, walker.walks_token());
+                                let began = std::time::Instant::now();
                                 let line = match cue_way(&log.track, &space, f, |p| v.contains(p)) {
                                     Some(way) => {
                                         // Straight at the place, or at the
@@ -4034,14 +4147,16 @@ mod enabled {
                                         // line there (a sight line at eye
                                         // height passed over a bookcase in
                                         // the 21st session).
-                                        let walker = &self.walker;
-                                        let seen = |p: [f64; 3]| walker.walks_to(p) == Some(true);
-                                        let (aim, len, open) = cue_sighted(f, to, &way, seen);
+                                        let mut seen =
+                                            |p: [f64; 3]| look.ask(walker, f, p, began) == Some(true);
+                                        let (aim, len, open) = cue_sighted(f, to, &way, &mut seen);
+                                        let sighting = look.pending;
                                         // How the cue was found, for the
                                         // watch only (after a second tab).
                                         let how = match (open, aim == to) {
                                             (true, true) => "walked to the place",
                                             (true, false) => "walked to the way's point",
+                                            _ if sighting => "along the way (its sight walks go on)",
                                             _ => "along the way",
                                         };
                                         // The way's first point and
@@ -4051,7 +4166,11 @@ mod enabled {
                                                 ", first ({:.0}, {:.0}) {}",
                                                 p[0],
                                                 p[1],
-                                                if seen(*p) { "walked" } else { "not walked" }
+                                                match look.ask(walker, f, *p, began) {
+                                                    Some(true) => "walked",
+                                                    None if look.pending => "not walked yet",
+                                                    _ => "not walked",
+                                                }
                                             )
                                         });
                                         let how = format!(
@@ -4068,10 +4187,14 @@ mod enabled {
                                     // straight line, said to be no way
                                     // when the walker's body does not
                                     // walk it.
-                                    None => match self.walker.walks_to(to) {
+                                    None => match look.ask(walker, f, to, began) {
                                         Some(false) => (
                                             cue_line(f, s.heading, to) + CUE_NOT_STRAIGHT,
                                             "straight, no way back, not walked".to_string(),
+                                        ),
+                                        None if look.pending => (
+                                            cue_line(f, s.heading, to),
+                                            "straight, no way back, not walked yet".to_string(),
                                         ),
                                         _ => (
                                             cue_line(f, s.heading, to),
@@ -5767,6 +5890,7 @@ mod enabled {
             persons_at: None,
             scripted: (0, BTreeSet::new()),
             use_why: String::new(),
+            cue_look: CueLook::default(),
             stall_said: -1.0,
             clock: 0.0,
             seek: match input {
@@ -6521,6 +6645,123 @@ mod enabled {
                 .iter()
                 .all(|e| !matches!(e.command, fo4_play::input::Command::End)));
             assert_eq!(after_look(&events[1..2]), None);
+        }
+
+        /// W2c: the go-back cue's sight walks go on across slices, a few
+        /// ticks each once the slice's time is spent, and answer as the
+        /// walk made at once; an answer stands for points near it while
+        /// the feet stay; a point beyond the cue's reach is not walked; the
+        /// look begins again when the feet move, the place or the world
+        /// changes.
+        #[test]
+        fn the_cues_sight_walks_go_on_across_slices_and_answer_as_one_walk() {
+            use fo4_core::Budget;
+            let b = Budget::new(1 << 24);
+            let mut world = fo4_walk::World::new();
+            let sq = |x0: f64, x1: f64, z: f64| {
+                [
+                    [[x0, -3000.0, z], [x1, -3000.0, z], [x1, 3000.0, z]],
+                    [[x0, -3000.0, z], [x1, 3000.0, z], [x0, 3000.0, z]],
+                ]
+            };
+            world
+                .add_triangles(&sq(-3000.0, 3000.0, 0.0), "ground", &b)
+                .unwrap();
+            // A wall across +X at 400 units.
+            let hull: Vec<[f64; 3]> = (0..8)
+                .map(|i| {
+                    [
+                        if i & 1 == 0 { 400.0 } else { 420.0 },
+                        if i & 2 == 0 { -1000.0 } else { 1000.0 },
+                        if i & 4 == 0 { 0.0 } else { 300.0 },
+                    ]
+                })
+                .collect();
+            world.add_hull(&hull, 0.0, "wall", &b).unwrap();
+            world.rebuild(256.0, &b).unwrap();
+            let mut w = fo4_play::walker::Walker::new(
+                world,
+                vec![None, None],
+                fo4_play::input::Script::parse("0 face 0\n2 end\n").unwrap(),
+                fo4_play::walker::Options::default(),
+            )
+            .unwrap();
+            let start = fo4_play::Point {
+                t: 0.0,
+                space: FormKey {
+                    plugin: "a.esm".into(),
+                    object_id: 1,
+                },
+                pos: [0.0, 0.0, 5.0],
+                facing: None,
+            };
+            let _ = w.step(0.0, Some(&start)).unwrap();
+            let feet = w.place().unwrap().0;
+            let token = w.walks_token();
+            let spent = std::time::Instant::now() - std::time::Duration::from_secs(1);
+            let mut look = CueLook::default();
+            for to in [
+                [800.0, 0.0, 0.0],
+                [0.0, 1200.0, 0.0],
+                [-1500.0, -200.0, 0.0],
+            ] {
+                let whole = w.walks_to(to);
+                look.pass("place", feet, token);
+                let mut calls = 0;
+                let got = loop {
+                    calls += 1;
+                    let x = look.ask(&w, feet, to, spent);
+                    if x.is_some() {
+                        break x;
+                    }
+                    assert!(look.pending);
+                    // A later ask in the same pass waits without walking.
+                    assert_eq!(look.ask(&w, feet, [0.0, -500.0, 0.0], spent), None);
+                    look.pass("place", feet, token);
+                    assert!(calls < 100_000);
+                };
+                assert_eq!(got, whole, "{to:?}");
+                assert!(calls > 1, "{to:?}: {calls}");
+                // Kept: asked again, and near it, without walking.
+                let fresh = std::time::Instant::now() + std::time::Duration::from_secs(3600);
+                assert_eq!(look.ask(&w, feet, to, spent), whole);
+                assert_eq!(
+                    look.ask(&w, feet, [to[0] + 5.0, to[1], to[2]], fresh),
+                    whole
+                );
+            }
+            assert_eq!(w.walks_to([800.0, 0.0, 0.0]), Some(false));
+            assert_eq!(w.walks_to([0.0, 1200.0, 0.0]), Some(true));
+            // Beyond the cue's reach: not in sight, nothing walked.
+            look.pass("place", feet, token);
+            assert_eq!(
+                look.ask(&w, feet, [0.0, CUE_SIGHT_REACH + 10.0, 0.0], spent),
+                Some(false)
+            );
+            assert!(!look.pending);
+            // Feet a little away keep the answers; farther, a new look.
+            let moved = [feet[0] + 10.0, feet[1], feet[2]];
+            look.pass("place", moved, token);
+            assert_eq!(look.ask(&w, moved, [800.0, 0.0, 0.0], spent), Some(false));
+            for (key, at, tok) in [
+                ("place", [feet[0] + 100.0, feet[1], feet[2]], token),
+                ("other", feet, token),
+                ("place", feet, token ^ 1),
+            ] {
+                let x = loop {
+                    look.pass("place", feet, token);
+                    if let Some(x) = look.ask(&w, feet, [800.0, 0.0, 0.0], spent) {
+                        break x;
+                    }
+                };
+                assert!(!x, "{key}");
+                look.pass(key, at, tok);
+                assert_eq!(
+                    look.ask(&w, at, [800.0, 0.0, 0.0], spent),
+                    None,
+                    "{key} {at:?}"
+                );
+            }
         }
 
         /// W3: the objective aid's drop-words walks held the play clock 2

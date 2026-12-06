@@ -53,18 +53,22 @@ pub fn offsets(radius: u32) -> Vec<[i32; 2]> {
     out
 }
 
-/// XCLC grid of a non-deleted exterior cell.
+/// XCLC grid of a non-deleted exterior cell. Each answer read is kept in
+/// the store ([`Store::keep_cell_grid`]), so a world's later scans read no
+/// cell again (W2c: the first scan of a large world took seconds).
 pub fn grid_of(store: &Store, key: &FormKey, b: &Budget) -> Result<Option<[i32; 2]>> {
     if store.kind(key) != Some(CellKind::Exterior) {
         return Ok(None);
     }
-    let Some(c) = store.get::<Cell>(key, b)? else {
-        return Ok(None);
-    };
-    if c.record.deleted() {
-        return Ok(None);
+    if let Some(kept) = store.kept_cell_grid(key) {
+        return Ok(kept);
     }
-    Ok(c.data.grid.as_ref().map(|g| [g.i, g.j]))
+    let grid = match store.get::<Cell>(key, b)? {
+        Some(c) if !c.record.deleted() => c.data.grid.as_ref().map(|g| [g.i, g.j]),
+        _ => None,
+    };
+    store.keep_cell_grid(key, grid);
+    Ok(grid)
 }
 
 /// One grid position around the cell.

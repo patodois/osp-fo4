@@ -2646,6 +2646,27 @@ its crossing; headless (faster than the wall) the crossing still waited 2.6 s of
 the 537 s record replay byte for byte (`play.txt` apart from its timing lines). The window's own drawing load of the
 cell still starts at the crossing.
 
+**The ride's world asked earlier, the window told during the wait (W2c).** On the two-core machine the ride up's
+crossing still held 41 s (W2b's session X, run 1382.99 s): the ask at the ride's start came 9.7 s before the
+crossing and the surface's build took about 25 s there, so the walker waited 15.7 s; only then was the window told
+the cell, and it spent 24 s loading the cell's drawing (16 s of it finding the cells about it among the
+worldspace's 36,864), while the run's thread read the timeline 5 s (its first scan of the new worldspace's cells),
+then 1 s for the cast and a 2 s first frame. Now: in an interior, while the build-ahead thread has nothing asked
+(`ahead::Ahead::idle`), a named platform whose box stands within `walker::RIDE_AHEAD_NEAR` (2048) units on the
+ground of the feet has the world beyond its load doors asked as a ride carrying the walker does (`play: build
+ahead: a ride near the walker ...`); a crossing that waits for a build still under way tells the window the cell
+first (`Walker::with_on_load`, as a build in place does), so the window's load runs during the wait; each
+hand-over says the wall seconds since its ask and its build's on the thread (error stream only). An exterior cell's
+grid square, once read, is kept by the store for every thread (`Store::keep_cell_grid`, `fo4_scene::grid::grid_of`):
+the build ahead's own scan of the worldspace leaves the window's and the timeline's scans at the crossing nothing to
+read. Headless on X: asked at 1128.7 s instead of 1373.0 s, `finished before the crossing` (19.4 s before) where it
+waited 2.5 s, and the crossing's slice no longer over `walker::SLOW_SLICE`. Cost: the surface's walking world is
+held from the ask (peak resident size of the headless run 1688 MiB before, 1695 MiB after; runs of one record vary by
+some 300 MiB). Drawing the cell ahead
+is not done: the surface's drawing would add about 310 MiB resident (scene 500.6 MiB of budget, meshes 15.0 MiB,
+textures 293.1 MiB, against the vault's 237.9, 10.1 and 95.2) while the machine had 648 to 972 MB free. Replays
+unchanged. A play-mode policy, no rule.
+
 ### The objective's way, the side of the hold, the eye under the water and the recentre (the thirty-third-session step)
 
 **Where the objective is.** The 33rd session's A walked the postwar town's lower forks for 24 minutes with only the
@@ -2767,6 +2788,15 @@ person's act, all the waits' line reads of the stage-setter table) are built by 
 its own (`fo4-view --play-waits-rows MANIFEST`, `play::waits_rows_main`): the table and the records and scripts that
 build it (about 1.1 GB at its peak) go with that process, the window keeps some 17,500 rows. The VMAD scan the table
 reads checks each plugin stable around the whole scan (`Store::raw_each`), not around each record.
+
+**The run's start reads (W2c).** The run's thread took 175 s from its walking world to its first slice on the
+two-core machine (11 s on the Mac). On the Mac most of that start was the alias matcher's index of every placed
+reference (`fo4_vm::matchfill::MatchIndex::read`), and most of that the plugin file's metadata read twice a record
+(`Store::raw`'s stability checks). The index now reads them in a row with each plugin checked once before its
+first read and once after (`Store::reads`, `typed::Reads`); a plugin found changed after reads the index again
+record by record, as before. Headless: the start's records and new start 7.1 to 7.2 s down to 4.2 to 4.4 s on the
+Mac, the outputs the same. Left as they are: the condition state's grid of every exterior cell
+(`condstate::Grid`, read once at the start), the voice archive's index, the walking world's own reads.
 
 **A way a person can walk.** Before the line shows a way, a copy of the walker walks its legs in the walking world
 loaded (`Walker::check_way`, over `fo4_walk::controller::Character::walk_toward`), as far as the walking world is
@@ -3352,6 +3382,21 @@ by its start, bearing and length while the walker's token of the walking world a
 (`Walker::walks_token`, `EdgeCache::set_world`), and until every walk of a line is answered gives the drop words
 last kept for the same turn, else the line without them. The run, its outputs and `play_run` are unchanged; the
 drop words come some slices later than before. Viewer policy.
+
+**The go-back cue's sight walks bounded (W2c).** On the prewar street by the platform ramp the play clock stood
+111 s, and 108 s again while saving, on the two-core machine (W2b's session Y, run 664.24 s): the go-back cue asks
+whether the walker's body walks straight to up to 25 points of the place it names (`play::cue_sighted`, each a
+`Walker::walks_to`), all on the run's thread, and there every point lay 3,000 to 4,800 units away, each walk took
+0.7 to 1.9 s on the Mac (27 s for the cue; replayed headless through the window's run thread from Y's record) and
+none got there. The window now walks them a few ticks at a time (`play::CueLook`): a walk begun
+(`Walker::walks_to_begin`) is walked on by `play::CUE_WALK_TICKS` (4) ticks until `play::CUE_WALK_SECONDS` (0.02 s)
+of the slice have passed and goes on at the next slice (`Walker::walks_to_on`, the same answer as `walks_to`); the
+answers are kept for the place while the feet stay within `play::CUE_LOOK_AGAIN` (32) units of where the look began
+and the walking world is the same (`Walker::walks_token`), a point within `play::CUE_ASK_NEAR` (8) of one answered
+taking its answer; a point farther than `play::CUE_SIGHT_REACH` (the cue's own reach, 2048) is not walked and not
+in sight. Until the look is answered the cue says its way as before with `(its sight walks go on)`, or, with no way,
+`straight, no way back, not walked yet`. Headless on Y: the cue's slices over `walker::SLOW_SLICE` 2 (27.3 and 25.9
+s) to none, the replay 82 to 93 s to 27 to 29 s; the run, its outputs and `play_run` unchanged. Viewer policy.
 
 **The opening faced about.** From the hand-over of a later start (the window: `--play-from` reached) until the
 facing has turned `words::OPENING_TURNED` (120) degrees from its first or the feet moved `words::OPENING_MOVED` (96)

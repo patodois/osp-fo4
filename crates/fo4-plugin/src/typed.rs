@@ -743,8 +743,49 @@ pub struct Store {
     /// world children group (kind 1).
     cell_worlds: HashMap<u64, (usize, u64)>,
     winning_indices: Vec<usize>,
+    /// The grid squares of exterior cells already read
+    /// ([`Store::kept_cell_grid`]): a whole world's scan reads every one of
+    /// its cells, so the first scan of a world keeps them for the next.
+    /// At most one entry per CELL winner (a few MiB for a large world).
+    cell_grids: std::sync::Mutex<HashMap<FormKey, Option<[i32; 2]>>>,
     source_allocation: Option<Budget>,
     _allocation: Budget,
+}
+/// [`Store::reads`]: each read as [`Store::raw_with_plugin`]'s, the
+/// plugin's stability checked before its first read here (again after a
+/// failed check) and after the last, at [`Reads::end`]; a plugin changed
+/// in between is found only there, so the caller must not keep what it
+/// read when `end` fails.
+pub struct Reads<'a> {
+    store: &'a Store,
+    checked: Vec<bool>,
+}
+impl Reads<'_> {
+    /// The winning record `key` with the index of its plugin.
+    pub fn raw_with_plugin(
+        &mut self,
+        key: &FormKey,
+        b: &Budget,
+    ) -> Result<Option<(Record, usize)>> {
+        let Some(w) = self.store.overrides.winner(key) else {
+            return Ok(None);
+        };
+        if !self.checked[w.plugin] {
+            self.store.sources[w.plugin].1.check_stable()?;
+            self.checked[w.plugin] = true;
+        }
+        Ok(Some((self.store.raw_unchecked(key, w, b)?, w.plugin)))
+    }
+    /// Every plugin read checked stable again; an error when one changed.
+    #[must_use = "a plugin changed during the reads is found only here"]
+    pub fn end(self) -> Result<()> {
+        for (i, c) in self.checked.iter().enumerate() {
+            if *c {
+                self.store.sources[i].1.check_stable()?;
+            }
+        }
+        Ok(())
+    }
 }
 impl Store {
     pub fn order(&self) -> &LoadOrder {
@@ -1077,6 +1118,7 @@ impl Store {
             cell_kinds,
             cell_worlds,
             winning_indices,
+            cell_grids: Default::default(),
             source_allocation: None,
             _allocation: allocation,
         })
@@ -1184,6 +1226,26 @@ impl Store {
         let (history, kind) = self.cell_kinds.get(&w.key)?;
         std::ptr::eq(&self.overrides.history[*history], w).then_some(*kind)
     }
+    /// The grid square kept for a cell by [`Store::keep_cell_grid`]
+    /// (`Some(None)`: kept as having none); `None` when none was kept. The
+    /// store's records never change once open, so a kept answer stays true.
+    pub fn kept_cell_grid(&self, key: &FormKey) -> Option<Option<[i32; 2]>> {
+        let kept = self.cell_grids.lock().unwrap_or_else(|e| e.into_inner());
+        kept.get(key).copied()
+    }
+    /// Keeps a cell's grid square as read from its winning record, for
+    /// [`Store::kept_cell_grid`]; shared by every thread holding the store.
+    pub fn keep_cell_grid(&self, key: &FormKey, grid: Option<[i32; 2]>) {
+        let mut kept = self.cell_grids.lock().unwrap_or_else(|e| e.into_inner());
+        kept.insert(key.clone(), grid);
+    }
+    /// How many cells' grid squares are kept (measurement only).
+    pub fn kept_cell_grids(&self) -> usize {
+        self.cell_grids
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .len()
+    }
     /// The WRLD whose world children group (kind 1) holds the winning
     /// occurrence of this CELL; `None` for interiors and for a winner read
     /// outside such a group.
@@ -1271,6 +1333,17 @@ impl Store {
             }
         }
         result
+    }
+    /// Reads in a row whose plugins are checked stable once each, before
+    /// the first read of each and at [`Reads::end`], not around every
+    /// record ([`Store::raw`] stats the plugin file twice a record: on the
+    /// two-core machine with its slow disk, reading every placed reference
+    /// at a run's start spent most of its time there, W2c).
+    pub fn reads(&self) -> Reads<'_> {
+        Reads {
+            store: self,
+            checked: vec![false; self.sources.len()],
+        }
     }
     /// The winning occurrence `w` of `key` read from its plugin without
     /// the stability checks around it ([`Store::raw`] and

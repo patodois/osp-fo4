@@ -78,6 +78,23 @@ pub struct MatchIndex {
 
 impl MatchIndex {
     pub fn read(store: &Store, b: &Budget) -> MatchIndex {
+        // The placed references read in a row, each plugin checked stable
+        // once before and once after (W2c); a plugin changed meanwhile
+        // gives what reading each with its own checks gives.
+        let mut reads = store.reads();
+        let ix = Self::read_with(store, b, |k, bb| reads.raw_with_plugin(k, bb));
+        if reads.end().is_ok() {
+            return ix;
+        }
+        Self::read_with(store, b, |k, bb| store.raw_with_plugin(k, bb))
+    }
+
+    /// [`MatchIndex::read`] with each placed reference read by `raw`.
+    fn read_with(
+        store: &Store,
+        b: &Budget,
+        mut raw: impl FnMut(&FormKey, &Budget) -> fo4_core::Result<Option<(fo4_plugin::Record, usize)>>,
+    ) -> MatchIndex {
         let mut ix = MatchIndex::default();
         let word = |r: &fo4_plugin::Record, plugin: usize, s: &fo4_plugin::Subrecord, w: u32| {
             store
@@ -96,7 +113,7 @@ impl MatchIndex {
                 continue;
             }
             let bb = b.child();
-            let Ok(Some((r, plugin))) = store.raw_with_plugin(&k, &bb) else {
+            let Ok(Some((r, plugin))) = raw(&k, &bb) else {
                 continue;
             };
             let i = ix.refs.len() as u32;
