@@ -70,7 +70,7 @@ fixed the decision rules before the runs):
 | `av_xp_level_curve_v1` | the total XP to obtain level L is 200(L-1) + 75(L-1)(L-2)/2; the XP actor value is a running total of the XP given; the level is the highest L whose total it reaches | exact at all 101 levels 1 to 101 in both parts; 10 of 10 console steps: 199 gives 1, 200 gives 2, 474 gives 2, 475 gives 3, 5,476 gives 11 |
 | `av_reward_xp_av1_v1` | `Game.RewardPlayerXP(N, direct)`: N when direct, else N(1 + 0.03I), I the Intelligence, a float never rounded | 8 of 8 rewards; 17 at I 1 gave 17.51, 2 at I 10 gave 2.60, 3 at I 1 gave 3.09 |
 | `av_value_layers_av1_v1` | value = base + modifier - damage; `SetValue` sets the base (maximum moves, damage kept), `DamageValue` lowers the value, `RestoreValue` raises it at most to no damage, `ModValue` moves the maximum and the value, not the base | 2 actors x 2 values x 8 steps, every step agreeing; whether `ModValue`'s modifier is the permanent or the temporary one cannot be told by these reads, and the store keeps one modifier |
-| `av_level_relative_zero_av1_v1` | a relative level is not raised to 1 | a word of 750 at player level 1 reads 0 |
+| `av_level_relative_zero_av1_v1` | a relative level is not raised to 1 (`observed`: the model was written after the data; the measured preset holds it) | a word of 750 at player level 1 reads 0 |
 
 Measured (`supported`), from the published DM1 (same repository,
 `results/dm1-windows-2026-12-06.json`, commit 5f2c8f7, sha256

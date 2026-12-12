@@ -458,7 +458,9 @@ pub const ALL: [&str; 280] = [
 /// a156b5d), of IT1, E2, C1, AL1, DM1, AM1 and EF1 (`MEASURED_IT1`,
 /// `MEASURED_E2`, `MEASURED_C1`, `MEASURED_AL1`, `MEASURED_DM1`,
 /// `MEASURED_AM1`, `MEASURED_EF1`) and of PK1 (`MEASURED_PK1`), kept apart
-/// from [`ALL`], whose rules are pending.
+/// from [`ALL`], whose rules are pending. Twelve of them are `observed`, not
+/// `supported`: seen in the running game, their model written after the
+/// data, awaiting a confirmation run (`crate::preset` holds them).
 pub const MEASURED: [&str; 83] = [
     AV_PLAYER_HEALTH_E1,
     AV_PLAYER_ACTION_POINTS_E1,

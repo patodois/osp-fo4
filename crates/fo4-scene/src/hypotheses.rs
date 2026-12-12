@@ -524,6 +524,9 @@ pub const CELL_WATER_PLANE: &str = "cell_water_height_plane_v1";
 /// A rule's standing in `spec/hypotheses.tsv`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Status {
+    /// Pending, or `observed` in the registry: seen in the running game,
+    /// its model written after the data, awaiting a confirmation run. Both
+    /// are used only under hypotheses.
     Pending,
     /// Confirmed by measurement of the running game, within the recorded scope.
     Supported,
@@ -546,7 +549,7 @@ fn statuses() -> &'static std::collections::HashMap<&'static str, Status> {
                 continue;
             };
             let status = match columns.nth(4) {
-                Some("pending") => Status::Pending,
+                Some("pending" | "observed") => Status::Pending,
                 Some("supported") => Status::Supported,
                 Some("refuted") => Status::Refuted,
                 _ => continue,
@@ -1098,7 +1101,7 @@ mod tests {
                     return None;
                 }
                 match columns.nth(4) {
-                    Some("pending") => Some(Status::Pending),
+                    Some("pending" | "observed") => Some(Status::Pending),
                     Some("supported") => Some(Status::Supported),
                     Some("refuted") => Some(Status::Refuted),
                     _ => None,
@@ -1114,6 +1117,24 @@ mod tests {
         assert!(n > 400);
         assert_eq!(status("no_such_rule_v1"), None);
         assert_eq!(status(MODT), Some(Status::Supported));
+        // An observed rule reads as pending: used only under hypotheses.
+        let observed = "effect_addiction_odds_ef1_v1";
+        assert_eq!(status(observed), Some(Status::Pending));
+        assert!(!usable_at(observed, crate::RuleLevel::Measured));
+        assert!(usable_at(observed, crate::RuleLevel::Hypotheses));
+    }
+    #[test]
+    fn every_registered_status_is_one_of_the_four() {
+        let mut seen = std::collections::BTreeSet::new();
+        for row in REGISTRY.lines().filter(|row| !row.starts_with('#')) {
+            let status = row.split('\t').nth(5).unwrap_or("");
+            assert!(
+                ["supported", "observed", "pending", "refuted"].contains(&status),
+                "{row}"
+            );
+            seen.insert(status);
+        }
+        assert_eq!(seen.len(), 4);
     }
     #[test]
     fn the_spec_index_lists_every_registered_rule_with_its_status() {

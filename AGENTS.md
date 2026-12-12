@@ -45,7 +45,7 @@ use `examples/synthetic.situation` and synthetic records.
 ## The measured preset
 
 `--measured` (`crates/fo4-vm/src/preset.rs`; spec/play.md, The measured preset) turns on every `supported` rule
-that has a switch and holds the pending parts of the models they need. When you add a switch to a model, give it
+that has a switch and holds the pending and `observed` parts of the models they need. When you add a switch to a model, give it
 an entry in `preset::ENTRIES` (its rules and the switches it needs); the preset's tests fail otherwise for the
 models' own tables. A pending part a measured reading rests on is held where the model answers (its value, its
 native, its read-out), never by dropping the switch; with `--measured` off the run must not change by a byte.
@@ -57,7 +57,9 @@ native, its read-out), never by dropping the switch; with `--measured` off the r
 - Any **behaviour** not settled by a source is a named rule in
   [spec/hypotheses.tsv](spec/hypotheses.tsv). Register it as `pending`, with the
   measurement that could refute it, before code relies on it. Only a recorded
-  measurement of the running game changes its status. The code reads the
+  measurement of the running game changes its status. A model written after
+  seeing the data is `observed`, not `supported`: the code treats it as
+  `pending` until a run with the model fixed beforehand confirms it. The code reads the
   registry: see `fo4_scene::RuleLevel` and `fo4_scene::hypotheses`.
 - The play preset turns such rules on; [docs/unmeasured.md](docs/unmeasured.md)
   lists them, with the pad's key map (viewer policy). Nothing there is

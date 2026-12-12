@@ -4454,7 +4454,8 @@ file into console commands (`coc`, `player.setpos`, `player.setangle`, `setstage
 
 One switch of `quest_run new-game` (and so of `play_run` and the window, whose run switches it joins) turns on
 every rule the registry (`hypotheses.tsv`) marks `supported` that has a switch, and the switches those rules need;
-never a `pending` rule (`fo4_vm::preset`). It is a switch rather than an argument file because the set is read from
+never a `pending` rule, nor an `observed` one (seen in the running game, its model written after the data, awaiting
+a confirmation run with the model fixed beforehand) (`fo4_vm::preset`). It is a switch rather than an argument file because the set is read from
 the registry when the run starts: a rule that becomes `supported` turns its switch on in the next build without an
 edit, and a file of switches would be a hand list that drifts.
 
@@ -4462,23 +4463,25 @@ edit, and a file of switches would be a hand list that drifts.
   inventory model and its readings, the damage model and its readings, the conditions state step's
   `--cond-fn-N`, C1's readings, the base readings of the run state, AL1's readings of the alias search, AL1's
   quest starts and globals), the rules it turns on and the switches it needs. A switch with a `supported` rule is
-  on, and so is every switch it needs, closed. With today's registry: 46 rules on, by model actor values 9,
-  inventories 9, damage 7, conditions state step 7, C1 readings 4, base readings 5, alias search 3, quest starts
-  and globals 2; 25 pending rules held; 45 switches on. DM1's `--damage-formula-dm1` needs the caller's
-  `--damage-settings` (the four game settings' editor IDs, which name the person's records): without them it
-  stays off and the counts are 45 rules and 44 switches. The 13 `supported` rules without a switch are the
-  drawing side's 10 (always on in the window), IT1's sums of a container never opened, which the run does not
-  read yet, DM1's energy reading (the engine does not know which type is energy) and DM1's death events
-  (`--damage-events` needs the fight step's pending switches) (`preset::NO_SWITCH`).
+  on, and so is every switch it needs, closed. With today's registry (81 `supported`, 12 `observed`) and every
+  value only the caller gives: 70 rules on, by model actor values 8, inventories 9, damage 6, conditions state
+  step 10, base readings 5, alias search 3, effects 14, perks 13, quest starts and globals 2; 33 pending or
+  observed rules held; 64 switches on (80 rules and 74 switches before the 12 rules moved to `observed`). DM1's
+  `--damage-formula-dm1` needs the caller's `--damage-settings` (the four game settings' editor IDs, which name
+  the person's records): without them it stays off, one rule and one switch fewer. The 11 `supported` rules
+  without a switch are the drawing side's 10 (always on in the window) and DM1's death events (`--damage-events`
+  needs the fight step's pending switches) (`preset::NO_SWITCH`). IT1's sums of a container never opened and
+  DM1's energy reading have no switch either and are `observed`.
 - **Held parts.** The models those rules sit in have pending parts: an inventory starts from the records
   (`inventory_start_records_v1`), the store's values start from the records (`av_base_records_v1`) and its
-  natives are `av_natives_store_v1`, a hit's loss is taken off the health by `damage_hit_health_damage_v1`, the
-  functions 67 and 359 under C1's current place are the state step's pending readings, and the alias search
+  natives are `av_natives_store_v1`, a hit's loss is taken off the health by `damage_hit_health_damage_v1`, a
+  relative level of 0 (`av_level_relative_zero_av1_v1`) and the one draw of ammo of a weapon given directly
+  (`inventory_weapon_ammo_direct_one_draw_am1_v1`) are `observed`, and the alias search
   under AL1's readings is `quest_alias_match_conditions_v1` with functions 561 and 562 (a searched alias's fill
   stays undetermined; the one answer given is AL1's measured case, a searched reference alias with the In Loaded
   Area bit that no candidate stood near when its quest started: empty, which needs only the candidates the
   narrowest required condition leaves, not the conditions evaluated). The preset turns those
-  switches on with their pending rules **held**: a value, a condition, a native's answer or change, a read-out
+  switches on with their pending and observed rules **held**: a value, a condition, a native's answer or change, a read-out
   that would rest on a held rule is left undetermined, as with the switch off (the store's `value`, `base_value`
   and `level`, an inventory, a condition, `IsDead`, a hit's health; a change the store's natives would make opens
   the value). A base reading the preset adds whose every rule is pending (`--player-base-object`,
@@ -4487,7 +4490,9 @@ edit, and a file of switches would be a hand list that drifts.
   A `RewardPlayerXP` follows `av_reward_xp_av1_v1` (measured). The census's own check says whether a held rule was
   relied on (its `preset` lines, `check: ...`).
 - **Refused beside it**: the switches of pending rules of those models (`--item-equip-settle`, the damage model's
-  pending readings, `--cond-fn-45`, `--av-npc-attributes-plus-four`, the caller's `--set-item-count`,
+  pending readings, `--cond-fn-45`, `--cond-fn-67`, `--cond-fn-359`, `--av-npc-attributes-plus-four`, the
+  switches whose rule is `observed`: C1's four readings, `--item-list-max-count-first-gave`,
+  `--damage-dead-at-start-flag`, `--effect-conditions-continuous`, `--effect-addiction-odds`; the caller's `--set-item-count`,
   `--set-actor-value`, `--player-level`), and the effect and perk models whole (`--effect*`, `--perks`,
   `--perk-*`, `--set-perk`), every rule of which is pending. The run's other switches (the opening's) are the
   caller's, as without the preset.

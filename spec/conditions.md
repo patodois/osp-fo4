@@ -321,7 +321,9 @@ open. The rows of 67 and 359 stay `pending` as the switch-off readings: C1
 found that the record place is not where an actor is.
 
 C1's corrections and additions, each behind its own switch, off by default
-(`fo4_vm::cond::C1`; every mode, `cond_blockers` too but the keyword one):
+(`fo4_vm::cond::C1`; every mode, `cond_blockers` too but the keyword one). All
+four are `observed`: their models were written after the data, so the measured
+preset leaves their switches off until a confirmation run:
 
 | Switch | Rule | What C1 found | Not measured |
 | --- | --- | --- | --- |

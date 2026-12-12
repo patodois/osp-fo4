@@ -1,12 +1,13 @@
 //! The measured preset (`--measured`, `spec/play.md`, The measured preset):
 //! one switch of `quest_run new-game` that turns on every rule the registry
 //! (`spec/hypotheses.tsv`) marks `supported` and that has a switch, and the
-//! switches those rules need. It never turns a `pending` rule on: a switch
-//! it turns on because a measured rule needs it (the actor-value store, the
-//! inventory model, the damage model, the state step's functions 67 and
-//! 359, …) runs with its pending parts **held**: an answer, a change or a
-//! read-out that would rest on a held rule is left undetermined, as it is
-//! with the switch off.
+//! switches those rules need. It never turns a `pending` or an `observed`
+//! rule on (`observed`: seen in the running game, its model written after
+//! the data, awaiting a confirmation run): a switch it turns on because a
+//! measured rule needs it (the actor-value store, the inventory model, the
+//! damage model, …) runs with its pending and observed parts **held**: an
+//! answer, a change or a read-out that would rest on a held rule is left
+//! undetermined, as it is with the switch off.
 //!
 //! The set is derived from the registry when the run starts
 //! ([`rules::status`]), not written by hand: [`ENTRIES`] says which rules
@@ -27,7 +28,8 @@ use std::path::Path;
 pub const FLAG: &str = "--measured";
 
 /// Why an answer that rests on a held rule is left undetermined.
-pub const HELD: &str = "it rests on a pending rule the measured preset holds (--measured)";
+pub const HELD: &str =
+    "it rests on a pending or observed rule the measured preset holds (--measured)";
 
 /// One switch the preset reads: the rules it turns on, the switches it
 /// needs, and what only the caller can give it.
@@ -754,15 +756,14 @@ pub const PENDING_FAMILIES: [&str; 4] = ["--effect", "--perk-", "--perks", "--se
 pub const CALLER: [&str; 2] = ["--perk-entry-point", "--perk-entry-points-unnamed-other"];
 
 /// The registry's `supported` rules no switch turns on: the drawing side's
-/// rules (always on in the window), IT1's sums of a container never opened
-/// (a documented fact of the model the run does not read yet), DM1's
-/// energy reading (the engine does not know which damage type is energy:
-/// the caller's `--damage-type` names it, and its level rests on the
-/// pending typed formula) and DM1's death events (`--damage-events` needs
-/// the fight step's `--hit-events` and `--death-events`, whose rules are
-/// pending, and carries the pending `OnHit`). A test fails when the registry gains a
-/// `supported` rule that is neither here nor in [`ENTRIES`].
-pub const NO_SWITCH: [&str; 13] = [
+/// rules (always on in the window) and DM1's death events
+/// (`--damage-events` needs the fight step's `--hit-events` and
+/// `--death-events`, whose rules are pending, and carries the pending
+/// `OnHit`). IT1's sums of a container never opened and DM1's energy
+/// reading have no switch either; they are `observed`, so not listed here.
+/// A test fails when the registry gains a `supported` rule that is neither
+/// here nor in [`ENTRIES`].
+pub const NO_SWITCH: [&str; 11] = [
     "modt_not_in_frame_v1",
     "editor_marker_hidden_v1",
     "refr_absent_xscl_identity_v1",
@@ -773,12 +774,11 @@ pub const NO_SWITCH: [&str; 13] = [
     "asset_path_data_relative_strip_v1",
     "nif_editor_marker_named_hidden_v1",
     "nif_visibility_editor_marker_hidden_v1",
-    rules::INVENTORY_UNOPENED_SUMS,
-    rules::DAMAGE_TYPED_ENERGY_DM1,
     rules::DAMAGE_DEATH_EVENTS_DM1,
 ];
 
-/// Whether the registry marks a rule measured.
+/// Whether the registry marks a rule measured (`supported`; an `observed`
+/// rule is not, until a confirmation run).
 pub fn supported(rule: &str) -> bool {
     rules::status(rule) == Some("supported")
 }
@@ -810,7 +810,7 @@ pub fn selected() -> Vec<&'static Entry> {
     ENTRIES.iter().filter(|e| on.contains(e.flag)).collect()
 }
 
-/// The rules held: the pending rules of every selected switch.
+/// The rules held: the pending and observed rules of every selected switch.
 pub fn held_of(entries: &[&Entry]) -> BTreeSet<&'static str> {
     entries
         .iter()
@@ -858,7 +858,7 @@ pub struct Measured {
     pub off: Vec<Off>,
     /// The measured rules on, each with its model, in [`ENTRIES`] order.
     pub rules_on: Vec<(&'static str, &'static str)>,
-    /// The pending rules held.
+    /// The pending and observed rules held.
     pub held: Held,
 }
 
@@ -1007,7 +1007,7 @@ impl Measured {
     /// One plain line for a person (the window's title and hello line).
     pub fn plain(&self) -> String {
         format!(
-            "measured preset: {} measured rules on, {} pending rules held (left undetermined)",
+            "measured preset: {} measured rules on, {} pending or observed rules held (left undetermined)",
             self.rules_on.len(),
             self.held.rules.len()
         )
@@ -1017,7 +1017,7 @@ impl Measured {
     /// preset, its rules on by model, each rule on, the switches left off.
     pub fn lines(&self) -> Vec<String> {
         let mut out = vec![format!(
-            "MEASURED preset (--measured): every rule the registry marks supported that has a switch, nothing pending; {} rules on, {} pending rules held, {} switches on",
+            "MEASURED preset (--measured): every rule the registry marks supported that has a switch, nothing pending or observed; {} rules on, {} pending or observed rules held, {} switches on",
             self.rules_on.len(),
             self.held.rules.len(),
             self.on.len()
@@ -1066,7 +1066,7 @@ impl Measured {
         }
         for r in &self.held.rules {
             out.push(format!(
-                "preset\trule held (pending; what rests on it is left undetermined): {r}"
+                "preset\trule held (pending or observed; what rests on it is left undetermined): {r}"
             ));
         }
         for o in &self.off {
@@ -1226,6 +1226,77 @@ mod tests {
         }
         for r in NO_SWITCH {
             assert_eq!(rules::status(r), Some("supported"), "{r}");
+        }
+    }
+
+    /// The rules whose model was written after the data (`observed`), each
+    /// with the switch that turns it on (`None`: no switch).
+    const OBSERVED: [(&str, Option<&str>); 12] = [
+        (
+            rules::INVENTORY_MAX_COUNT_FIRST_GAVE_AM1,
+            Some("--item-list-max-count-first-gave"),
+        ),
+        (
+            rules::INVENTORY_WEAPON_AMMO_DIRECT_ONE_DRAW_AM1,
+            Some("--item-weapon-ammo-list"),
+        ),
+        (rules::DAMAGE_TYPED_ENERGY_DM1, None),
+        (
+            rules::DAMAGE_DEAD_AT_START_FLAG_DM1,
+            Some("--damage-dead-at-start-flag"),
+        ),
+        (rules::AV_LEVEL_RELATIVE_ZERO, Some("--actor-values")),
+        (
+            rules::EFFECT_ADDICTION_ODDS_EF1,
+            Some("--effect-addiction-odds"),
+        ),
+        (
+            rules::EFFECT_CONDITIONS_CONTINUOUS_EF1,
+            Some("--effect-conditions-continuous"),
+        ),
+        (rules::INVENTORY_UNOPENED_SUMS, None),
+        (
+            rules::FACTION_RANK_NOT_MEMBER_C1,
+            Some("--faction-rank-not-member"),
+        ),
+        (rules::LOCATION_PARENTS_C1, Some("--cond-fn-359-parents")),
+        (rules::PLACE_CURRENT_C1, Some("--cond-place-current")),
+        (rules::KEYWORD_BASE_FORM_C1, Some("--keywords-base-form")),
+    ];
+
+    #[test]
+    fn the_preset_turns_on_no_observed_rule() {
+        let observed: Vec<&str> = registry()
+            .into_iter()
+            .filter(|(_, s)| *s == "observed")
+            .map(|(r, _)| r)
+            .collect();
+        assert_eq!(observed.len(), OBSERVED.len());
+        let mut a = locals();
+        a.push(FLAG.into());
+        let m = Measured::expand(&mut a).unwrap().unwrap();
+        for (r, flag) in OBSERVED {
+            assert_eq!(rules::status(r), Some("observed"), "{r}");
+            assert!(!supported(r), "{r}");
+            assert!(!m.rules_on.iter().any(|(_, x)| *x == r), "{r} is on");
+            assert!(!NO_SWITCH.contains(&r), "{r}");
+            let Some(flag) = flag else {
+                assert!(!ENTRIES.iter().any(|e| e.rules.contains(&r)), "{r}");
+                continue;
+            };
+            assert!(entry(flag).unwrap().rules.contains(&r), "{r} {flag}");
+            if m.on.contains(&flag) {
+                // On for its measured rules: the observed one is held.
+                assert!(m.held.holds(r), "{r} of {flag} is not held");
+            } else {
+                // Its only rule is observed: off, and refused beside the
+                // preset as a pending switch is.
+                assert!(!a.iter().any(|x| x == flag), "{flag} was added");
+                let mut b = locals();
+                b.extend([FLAG.to_string(), flag.to_string()]);
+                let refused = Measured::expand(&mut b).unwrap_err();
+                assert!(refused.contains("turns on pending ones"), "{refused}");
+            }
         }
     }
 
@@ -1401,9 +1472,7 @@ mod tests {
             "--effect-layer-ef1",
             "--effect-sign-detrimental",
             "--effect-stack-add",
-            "--effect-conditions-continuous",
             "--effect-rads-cut-health",
-            "--effect-addiction-odds",
             "--effect-natives",
             "--effect-addspell-types",
             "--effect-start-spell-lists",
@@ -1413,16 +1482,23 @@ mod tests {
             assert!(a.iter().any(|x| x == f), "{f} not on");
         }
         for r in rules::MEASURED_EF1 {
-            assert!(m.rules_on.iter().any(|(_, x)| *x == r), "{r} not on");
+            let on = m.rules_on.iter().any(|(_, x)| *x == r);
+            assert_eq!(on, supported(r), "{r}");
+        }
+        // EF1's two observed readings stay off, their switches with them.
+        for f in ["--effect-conditions-continuous", "--effect-addiction-odds"] {
+            assert!(!a.iter().any(|x| x == f), "{f} on");
         }
         assert!(m.held.holds(rules::EFFECT_OTHER_ACTORS));
         assert!(m.held.holds(rules::EFFECT_START_EFFECTS));
         // The effect switches parse as the run reads them.
         let mut b = a.clone();
         let sw = crate::effects::Switches::take(&mut b).unwrap();
-        assert!(sw.layer_ef1 && sw.stack_add && sw.conditions_continuous && sw.addiction_odds);
+        assert!(sw.layer_ef1 && sw.stack_add);
+        assert!(!sw.conditions_continuous && !sw.addiction_odds);
         assert!(!sw.addspell_ability && sw.addiction_fit.is_none() && !sw.stack_other_source);
-        // Without the rads and odds roles their switches stay off.
+        // Without the rads role its switch stays off; the odds switch is not
+        // selected at all (its rule is observed).
         let mut a = vec!["--player-base".to_string(), "PlayerBase".into()];
         for r in crate::avstore::Role::ALL {
             a.extend([
@@ -1435,7 +1511,7 @@ mod tests {
         let m = Measured::expand(&mut a).unwrap().unwrap();
         let off: Vec<&str> = m.off.iter().map(|o| o.flag).collect();
         assert!(off.contains(&"--effect-rads-cut-health"), "{off:?}");
-        assert!(off.contains(&"--effect-addiction-odds"), "{off:?}");
+        assert!(!a.iter().any(|x| x == "--effect-addiction-odds"));
         assert!(a.iter().any(|x| x == "--effect-layer-ef1"));
     }
 

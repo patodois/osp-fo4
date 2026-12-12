@@ -580,7 +580,7 @@ fn the_c1_rules_are_supported_and_cite_the_result_file() {
             .find(|l| l.split('\t').next() == Some(r))
             .unwrap_or_else(|| panic!("{r} has no row"));
         let cols: Vec<&str> = row.split('\t').collect();
-        assert_eq!(cols[5], "supported", "{r}");
+        assert!(matches!(cols[5], "supported" | "observed"), "{r}");
         assert!(cols[6].contains("c1-windows-2026-12-05.json"), "{r}");
     }
     for r in [

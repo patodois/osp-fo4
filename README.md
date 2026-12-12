@@ -139,7 +139,7 @@ installation ([manifest format](spec/manifest-vfs.md)).
 | --- | --- |
 | `--strict` | Documented format facts only. |
 | `--measured` (default) | Also rules supported by measurement of the running game. |
-| `--under-hypotheses` | Also registered rules that are still pending measurement. |
+| `--under-hypotheses` | Also registered rules that are still pending measurement, and observed ones awaiting a confirmation run. |
 
 The rules, their status and the measurement behind each are in the
 [spec index](spec/README.md#registered-rules).
@@ -521,8 +521,8 @@ One switch of the run turns on every rule the registry marks `supported`
 that has a switch (the actor-value store's E1 and AV1 rules, the inventory
 model's IT1 and C1 readings, E2's damage, the measured condition
 functions and base readings, AL1's alias fills, quest starts and constant
-globals) and nothing pending (spec/play.md, The
-measured preset). The models those rules sit in have pending parts (an
+globals) and nothing pending or observed (a model written after the data,
+awaiting a confirmation run; spec/play.md, The measured preset). The models those rules sit in have pending parts (an
 inventory starts from the records by a pending rule, the store's natives
 are pending): the preset turns them on with those parts held, so an answer
 that would rest on one stays undetermined, as with the model off. Switches

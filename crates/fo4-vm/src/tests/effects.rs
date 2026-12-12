@@ -825,7 +825,10 @@ fn every_rule_of_the_effect_step_is_registered_with_ef1s_status() {
         assert!(rules::ALL.contains(&r), "{r}");
     }
     for r in rules::MEASURED_EF1 {
-        assert_eq!(rules::status(r), Some("supported"), "{r}");
+        assert!(
+            matches!(rules::status(r), Some("supported" | "observed")),
+            "{r}"
+        );
         assert!(
             rules::MEASURED.contains(&r) && !rules::ALL.contains(&r),
             "{r}"

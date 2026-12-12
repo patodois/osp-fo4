@@ -20,7 +20,7 @@ the window read), record.input (your commands, for replay.ps1), out\ and run.tim
 stages), frames.tsv, window.log, window.err, and shots\ with -ShotEvery.
 
 -Measured adds --measured to the run's switches (spec/play.md, The measured preset): every rule the registry marks
-supported that has a switch is on, nothing pending; the window's title and first play: line say so, and every output
+supported that has a switch is on, nothing pending or observed; the window's title and first play: line say so, and every output
 starts with MEASURED lines. The models it turns on need values that name your game's records: the player's base
 (--player-base EDITOR_ID), the actor-value store's six --actor-value-role lines and the damage model's
 --damage-resist-av. play_setup does not find them by a rule (its MISSING.txt); -MeasuredLocal FILE adds the ones your

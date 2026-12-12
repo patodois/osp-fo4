@@ -6,14 +6,19 @@ agent) can continue from here. Read `AGENTS.md` first: it holds the rules of evi
 State on 2026-11-29 (vault, cast, light, home, character graph, fight, live window, museum, live world, run library, seen, past-the-museum, faces, third-fight, poses, town-chain, layers, wire, rotate, exit, window, looks, moving, drawn, hands, person, way-out, gate, deck, early, board, gate-box, gate-frame, door-shut, draw-gate, corridor-fall, ninth-session, fourteenth-session, fifteenth-session, sixteenth-session, seventeenth-session, thirty-fifth-session, thirty-sixth-session, thirty-seventh-session and thirty-eighth-session steps). Nothing below has been checked against the running game: every behaviour is a pending
 rule in `spec/hypotheses.tsv`, off by default.
 
-Since 2026-12-05 that sentence no longer covers everything. The registry marks 93 rules `supported` on 2026-12-12:
-ten older ones (models, editor markers, asset paths, the rotation convention) and 83 measured in the running
+Since 2026-12-05 that sentence no longer covers everything. The registry marks 81 rules `supported` on 2026-12-12:
+ten older ones (models, editor markers, asset paths, the rotation convention) and 71 measured in the running
 game on Windows since 2026-12-05, whose results the measuring repository publishes (`patodois/osp-f4se-measure`)
-and whose rows of `spec/hypotheses.tsv` cite the result file (from IT1 on with its hash). `--measured` turns on the
-supported rules that have a switch (spec/play.md, The measured preset). Some of them were written after a
-run showed the rule set beforehand to be wrong (the registry's reason says `corrected`, or names a value that was
-only noted): they describe what was read at the points read and still want a run that sets them beforehand. Every
-other behaviour below is a pending rule.
+and whose rows of `spec/hypotheses.tsv` cite the result file (from IT1 on with its hash). 12 more read in those
+runs are `observed`: their model was written after the data, so they wait for a confirmation run with the model
+fixed beforehand and the code treats them as pending. The step notes below predate that: where they call C1's
+four corrections, AM1's first-gave and one-draw readings, DM1's dead flag and energy reading, EF1's continuous
+conditions and addiction odds, AV1's relative level 0 or IT1's never-opened sums `supported` or on under
+`--measured`, read `observed`, and off (or held) under `--measured`. `--measured` turns on the supported rules that
+have a switch (spec/play.md, The measured preset). Some supported rules were written after a run showed the rule set
+beforehand to be wrong (the registry's reason says `corrected`, or names a value that was only noted): they
+describe what was read at the points read and still want a run that sets them beforehand. Every other behaviour
+below is a pending rule.
 
 ## Script VM and quests (`crates/fo4-vm`)
 
@@ -356,8 +361,9 @@ and for the acts the hand file times; until then the play cannot start from gene
 says so.
 
 The measured preset (`--measured`, `fo4_vm::preset`; spec/play.md, The measured preset): one switch turns on every
-rule the registry marks `supported` that has a switch (46 today: actor values 9, inventories 9, damage 7, the state
-step's functions 7, C1's readings 4, base readings 5, AL1's alias search 3, AL1's quest starts and globals 2) and the models they need with their pending parts held (an
+rule the registry marks `supported` that has a switch (70 today with every value the caller gives: actor values 8,
+inventories 9, damage 6, the state step's functions 10, base readings 5, AL1's alias search 3, EF1's effects 14,
+PK1's perks 13, AL1's quest starts and globals 2) and the models they need with their pending and observed parts held (an
 answer that would rest on one stays undetermined); switches of pending rules beside it are refused, a situation's
 `item`, `av`, `level` and `perk` lines are not applied under it, and every output starts with `MEASURED` lines. With
 it the 537 s record keeps its 172 stages; a branch of a later quest's start changes because `IsInFaction` on the

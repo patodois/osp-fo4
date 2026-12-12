@@ -962,7 +962,7 @@ mod enabled {
         let measured = fo4_vm::preset::Measured::of(&switches);
         if let Some(m) = &measured {
             println!(
-                "play: {} (--measured): every rule the registry marks supported that has a switch is on, nothing pending; what rests on a pending rule stays undetermined",
+                "play: {} (--measured): every rule the registry marks supported that has a switch is on, nothing pending or observed; what rests on a pending or observed rule stays undetermined",
                 m.plain()
             );
             for o in &m.off {

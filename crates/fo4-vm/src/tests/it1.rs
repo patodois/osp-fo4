@@ -716,7 +716,7 @@ fn a_never_opened_containers_weight_and_value_are_its_records_sums() {
     assert_eq!(m.held_value(&s, MAX, &c, Some(&mut a), &mut used), Ok(25));
     assert_eq!(
         rules::status(rules::INVENTORY_UNOPENED_SUMS),
-        Some("supported")
+        Some("observed")
     );
 }
 
@@ -839,7 +839,7 @@ fn the_it1_rules_are_supported_and_cite_the_result_file() {
             .find(|l| l.split('\t').next() == Some(r))
             .unwrap_or_else(|| panic!("{r} has no row"));
         let cols: Vec<&str> = row.split('\t').collect();
-        assert_eq!(cols[5], "supported", "{r}");
+        assert!(matches!(cols[5], "supported" | "observed"), "{r}");
         assert!(cols[6].contains("it1-windows-2026-12-05.json"), "{r}");
     }
 }

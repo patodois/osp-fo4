@@ -1244,7 +1244,10 @@ fn dm1_the_dead_flag_at_the_start_and_npc_action_points_and_carry_weight() {
 #[test]
 fn dm1_rules_are_registered_measured_or_pending_as_the_data_allows() {
     for r in rules::MEASURED_DM1 {
-        assert_eq!(rules::status(r), Some("supported"), "{r}");
+        assert!(
+            matches!(rules::status(r), Some("supported" | "observed")),
+            "{r}"
+        );
         assert!(
             rules::MEASURED.contains(&r) && !rules::ALL.contains(&r),
             "{r}"
