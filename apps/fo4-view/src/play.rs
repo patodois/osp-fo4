@@ -350,9 +350,11 @@ mod enabled {
     pub const KEPT_FREE_MIB: u64 = 1024;
 
     /// How often at most the play data thread reads the machine's memory
-    /// for [`KEPT_FREE_MIB`] (seconds; on Windows a read takes about a
-    /// second of the thread).
-    pub const KEPT_FREE_READ_SECONDS: f64 = 60.0;
+    /// for [`KEPT_FREE_MIB`] (seconds). On Windows a read takes about a
+    /// second of the thread; it is still made four times as often there,
+    /// because a machine whose graphics memory is the system's own can lose
+    /// the headroom between two loads (W2i).
+    pub const KEPT_FREE_READ_SECONDS: f64 = if cfg!(windows) { 15.0 } else { 60.0 };
 
     /// [`KEPT_FREE_MIB`], or `FO4_VIEW_KEPT_FREE_MIB` when set.
     fn kept_free_mib() -> u64 {
@@ -764,6 +766,8 @@ mod enabled {
                         ),
                         Err(e) => eprintln!("play: the first cell read again: {e}"),
                     }
+                    #[cfg(windows)]
+                    trim_kept(&mut kept, &mut kept_read, "preparing the first cell");
                 }
                 Some(DataAsk::Cast(ask)) => {
                     let (Some((args, done)), Ok(src)) = (&cast, &sources) else {
@@ -839,16 +843,6 @@ mod enabled {
         if a.from.as_ref() == Some(&cell) || ready.as_ref().is_some_and(|r| r.cell == cell) {
             return;
         }
-        let free = crate::free_memory::available_mib();
-        if !draws_ahead(free) {
-            println!(
-                "play: draw ahead: cell {} beyond a ride's load door not drawn ahead: {} MiB available, at least {DRAW_AHEAD_FREE_MIB} asked (loaded at its crossing)",
-                key(&cell),
-                free.map_or("not read".to_string(), |m| m.to_string())
-            );
-            return;
-        }
-        *ready = None;
         if let (Some(from), true) = (&a.from, kept.assets.is_some()) {
             if drops_kept(&src.store, from, &cell, a.scene.around) {
                 kept.assets = None;
@@ -859,6 +853,17 @@ mod enabled {
                 );
             }
         }
+        // Free the unrelated cache before measuring whether both drawings fit.
+        let free = crate::free_memory::available_mib();
+        if !draws_ahead(free) {
+            println!(
+                "play: draw ahead: cell {} beyond a ride's load door not drawn ahead: {} MiB available, at least {DRAW_AHEAD_FREE_MIB} asked (loaded at its crossing)",
+                key(&cell),
+                free.map_or("not read".to_string(), |m| m.to_string())
+            );
+            return;
+        }
+        *ready = None;
         let started = std::time::Instant::now();
         let mut scene = a.scene;
         scene.cell = key(&cell);
@@ -1383,8 +1388,9 @@ mod enabled {
             }
             f.done = true;
             println!(
-                "play: --play-from {:.3}: the window's pace takes over at {t:.3} s of the run",
-                f.at
+                "play: --play-from {:.3}: the window's pace takes over at {t:.3} s of the run after {:.3} wall s ready",
+                f.at,
+                since.elapsed().as_secs_f64()
             );
             false
         }
@@ -1393,8 +1399,20 @@ mod enabled {
         /// stands ready at the second; one given before is kept by the
         /// gate and counts too).
         pub fn play_from_key(&mut self) {
-            if let Some(f) = self.scripted.as_mut().and_then(|s| s.from.as_mut()) {
-                f.keyed = true;
+            let Some(f) = self.scripted.as_mut().and_then(|s| s.from.as_mut()) else {
+                return;
+            };
+            if f.keyed {
+                return;
+            }
+            f.keyed = true;
+            match f.ready_since {
+                Some(ready) => println!(
+                    "play: --play-from {:.3}: first key after {:.3} wall s ready",
+                    f.at,
+                    ready.elapsed().as_secs_f64()
+                ),
+                None => println!("play: --play-from {:.3}: first key before ready", f.at),
             }
         }
 
@@ -2776,6 +2794,18 @@ mod enabled {
         (head.strip_prefix(ROWS_KEPT_HEAD)? == key).then(|| rest.to_string())
     }
 
+    /// Reads a completed rows file after checking its viewer and manifest key.
+    fn read_kept_rows(
+        exe: &std::path::Path,
+        manifest: &str,
+        m: &fo4_core::Manifest,
+    ) -> Option<String> {
+        let path = rows_kept_path(exe)?;
+        let text = std::fs::read_to_string(path).ok()?;
+        let inputs = rows_inputs(exe, manifest, m)?;
+        rows_kept_text(&text, &format!("{:016x}", fnv64(inputs.as_bytes())))
+    }
+
     /// The line between the rows and the setters in the rows' process's
     /// output ([`waits_rows_main`]).
     pub const SETTERS_MARK: &str = "--- setters\n";
@@ -2875,19 +2905,12 @@ mod enabled {
         let started = std::time::Instant::now();
         // Since W2h: the output an earlier window of the same viewer and
         // game files kept, when there is one.
-        let key = rows_inputs(&exe, manifest, m).map(|t| format!("{:016x}", fnv64(t.as_bytes())));
-        let kept = rows_kept_path(&exe);
-        if let (Some(k), Some(path)) = (&key, &kept) {
-            if let Some(text) = std::fs::read_to_string(path)
-                .ok()
-                .and_then(|t| rows_kept_text(&t, k))
-            {
-                println!(
-                    "play: objective waits: the rows' process's output kept by an earlier window of this viewer and these game files read in {:.2} s (no process started)",
-                    started.elapsed().as_secs_f64()
-                );
-                return rows_and_table(&text, started, "kept");
-            }
+        if let Some(text) = read_kept_rows(&exe, manifest, m) {
+            println!(
+                "play: objective waits: the rows' process's output kept by an earlier window of this viewer and these game files read in {:.2} s (no process started)",
+                started.elapsed().as_secs_f64()
+            );
+            return rows_and_table(&text, started, "kept");
         }
         // Since W2h: the process starts once the machine has the memory
         // for it, or after the longest wait, or at the input's end.
@@ -6519,13 +6542,33 @@ mod enabled {
             {
                 return None;
             }
-            let text = a.setters.lock().ok()?.take()?;
+            let text = a.setters.lock().ok()?.take();
             let began = std::time::Instant::now();
-            let got = text.and_then(|t| fo4_vm::setters::parse_const_setters(&t));
+            let (got, source) = match text {
+                Some(text) => (
+                    text.and_then(|t| fo4_vm::setters::parse_const_setters(&t)),
+                    "the rows' process",
+                ),
+                None if a.waits => {
+                    // A short leg can end before the waits worker is
+                    // scheduled. The saved table is still available.
+                    let exe = waits_rows_exe().ok()?;
+                    rows_kept_path(&exe)?;
+                    let manifest =
+                        fo4_core::Manifest::load(std::path::Path::new(&a.manifest)).ok()?;
+                    let text = read_kept_rows(&exe, &a.manifest, &manifest)?;
+                    let (_, setters) = split_rows_output(&text);
+                    (
+                        fo4_vm::setters::parse_const_setters(setters?),
+                        "the kept rows file",
+                    )
+                }
+                None => return None,
+            };
             match got {
                 Ok(t) => {
                     eprintln!(
-                        "play: saving: part: the stage-setter table read from the rows' process ({} setters) in {:.2} s",
+                        "play: saving: part: the stage-setter table read from {source} ({} setters) in {:.2} s",
                         t.setters.len(),
                         began.elapsed().as_secs_f64()
                     );

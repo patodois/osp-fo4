@@ -2904,6 +2904,21 @@ closing: the window's process exits N s after the run asked it to close`); W2g-X
 interpreter, 2.10 s the walker and 10.63 s clearing the app's world. Every output is written and closed before;
 `FO4_VIEW_DROP_AT_CLOSE` drops everything as before. Replays unchanged. Viewer policies, no rule.
 
+**Saving from the kept table, the window paced after the input, and memory read more often (W2i).** Three window
+sessions of W2h on the two-core machine spent 33 to 36 s saving: a leg that ended before the waits' rows' process
+had started had no stage-setter table and built one. Saving now reads the table from the kept rows' output
+(`fo4-view.waits-rows.txt`, the same key of the viewer and the game files; `play::read_kept_rows`) when the rows'
+process gave none (`play: saving: part: the stage-setter table read from the kept rows file`); without a kept
+output it builds the table as before. On Windows, once the input has ended, the window updates every 100 ms instead
+of every frame (`gpu::pace_saving_window`), which leaves the run and the rows' worker the processor. The play data
+thread reads the machine's memory for the kept assets every 15 s on Windows (60 s elsewhere; a read there takes
+about a second of the thread) and once more after it prepares the first cell, and before a draw ahead it drops the
+kept assets the next cell cannot use and only then reads whether both drawings fit. The log says the first key's
+arrival at a later start (`--play-from ...: first key after N wall s ready`). On that machine saving took 1.0 to
+1.6 s in the three sessions (33.4 to 36.4 s before) and seven replays were the same byte for byte; the window still
+went under 1024 MiB available at three points (855 MiB the lowest), which stays open. The kept-table path at saving
+has no test of its own yet. Viewer policies, no rule.
+
 **A way a person can walk.** Before the line shows a way, a copy of the walker walks its legs in the walking world
 loaded (`Walker::check_way`, over `fo4_walk::controller::Character::walk_toward`), as far as the walking world is
 loaded and at most 6000 units, brushing along a wall up to four radii off a leg (`walker::CHECK_SLIDE_RADII`); a

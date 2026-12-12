@@ -2810,6 +2810,8 @@ pub fn window(
                 shift_modifier: false,
             })
             .add_systems(Update, person_keys.after(fly_camera).before(play_scripted));
+            #[cfg(windows)]
+            app.add_systems(Update, pace_saving_window.after(play_scripted));
             // The pad read with the keys: a scripted pad, or the device
             // (`--play-pad`), whose reader starts its own thread here.
             if let Some(w) = p.pad.take() {
@@ -4989,6 +4991,24 @@ struct PersonInput {
     drag: crate::person::Drag,
     /// Shift is on as the movement key's modifier.
     shift_modifier: bool,
+}
+
+/// A finished input has a stationary view. Leave the window responsive
+/// during saving while yielding CPU time to the run and its rows worker.
+#[cfg(all(feature = "script-event", windows))]
+fn pace_saving_window(
+    input: Res<PersonInput>,
+    mut settings: ResMut<bevy::winit::WinitSettings>,
+    mut paced: Local<bool>,
+) {
+    if !*paced && input.person.ended {
+        *paced = true;
+        let mode =
+            bevy::winit::UpdateMode::reactive_low_power(std::time::Duration::from_millis(100));
+        settings.focused_mode = mode;
+        settings.unfocused_mode = mode;
+        println!("play: saving: the window waits between updates while saving");
+    }
 }
 
 /// The pad read with the keys (`--play-pad`, or a synthetic person's
