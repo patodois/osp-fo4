@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 /// The longest a report command may take before it is stopped and the
 /// memory read as unknown.
+#[cfg_attr(target_os = "linux", allow(dead_code))]
 pub const REPORT_SECONDS: f64 = 5.0;
 
 /// `CREATE_NO_WINDOW`: a console program started by the window gets no

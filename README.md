@@ -467,6 +467,29 @@ to do (meshes added, changed and removed, bytes written, mesh buffers and
 the meshes a buffer's growth moved). The run's thread says once, at its
 first slice, how long its start took.
 
+#### Run on Linux
+
+The viewer builds on Linux (x86_64) with winit's X11 and Wayland
+backends; its formatting, Clippy and tests pass there, with and without
+`--features script-event`, and the CI workflow has a job that builds
+and tests it on Ubuntu.
+The build needs the Wayland client library's development files (on
+Debian and Ubuntu `pkg-config` and `libwayland-dev`); the X11 libraries
+are opened at run time. The pad (`--play-pad`) is refused there, as on
+Windows.
+
+What was measured: on one machine (Ubuntu 24.04, X11 session, a GeForce
+GT 755M with the proprietary 470 driver, Vulkan) the window opened on the
+synthetic room the tests write (`fo4_render::fixture::actor_room`, no game
+files), behind the session's lock screen, for a few seconds; a capture of
+the window held the same two colours in the same counts as the headless
+render at that pose (the room's dark background and 9,045 red pixels of
+its one triangle).
+The viewer's GPU tests (`cargo test -- --ignored`, those that need no
+game data) pass there. Not yet run on Linux: a person at the window, the
+window under Wayland, a game cell, a play session and the headless replay
+with game data.
+
 #### Jump to a situation (a test aid)
 
 A situation file starts a run at a place and a state without playing up

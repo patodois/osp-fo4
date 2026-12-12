@@ -2,6 +2,7 @@
 
 Read [README.md](README.md) first for what the project is and how to run it.
 On Windows, see its "Run on Windows" section and `scripts/windows/`.
+On Linux, see its "Run on Linux" section (the viewer builds and its tests pass there; the window was opened on one machine).
 
 Where the work currently stops and what to do next: `docs/next-steps.md`. Update it whenever a step lands.
 

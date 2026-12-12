@@ -96,6 +96,70 @@ the reason, so no package above is built there. For that step the published
 package's manifest was read for which of its dependencies are macOS-only;
 nothing of it is copied.
 
+## The viewer on Linux
+
+The GPU viewer opens its window on Linux through winit's X11 and Wayland
+backends: Bevy's feature `x11` and `bevy_winit`'s feature `wayland` (the
+same `bevy_winit` version Bevy already uses, named directly; Bevy's own
+`wayland` feature would also name the clipboard crate's Wayland side, which
+Cargo then writes into the lock with its dependency tree although nothing
+of it is built). Nothing of these packages is built on macOS or Windows,
+and no source of them is copied into this repository. These packages are
+new in the viewer's lock (versions as locked; licenses as declared in each
+package's own manifest in the registry):
+
+| Package | Version | Declared license |
+| --- | --- | --- |
+| ab_glyph | 0.2.33 | Apache-2.0 |
+| ab_glyph_rasterizer | 0.1.10 | Apache-2.0 |
+| ahash | 0.8.17 | MIT OR Apache-2.0 |
+| arrayref | 0.3.9 | BSD-2-Clause |
+| as-raw-xcb-connection | 1.0.1 | MIT OR Apache-2.0 |
+| calloop-wayland-source | 0.3.0 | MIT |
+| downcast-rs | 1.2.1 | MIT/Apache-2.0 |
+| gethostname | 1.1.0 | Apache-2.0 |
+| memmap2 | 0.9.12 | MIT OR Apache-2.0 |
+| owned_ttf_parser | 0.25.3 | Apache-2.0 |
+| percent-encoding | 2.3.2 | MIT OR Apache-2.0 |
+| pkg-config | 0.3.34 | MIT OR Apache-2.0 |
+| quick-xml | 0.41.0 | MIT |
+| scoped-tls | 1.0.1 | MIT/Apache-2.0 |
+| sctk-adwaita | 0.10.1 | MIT |
+| smithay-client-toolkit | 0.19.2 | MIT |
+| strict-num | 0.1.1 | MIT |
+| tiny-skia | 0.11.4 | BSD-3-Clause |
+| tiny-skia-path | 0.11.4 | BSD-3-Clause |
+| ttf-parser | 0.25.1 | MIT OR Apache-2.0 |
+| wayland-backend | 0.3.17 | MIT |
+| wayland-client | 0.31.15 | MIT |
+| wayland-csd-frame | 0.3.0 | MIT |
+| wayland-cursor | 0.31.14 | MIT |
+| wayland-protocols | 0.32.13 | MIT |
+| wayland-protocols-plasma | 0.3.12 | MIT |
+| wayland-protocols-wlr | 0.3.12 | MIT |
+| wayland-scanner | 0.31.11 | MIT |
+| wayland-sys | 0.31.11 | MIT |
+| x11-dl | 2.21.0 | MIT |
+| x11rb | 0.13.2 | MIT OR Apache-2.0 |
+| x11rb-protocol | 0.13.2 | MIT OR Apache-2.0 |
+| xcursor | 0.3.12 | MIT |
+
+Besides the X11 and Wayland client crates themselves: the font and raster
+crates (ab_glyph and its rasterizer, owned_ttf_parser, ttf-parser,
+tiny-skia and tiny-skia-path, strict-num, arrayref) draw the title bar
+winit draws itself under Wayland (`sctk-adwaita`); memmap2 maps the shared
+memory a Wayland window draws through; ahash and percent-encoding are
+winit's own on Linux, gethostname and as-raw-xcb-connection x11rb's,
+scoped-tls the Wayland backend's, and xcursor reads the cursor theme;
+quick-xml (used by the macro that turns the Wayland protocol files into
+code) and pkg-config (the build scripts of wayland-sys and x11-dl) run at
+build time only. downcast-rs 1.2.1 sits beside the 2.x the lock already
+had, because the Wayland backend asks for 1.x. No version already
+in the lock changed. The Wayland client library is linked from the
+system (`libwayland-client`, found through pkg-config: on Debian and
+Ubuntu the `libwayland-dev` package); the X11 libraries are opened at
+run time.
+
 ## Cargo dependencies
 
 Versions and declared licenses from offline locked Cargo metadata. The first-party

@@ -42,9 +42,18 @@ bevy = { version = "0.20", default-features = false, features = [
   "bevy_pbr",
   "bevy_window",
   "bevy_winit",
+  # The window on Linux: winit's X11 backend (no effect on macOS or Windows).
+  "x11",
   "keyboard",
   "mouse",
 ] }
+# The window on Linux under Wayland: winit's Wayland backend with its drawn
+# title bar, the same thing Bevy's `wayland` feature turns on. Named on
+# bevy_winit (the version Bevy already uses) and not through Bevy's
+# feature, which also names the clipboard crate's Wayland side and so
+# writes a clipboard tree into the lock that is never built
+# (THIRD_PARTY.md, The viewer on Linux). No effect on macOS or Windows.
+bevy_winit = { version = "0.20", default-features = false, features = ["wayland"] }
 
 # Only with `--features pad` (`--play-pad`) and only on macOS: the owner's
 # GIP pad reader, MIT OR Apache-2.0 (THIRD_PARTY.md, The viewer's pad). On

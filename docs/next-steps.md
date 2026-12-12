@@ -284,6 +284,13 @@ alignment, so no per-frame intermediate buffer is made. The pad reader stays mac
 Windows pad source behind the same commands (records unchanged), and the frame rate on an integrated GPU, where the
 play window is bound by the GPU (`FO4_VIEW_WINDOW` and `--texture-cap` are the settings that help today).
 
+Linux step: the viewer builds on Linux with winit's X11 and Wayland backends (Bevy's `x11`, `bevy_winit`'s `wayland`;
+the packages new in its lock and their licenses in THIRD_PARTY.md, The viewer on Linux), a Linux CI job builds and
+tests it (added, not yet run), and README "Run on Linux" says what was measured: on one machine (Ubuntu 24.04, X11,
+GeForce GT 755M, driver 470, Vulkan) the window opened on the tests' synthetic room, behind the lock screen, and a
+capture of it held the headless frame's colours in the same counts. Open: a person at the window, Wayland, a game
+cell and a play session on Linux.
+
 Windows step 2: the first live session on the Windows machine (an integrated GPU sharing 8 GB, Direct3D 12) lost the
 graphics device after about four minutes. Measured at 960x540 with `FO4_VIEW_MEMORY` (wgpu's allocator by label and
 wgpu's live objects by kind) and the process's counters: with indirect draws the process's GPU shared memory grew

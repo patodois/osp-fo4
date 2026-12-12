@@ -91,3 +91,36 @@ jobs:
         run: |
           cargo +stable test --locked --offline -j 4
           cargo +stable test --features script-event --locked --offline -j 4
+
+  viewer-linux:
+    # The viewer on Linux (winit's X11 and Wayland backends), no GPU,
+    # installation or measurement files: a job of its own, so the jobs above
+    # are unchanged. Built with and without the play mode, as on Windows.
+    runs-on: ubuntu-latest
+    env:
+      CARGO_HOME: ${{ github.workspace }}/.cargo-home
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target/fo4-view
+      CARGO_INCREMENTAL: 0
+    defaults:
+      run:
+        working-directory: apps/fo4-view
+    steps:
+      - uses: actions/checkout@v6
+      - name: Window system packages
+        # The Wayland client library the viewer links (wayland-sys finds it
+        # through pkg-config); the X11 libraries are opened at run time.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libwayland-dev
+      - name: Toolchain
+        run: rustup toolchain install stable --profile minimal --component clippy
+      - name: Cache dependencies locally for offline checks
+        run: cargo +stable fetch --locked
+      - name: Clippy
+        run: |
+          cargo +stable clippy --all-targets --locked --offline -j 4 -- -D warnings
+          cargo +stable clippy --all-targets --features script-event --locked --offline -j 4 -- -D warnings
+      - name: Tests (no GPU, installation or measurement files)
+        run: |
+          cargo +stable test --locked --offline -j 4
+          cargo +stable test --features script-event --locked --offline -j 4
