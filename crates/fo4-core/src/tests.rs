@@ -104,9 +104,9 @@ fn stable_range_io_hash_and_change_detection() {
     assert_eq!(&b, b"cd");
     assert!(s.read_exact_at(u64::MAX, &mut b).is_err());
     assert_eq!(digest(&s).unwrap(), digest_bytes(b"abcdef"));
-    // Same length on purpose, so only the time tells. The Windows clock that stamps files moves
-    // in steps of several milliseconds: the second write waits for a later step.
-    #[cfg(windows)]
+    // Same length on purpose, so only the time tells. The clock that stamps files moves in steps
+    // of several milliseconds on Windows and on Linux: the second write waits for a later step.
+    #[cfg(not(target_os = "macos"))]
     std::thread::sleep(std::time::Duration::from_millis(100));
     std::fs::write(&f, b"ABCDEF").unwrap();
     assert_eq!(s.check().unwrap_err().code, "FileChanged");
