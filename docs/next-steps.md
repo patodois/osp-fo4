@@ -6,6 +6,15 @@ agent) can continue from here. Read `AGENTS.md` first: it holds the rules of evi
 State on 2026-11-29 (vault, cast, light, home, character graph, fight, live window, museum, live world, run library, seen, past-the-museum, faces, third-fight, poses, town-chain, layers, wire, rotate, exit, window, looks, moving, drawn, hands, person, way-out, gate, deck, early, board, gate-box, gate-frame, door-shut, draw-gate, corridor-fall, ninth-session, fourteenth-session, fifteenth-session, sixteenth-session, seventeenth-session, thirty-fifth-session, thirty-sixth-session, thirty-seventh-session and thirty-eighth-session steps). Nothing below has been checked against the running game: every behaviour is a pending
 rule in `spec/hypotheses.tsv`, off by default.
 
+Since 2026-12-05 that sentence no longer covers everything. The registry marks 93 rules `supported` on 2026-12-12:
+ten older ones (models, editor markers, asset paths, the rotation convention) and 83 measured in the running
+game on Windows since 2026-12-05, whose results the measuring repository publishes (`patodois/osp-f4se-measure`)
+and whose rows of `spec/hypotheses.tsv` cite the result file (from IT1 on with its hash). `--measured` turns on the
+supported rules that have a switch (spec/play.md, The measured preset). Some of them were written after a
+run showed the rule set beforehand to be wrong (the registry's reason says `corrected`, or names a value that was
+only noted): they describe what was read at the points read and still want a run that sets them beforehand. Every
+other behaviour below is a pending rule.
+
 ## Script VM and quests (`crates/fo4-vm`)
 
 The forced opening (`quest_run`, record in `spec/quest-run-opening.txt`) reaches 87 of 104 stages: the
@@ -415,6 +424,14 @@ a ride's draw-ahead ask the walker has left behind is not drawn (spec/play.md, T
 saving's VMAD scan (2.8 to 5.2 s on the Mac; threads were slower behind the plugin's one locked reader), the seek to
 `--play-from` (mostly the run's own scripts), the platforms built at the first slice. Next: a window session on
 Windows with these.
+
+Windows W2f to W2i (window sessions on that machine; spec/play.md, the four paragraphs from "Saving's table from the
+rows' process" to "Saving from the kept table"). Saving reads the stage-setter table the rows' process or its kept
+output gives (33 to 36 s down to 1.0 to 1.6 s on the two-core machine), the rows' process waits for memory and keeps
+its output between windows, the window asks the graphics allocator for small blocks and leaves its teardown to the
+process's exit, and after the input ends the Windows window updates every 100 ms. Open: available memory under
+1024 MiB at three points of a session on the 8 GB machine (855 MiB the lowest); a test for saving's kept-table
+path; the 6 to 7 s hold at a change of space on that machine.
 
 Jump to a situation (a test aid, never game behaviour): a situation file (`fo4-play`, `situation`;
 `--play-situation` in `play_run` and the window; `play.ps1 -Situation`; spec/play.md, Jumping to a situation) names a
