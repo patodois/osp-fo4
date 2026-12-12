@@ -99,7 +99,9 @@ is still a hypothesis until a measurement on game data confirms it.
 
 Game assets, images containing game textures, photographs of the game,
 executable dumps, measurement datasets, local machine paths and secrets. Put
-local artifacts under `build/` or `reports/`, which Git ignores. A test
+local artifacts under `build/` or `reports/`, which Git ignores. Raw measurement
+output is a dataset; the published result summaries copied or extracted under
+`crates/fo4-play/tests/published/` (numbers, formulas, method and hashes) are not. A test
 (`fo4-unpack/tests/repository_guard.rs`) rejects game file types and machine
 paths in versioned files.
 
