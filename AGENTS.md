@@ -62,6 +62,14 @@ native, its read-out), never by dropping the switch; with `--measured` off the r
   seeing the data is `observed`, not `supported`: the code treats it as
   `pending` until a run with the model fixed beforehand confirms it. The code reads the
   registry: see `fo4_scene::RuleLevel` and `fo4_scene::hypotheses`.
+- A published result is replayed against the rule code it backs
+  (`crates/fo4-play/tests/published_results.rs`,
+  [docs/published-replay.md](docs/published-replay.md)). When a measured rule's
+  code changes, its replay must still pass; never widen a replay's tolerance
+  beyond what the result states. A new results file gets a row in
+  `crates/fo4-play/tests/published/SOURCES.tsv` and on that page, replayed or
+  with the reason it is not; copy it whole only when it holds nothing but
+  numbers, formulas, method and hashes, else extract the numbers replayed.
 - The play preset turns such rules on; [docs/unmeasured.md](docs/unmeasured.md)
   lists them, with the pad's key map (viewer policy). Nothing there is
   measured or may be called faithful; add a row there when the preset gains

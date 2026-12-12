@@ -1,0 +1,2 @@
+# The copies are checked byte for byte against their published SHA-256 (CRLF line ends included).
+*.json -text

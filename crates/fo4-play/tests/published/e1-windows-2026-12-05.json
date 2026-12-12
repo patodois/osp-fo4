@@ -1,0 +1,122 @@
+{
+  "result_format": 1,
+  "kind": "harness_experiment",
+  "experiment": "E1",
+  "question": "How maximum health, action points and carry weight follow character level and the Endurance, Agility and Strength attributes (observed maxima after setlevel/setav).",
+  "game": {
+    "version": "1.10.163.0",
+    "f4se_version": "0.6.23"
+  },
+  "platform": "Windows 10 Enterprise LTSC 2019 (build 17763), native, no Wine",
+  "date_utc": "2026-12-05",
+  "harness": {
+    "repository": "osp-f4se-measure",
+    "commit": "88dd78a",
+    "tool": "tools/run_experiment.py",
+    "analysis": "tools/analyze_e1.py"
+  },
+  "plugin_dll_sha256": "30a15d929594073aaa37b0b8bd1ea94713e99113d112632272cf4f0ca4b76a93",
+  "method": {
+    "design": "minimal",
+    "planned_points": 44,
+    "accepted_points": 44,
+    "execution_mode": "burst",
+    "burst_validated": true,
+    "fit": "least squares on constant, L-1, X-1 and (L-1)(X-1) per outcome; four other attributes at 10 as negative controls"
+  },
+  "models": {
+    "health": {
+      "identified": true,
+      "attribute": "endurance",
+      "formula": "80 + 5E + (L-1)(2.5 + 0.5E)",
+      "fit_terms": {
+        "intercept": 85.0,
+        "level_minus_one": 3.000000000000001,
+        "attribute_minus_one": 5.0000000000000036,
+        "level_minus_one*attribute_minus_one": 0.4999999999999998
+      },
+      "max_abs_residual": 5.684341886080802e-14,
+      "consistent_with_bilinear_model": true
+    },
+    "action_points": {
+      "identified": true,
+      "attribute": "agility",
+      "formula": "60 + 10A",
+      "fit_terms": {
+        "intercept": 70.0000000000001,
+        "level_minus_one": -2.305876392396442e-15,
+        "attribute_minus_one": 9.999999999999986,
+        "level_minus_one*attribute_minus_one": 3.090349804242654e-16
+      },
+      "max_abs_residual": 9.947598300641403e-14,
+      "consistent_with_bilinear_model": true
+    },
+    "carry_weight": {
+      "identified": true,
+      "attribute": "strength",
+      "formula": "200 + 10S",
+      "fit_terms": {
+        "intercept": 210.00000000000003,
+        "level_minus_one": -4.169229321700137e-16,
+        "attribute_minus_one": 9.99999999999999,
+        "level_minus_one*attribute_minus_one": 2.4722798433941236e-16
+      },
+      "max_abs_residual": 5.684341886080802e-14,
+      "consistent_with_bilinear_model": true
+    }
+  },
+  "negative_controls_pass": true,
+  "accepted_measurement": true,
+  "evidence_sha256": {
+    "plan.json": "c4802013d8dd19d04c2f6f190b7ce4fbe61f05f7c1e80c9e6c7955a076d17f4d",
+    "result.json": "7c32cab54d2beaf026af4eaddd1325765f6d49db35f4ec87775aa5abdd7ba271",
+    "provenance.json": "0e91369e3a60847b4aaf2a7d3cedb1dabf619874f14dc5cfd99e62a1dd09f817",
+    "ready.json": "d1bf078152513f378dd799d597611a5b5a829bd5d5bc8afa90e63fbd25c0fc0b",
+    "analysis-e1.json": "e6fd98594f798ab81bbca454ce2b4c2f7677571b10d6deea4298aaec1ebfcd62",
+    "p0000.json": "df66d8d25dc7e4fa85f499643caa3ce8f558e3206ebed914afde4751d2177b08",
+    "p0001.json": "4e6fc29820b2cb838354abdc8cb50fb3f88e0a9f38fb82243067961094e0861a",
+    "p0002.json": "21073ce78310d7254d69dd7e8ffbaf287187fbdb5670a98881876c3e3af4086a",
+    "p0003.json": "21bc6ae65d181367d3956e59f5cf5baf9a9d9b14696a4ea0060f8ec196c8e8b5",
+    "p0004.json": "d342297429bfcbff2ffa3c9ef28c6e49a9e73c6561115025fcfa3407de44f499",
+    "p0005.json": "47e919a98dd54e71b0927bcd18ac74d14768d8f6c08b9ac73700d1849ff60401",
+    "p0006.json": "1516bb19c33991e1cea33e1e8d5f4b550c3d6d6a5535af3f3abf9d71948a1f04",
+    "p0007.json": "493d5f14e4458fcbdf9ed81cd5a4b9eeabd290e89dcd54e486fdab139a436930",
+    "p0008.json": "eca18b4d1febe35509f50fa22bc02d5b75fff5d778fa60969ecc3f8ec1d53431",
+    "p0009.json": "4d540ce7650700b9ac66ce66a90c7d2fa6ab6e6ffedcebeeb027b191d3faea32",
+    "p0010.json": "0dd4a420673b7653c29d44c952f8149e22717b34f41fcf1418fd9bd680422fc2",
+    "p0011.json": "814532d1844706bd399b2b86a9c1a643052e8a54d892822e5f74666faeeeacdc",
+    "p0012.json": "237f3fdef40bd75d3fe8555755868443c0075b8a3bb097c61c7692d96e4b179c",
+    "p0013.json": "fcebca34f50847131b13076dcd9f9a5d3c2674047e6a5b1bb02a3155cc9ff1e4",
+    "p0014.json": "e16a2d439c0e75cedde118664b83433ddaf8c6ac0b5cdeb0644669e277f3d267",
+    "p0015.json": "adc03475bfd280ee8e34d2f555520605ef00985e20577e8f3c53d98ff958b4b7",
+    "p0016.json": "e82b37636a79e472eadbd4d2ecbdda4bfeb5a3172c7fd96d27918ccd9a0a1a5e",
+    "p0017.json": "0b7ea4eb80520247fe034388fe9471cbc84bd435be0bd881f71fc0f63d1c43b0",
+    "p0018.json": "ae839b0f118ac4332bf5b37db1dd3613064686db0fc5fd6d389cfdc3c953d8bf",
+    "p0019.json": "360c0cd493a681b3493cc18da942eebfe7c4ac7d2accc6c92d7dd6e1d9c3b905",
+    "p0020.json": "b17cfae856b509a02b78e30f432b7697a4a20c9b176dd00600ae9b8d192beca9",
+    "p0021.json": "2ef909514820f1b6ca0ba375f3218aad834958e7eea5d41aa75990f5fec355ad",
+    "p0022.json": "356135136282e1371512638410465c37406fbd174ee544fedd53443217247cee",
+    "p0023.json": "db3e46ce73cf17b495ce86f3a3b1cc72c7c5a60c653478ddb2989decfb98378b",
+    "p0024.json": "07a5556ddf87ec87093f544e5202b92b038fb69cd510a41f52a9cc50d6e82ec5",
+    "p0025.json": "dba3e4e93f210bc6bee1953880fe0d5b57f3696581bc46ed0b52f26438d338dd",
+    "p0026.json": "91539e23c9032f1c012a33c676249ee85d5875797434b21a5a4cd2de788df3cf",
+    "p0027.json": "d31360643482aefffb46f288df5ca31c93d97b8bd74273667ed7e71f0cca86ef",
+    "p0028.json": "e8e7613626d06fd1d3cb8592a9d0f90de8e5e4512c3da89751e7978c7a9b89aa",
+    "p0029.json": "2e6e06706f4e268558eeb629d96f558024ad916e2892f9c6b39c548d2ee8fea5",
+    "p0030.json": "0214ee63346df3a8798b5d61e1b993016509ad04da60027c6bf622c9a3315bd0",
+    "p0031.json": "646b55a90397f5d0435cf636f33f9e18d1b264448d535dcff032c0a6d0f2dc27",
+    "p0032.json": "661a08a8372e4431337dcee3c53cfdba40b9ed5491f3f25b63de282ef6b3e9d9",
+    "p0033.json": "f56a9a34ee1afcbc11bc103bfd3694532bfebc950190a7d76c6d29f6b40b5043",
+    "p0034.json": "0a1b0b452f6aaed31f62901f94cdafffca9b40ad00981b0e246038bf91be26a4",
+    "p0035.json": "2c14e9e4659d09f88db1ad5da8de3288118fdbf2586a93a900638252350b64ed",
+    "p0036.json": "bb482b668b8aaa831d204756dc3cf4ddcf1b0720a0ee2e161619198ebcdb0870",
+    "p0037.json": "dbbd41695c40bf52a2f0a8f1ca01cf9ac4a13a58d46df2e77e4e996781d0b09b",
+    "p0038.json": "8bd48f6eb606795da934e0a2464cfaf4747f0d4510449253a22fc286b85878e9",
+    "p0039.json": "e9837ec4821563816b0d5a1a33d0b44b246b22c704a9f6732316ba91aac8a2ce",
+    "p0040.json": "1b400bf221b7f76835f564f4a055025583477a4c57e85344f2fd2d946d46ff4f",
+    "p0041.json": "9b094cfc2b4c8c5abd1d320eb3b1d3f91020e06884cb857f190c5e210a74c82d",
+    "p0042.json": "0489a2e9be5236cdd0e0991fc1aa5369dd01c3086f75f2fd1e34de30ee203611",
+    "p0043.json": "d6d864293a68c83b881fa928187d76b8dccb9e267dfd73ae9bab7d119ccf1e29"
+  },
+  "notes": "Evidence files stay private with the person who measured (they hold game record data)."
+}

@@ -82,6 +82,16 @@ pub const E2_D_TOLERANCE: f64 = 1e-3;
 pub const DM1_MELEE_FACTOR: f64 = 0.825;
 /// DM1: a power attack's loss over a plain hit's (9.9, 17.325, 28.4625).
 pub const DM1_POWER_FACTOR: f64 = 1.5;
+/// DM1 (`damage_melee_weapon_dm1_v1`): a melee hit's D from its weapon
+/// record's base damage, [`DM1_MELEE_FACTOR`] times the base, a power
+/// attack [`DM1_POWER_FACTOR`] times that.
+pub fn melee_d(base_damage: u16, power: bool) -> f64 {
+    let mut d = DM1_MELEE_FACTOR * f64::from(base_damage);
+    if power {
+        d *= DM1_POWER_FACTOR;
+    }
+    d
+}
 /// The D DM1 measured at every resistance it set (0, 1, 10, 12, 50, 100,
 /// 200, 10000): E2's weapon's plain hit and its power hit.
 pub const DM1_D_ALL_R: [f64; 2] = [6.6, 9.9];
@@ -1355,10 +1365,7 @@ fn compute(
             if wpn.base_damage == 0 {
                 return Err("a weapon of base damage 0: DM1's bases were 8, 14 and 23".into());
             }
-            let mut d = DM1_MELEE_FACTOR * f64::from(wpn.base_damage);
-            if *power {
-                d *= DM1_POWER_FACTOR;
-            }
+            let d = melee_d(wpn.base_damage, *power);
             rs.push(rules::DAMAGE_MELEE_WEAPON_DM1);
             physical(store, w, attacker, who, d, ap, tp, rs, used, eval)
         }

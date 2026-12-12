@@ -156,6 +156,20 @@ pub fn e1(role: Role, l: f64, x: f64) -> Option<f64> {
     }
 }
 
+/// DM1's sums for an actor other than the player
+/// (`av_npc_action_points_dm1_v1`, `av_npc_carry_weight_dm1_v1`): action
+/// points are the listed sum plus 60 plus 10 times the agility, carry
+/// weight the listed sum plus 200 plus 10 times the strength; `listed` is
+/// the race's and the base's property lists summed (0 when none lists it).
+pub fn npc_derived_dm1(role: Role, listed: f32, attribute: f32) -> Option<f32> {
+    let add = match role {
+        Role::ActionPoints => 60.0,
+        Role::CarryWeight => 200.0,
+        _ => return None,
+    };
+    Some(listed + add + 10.0 * attribute)
+}
+
 /// The levels and attribute values E1 covered.
 pub const E1_LEVELS: std::ops::RangeInclusive<i32> = 1..=50;
 pub const E1_ATTRIBUTES: std::ops::RangeInclusive<f64> = 1.0..=10.0;
@@ -717,9 +731,9 @@ impl ActorValues {
         attribute: Role,
         used: &mut Used,
     ) -> Result<f32, &'static str> {
-        let (add, rule) = match self.role_of(av) {
-            Some(Role::ActionPoints) => (60.0, rules::AV_NPC_ACTION_POINTS_DM1),
-            Some(Role::CarryWeight) => (200.0, rules::AV_NPC_CARRY_WEIGHT_DM1),
+        let (role, rule) = match self.role_of(av) {
+            Some(Role::ActionPoints) => (Role::ActionPoints, rules::AV_NPC_ACTION_POINTS_DM1),
+            Some(Role::CarryWeight) => (Role::CarryWeight, rules::AV_NPC_CARRY_WEIGHT_DM1),
             _ => return Err(NOT_PLAYER),
         };
         if !self.npc_derived {
@@ -748,7 +762,7 @@ impl ActorValues {
         let listed = r.props.get(av).copied().unwrap_or(0.0);
         used.insert(rules::AV_BASE_RECORDS);
         used.insert(rule);
-        Ok(listed + add + 10.0 * x)
+        npc_derived_dm1(role, listed, x).ok_or(NOT_PLAYER)
     }
 
     fn ref_base(&mut self, store: &Store, max: u64, k: &FormKey) -> Result<FormKey, &'static str> {

@@ -165,6 +165,11 @@ and observed ones only at the `Hypotheses` level, and a refuted rule blocks
 whatever relied on it. The measured preset (`--measured`, play.md) turns on
 supported rules only. A test keeps the table below in step with the registry.
 
+The published results behind supported rules are replayed against the engine's
+rule code by `crates/fo4-play/tests/published_results.rs`; what each results
+file replays, and why the rest does not, is in
+[docs/published-replay.md](../docs/published-replay.md).
+
 | Rule | Status | Supporting measurement or next measurement |
 | --- | --- | --- |
 | `modt_not_in_frame_v1` | supported | Three bases photographed with original, absent and foreign MODT in separate launches plus a repeat of the original: identical root world words; object pixels differ no more than between the two original launches once the whole-frame brightness offset between launches is removed. |

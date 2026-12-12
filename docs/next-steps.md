@@ -661,6 +661,17 @@ with the perk roles too; W2-B's record one fewer each. Both replays and the stag
 lines (with the perk roles, the model gives three placed actors a perk at the start); no hit or reward met a perk.
 Next: PK1's part D (the item points, rank with its rule named beforehand, rads as a share at two bases).
 
+The published results replayed (docs/published-replay.md): `crates/fo4-play/tests/published_results.rs` feeds each
+result's measured inputs to the engine function behind the supported rule it backs and compares with the measured
+output, within the tolerance the result or its decision rules state. E1 and E2 replay fully; AV1, DM1, EF1, IT1 and
+PK1 partly (the rest rests on record data the files do not hold, or on rows not supported); C1, AL1, AM1 and M1 not.
+Byte copies of E1, E2 and AV1 (SHA-256 checked) and the numbers of the others (`extracts.tsv`, checked against a
+checkout of the measuring repository by an ignored test) sit in `crates/fo4-play/tests/published/`. Two pure
+functions came out of the store and the damage model for it, unchanged in behaviour (`avstore::npc_derived_dm1`,
+`damage::melee_d`). No supported row disagrees. Next: M1's numbers into the walk rows (still pending placeholders:
+walk 100 against 92.555, run 350 against 373.740, eye 120 against 120.486), and a row on that page for each new
+results file.
+
 The declared random source made fair (`seeded-draws`; spec/items.md, Draws): `invstore::draw`, behind
 `--item-leveled-seed` and `--effect-addiction-seed`, now mixes its FNV-1a hash with SplitMix64's 64-bit finaliser
 (`invstore::mix`, now `fo4_core::mix64`). FNV-1a's lowest bit is the parity of the input bytes, so a pick between two entries alternated with

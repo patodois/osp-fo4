@@ -1,0 +1,115 @@
+{
+  "result_format": 1,
+  "kind": "harness_experiment",
+  "experiment": "E2",
+  "question": "How much health the player loses in short combat windows against one NPC attacker with a fixed weapon (file base damage 8), at player damage resistance 0, 10, 50 and 100.",
+  "game": {
+    "version": "1.10.163.0",
+    "f4se_version": "0.6.23"
+  },
+  "platform": "Windows 10 Enterprise LTSC 2019 (build 17763), native, no Wine",
+  "date_utc": "2026-12-05",
+  "harness": {
+    "repository": "osp-f4se-measure",
+    "commit": "88dd78a",
+    "tool": "tools/run_experiment.py",
+    "analysis": "tools/analyze_e2.py"
+  },
+  "plugin_dll_sha256": "30a15d929594073aaa37b0b8bd1ea94713e99113d112632272cf4f0ca4b76a93",
+  "method": {
+    "planned_windows": 80,
+    "accepted_windows": 68,
+    "rejected_windows": 12,
+    "rejection_reasons": [
+      "simulation progress unverified; zero health loss"
+    ],
+    "exposure": "toggle-return timestamps; includes delivery latency, not hit timing",
+    "note": "health and the six body conditions restored before every window; no god mode; no hit events, so hits per window are not observed"
+  },
+  "models": {
+    "damage_after_resistance": {
+      "identified": true,
+      "formula": "loss = D * clamp((f * D / R) ^ e, min, max), with D the loss at R = 0",
+      "settings": {
+        "physical_damage_factor_f": 0.15000000596046448,
+        "armour_reduction_exponent_e": 0.36500000953674316,
+        "min_reduction": 0.05000000074505806,
+        "max_reduction": 0.9900000095367432
+      },
+      "calibrated_D": 6.599998474121094,
+      "per_resistance": [
+        {
+          "resistance": 0.0,
+          "windows_with_loss": 14,
+          "loss_clusters": {
+            "6.6": 7,
+            "9.9": 3,
+            "13.2": 3,
+            "16.5": 1
+          },
+          "smallest_repeated_loss": 6.599998474121094,
+          "smallest_repeated_loss_windows": 7
+        },
+        {
+          "resistance": 10.0,
+          "windows_with_loss": 17,
+          "loss_clusters": {
+            "2.84": 6,
+            "4.94": 6,
+            "5.68": 4,
+            "7.77": 1
+          },
+          "smallest_repeated_loss": 2.8376007080078125,
+          "smallest_repeated_loss_windows": 6,
+          "predicted_from_zero_resistance": 2.837596509456191,
+          "residual": 4.198551621481528e-06
+        },
+        {
+          "resistance": 50.0,
+          "windows_with_loss": 18,
+          "loss_clusters": {
+            "1.58": 9,
+            "2.74": 3,
+            "3.15": 5,
+            "4.32": 1
+          },
+          "smallest_repeated_loss": 1.5769805908203125,
+          "smallest_repeated_loss_windows": 9,
+          "predicted_from_zero_resistance": 1.5769814435566873,
+          "residual": -8.527363748456196e-07
+        },
+        {
+          "resistance": 100.0,
+          "windows_with_loss": 19,
+          "loss_clusters": {
+            "1.22": 8,
+            "2.13": 5,
+            "2.45": 6
+          },
+          "smallest_repeated_loss": 1.2244796752929688,
+          "smallest_repeated_loss_windows": 8,
+          "predicted_from_zero_resistance": 1.2244769992817348,
+          "residual": 2.6760112339374587e-06
+        }
+      ],
+      "power_fit": {
+        "scale": 0.38479838563966046,
+        "resistance_exponent": -0.364999978100806,
+        "observations": 3,
+        "max_abs_residual": 1.5917760005645931e-06
+      },
+      "conditional_on": "the smallest repeated loss at each resistance being one ordinary hit"
+    }
+  },
+  "negative_controls_pass": null,
+  "accepted_measurement": false,
+  "status": "conditional: consistent with the formula under the one-hit assumption; hits not observed",
+  "evidence_sha256": {
+    "plan.json": "85673d53ede8957f5f46984c4ce90e20b589b8bc9e3b7c9b792602abc0ec4842",
+    "result.json": "8dbbf386c549829b9c1ba1fd995ee60a2df14c47e2cfe4e2e7f033668b98d6b4",
+    "provenance.json": "0e91369e3a60847b4aaf2a7d3cedb1dabf619874f14dc5cfd99e62a1dd09f817",
+    "ready.json": "358ccb09716353eb3e2a80ac0c16be638739dd4f67c36068d48d40cc5a017377",
+    "analysis-e2.json": "39c7bb3e3a8a4628521f6eff317122d9cae8a913a513fc5f6ed9ed8e7aad59d1"
+  },
+  "notes": "Evidence files stay private with the person who measured (they hold game record data)."
+}

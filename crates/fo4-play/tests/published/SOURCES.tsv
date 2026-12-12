@@ -1,0 +1,17 @@
+# The results files of the measuring repository (osp-f4se-measure at 5033d95): their SHA-256, an
+# earlier publication the registry may still cite, how this directory keeps them (copy: the file
+# itself; extract: numbers in extracts.tsv; none) and how far tests/published_results.rs replays
+# them (full, partial, none). The reasons are in docs/published-replay.md.
+file	sha256	earlier_sha256	kept	replay
+al1-windows-2026-12-05.json	4647ec6c65895dbb0a1c16cb8ee6fa6bdab0e5526a17ba8b9e2117e78ecc2f39	-	none	none
+am1-windows-2026-12-06.json	3ca895fdc079605d996dde37e298265f5db9a2e8cfff5eab54e366ae37a0442a	-	none	none
+av1-windows-2026-12-05.json	e8efd48d2762e41c74bff6ce6b589af3ba8e61fcf8b379f91cab9706f3419824	-	copy	partial
+c1-windows-2026-12-05.json	6121d3c5cf9053db135f0196363e30a985c211baa3e8d86925e49880dc5509d3	-	none	none
+dm1-windows-2026-12-06.json	10288e97f80ea91d086c855a870f62b86535888eccb09ed6803b060c1ec67d7b	-	extract	partial
+e1-windows-2026-12-05.json	495e7f24a26aa7b98951fe8613cd900f930f14214f7f6607b749260c274b7532	-	copy	full
+e2-windows-2026-12-05.json	501daac6c4bdb4ab87577ea53b8f989e18a0f8973cd9f26f514de7ac09031c52	-	copy	full
+ef1-windows-2026-12-06.json	25bc527aadc3dbf65f4163182c45bea46cf634f3214e3ddde8d9e455f7581582	e06415e4fb3facb5acb2f7fb80608b68e88a6b1a6b0ad61147792b3e7543e419	extract	partial
+it1-windows-2026-12-05.json	0f97beca10000291c0d0bebc5f0944ea9128f22af1b73d01199414f56b35f472	-	extract	partial
+m1-windows-2026-12-05-v1.json	370423bfad6dd2cf273da36f40d17daa4208c207a888ced1c5a53096c781817d	-	none	none
+m1-windows-2026-12-05-v2.json	d01965c8be9e79e33c2c2e5988340900ae9cadbac6ede45ecb150c0120582a19	-	none	none
+pk1-windows-2026-12-06.json	6a17fd8b8195a91cdfa54a6123f65559e572e3f3b08325d60639093e188c328e	-	extract	partial
