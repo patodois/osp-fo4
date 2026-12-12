@@ -124,7 +124,7 @@ points (none found).
 
 ## PK1
 
-Measured by the Sol in the real game on Windows, parts A, B and C
+Measured in the real game on Windows, parts A, B and C
 (`fbf06f0` of the measuring repository, `results/pk1-windows-2026-12-06.json`,
 sha256 `6a17fd8b…c328e`; `docs/pk1.md` there). The numbers each rule
 rests on, and where PK1 did not reach:
