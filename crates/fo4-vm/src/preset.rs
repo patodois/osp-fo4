@@ -828,10 +828,10 @@ pub const NO_SWITCH: [&str; 33] = [
 
 /// Measured rules the preset still holds until the owner decides: their
 /// switches stay as the other rules make them, and an answer that rests on
-/// one is left undetermined as if it were pending. CF9 (2026-12-13 UTC)
-/// confirmed a global set through the script interface; whether the preset
-/// answers with it is the owner's call.
-pub const WAITING: [&str; 1] = [rules::GLOBAL_RUNTIME_VALUE];
+/// one is left undetermined as if it were pending. None today: CF9's global
+/// set through the script interface (confirmed 2026-12-13 UTC) left the
+/// list when the owner let the preset answer with it.
+pub const WAITING: [&str; 0] = [];
 
 /// Whether the registry marks a rule measured (`supported`; an `observed`
 /// rule is not, until a confirmation run).
@@ -1479,8 +1479,8 @@ mod tests {
     /// toggle propagation get no switch of the preset (the first's switch
     /// also answers actors' enable checks, not read; the second answers with
     /// the chain in every run); a global set through the script interface
-    /// has its switch, but the preset still holds it ([`WAITING`]: the
-    /// owner's call). The alias reading stays pending and off.
+    /// has its switch, already on through `--cond-fn-74`'s need, and the
+    /// preset now answers with it. The alias reading stays pending and off.
     #[test]
     fn the_preset_takes_cf9s_rules() {
         let mut a = locals();
@@ -1492,12 +1492,12 @@ mod tests {
             assert!(!ENTRIES.iter().any(|e| e.rules.contains(&r)), "{r}");
         }
         assert!(supported(rules::GLOBAL_RUNTIME_VALUE));
-        assert!(WAITING.contains(&rules::GLOBAL_RUNTIME_VALUE));
-        assert!(!m
+        assert!(!WAITING.contains(&rules::GLOBAL_RUNTIME_VALUE));
+        assert!(m
             .rules_on
             .iter()
             .any(|(_, x)| *x == rules::GLOBAL_RUNTIME_VALUE));
-        assert!(m.held.holds(rules::GLOBAL_RUNTIME_VALUE));
+        assert!(!m.held.holds(rules::GLOBAL_RUNTIME_VALUE));
         for r in WAITING {
             assert!(supported(r), "{r}");
         }
