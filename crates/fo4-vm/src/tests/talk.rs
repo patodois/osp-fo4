@@ -834,11 +834,16 @@ fn every_rule_of_the_step_is_registered_pending() {
         rules::DIALOGUE_HELLO,
         rules::DIALOGUE_LINE_FIELDS,
         rules::PLAYER_NO_RECORD,
-        rules::XESP_CHILD_FLAG_IGNORED,
     ] {
         assert_eq!(rules::status(r), Some("pending"), "{r}");
         assert!(rules::ALL.contains(&r), "{r}");
     }
+    // CF9 confirmed the own-flag reading where the chain starts enabled.
+    assert_eq!(
+        rules::status(rules::XESP_CHILD_FLAG_IGNORED),
+        Some("supported")
+    );
+    assert!(rules::MEASURED_CF9.contains(&rules::XESP_CHILD_FLAG_IGNORED));
 }
 
 /// `--play-door-toggle` as it is (`spec/play.md`, Actors and a door the

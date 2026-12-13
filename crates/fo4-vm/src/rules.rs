@@ -169,7 +169,7 @@ pub const XESP_BIT1: &str = "xesp_flag_bit1_not_presence_v1";
 pub const XESP_PROPAGATES: &str = "xesp_script_change_propagates_v1";
 
 /// Every rule above.
-pub const ALL: [&str; 269] = [
+pub const ALL: [&str; 266] = [
     ARITHMETIC,
     COMPARE,
     NOT_COPY_CAST,
@@ -238,7 +238,6 @@ pub const ALL: [&str; 269] = [
     SM_QUEST_START,
     SM_SCRIPT_EVENT,
     XESP_BIT1,
-    XESP_PROPAGATES,
     FRAGMENT_BLOCKS,
     FRAGMENT_INSTANCE,
     SCEN_LAYOUT,
@@ -290,7 +289,6 @@ pub const ALL: [&str; 269] = [
     DIALOGUE_HELLO,
     DIALOGUE_LINE_FIELDS,
     PLAYER_NO_RECORD,
-    XESP_CHILD_FLAG_IGNORED,
     ANIM_EVENTS,
     ANIM_EVENT_CASE,
     ANIM_GRAPH,
@@ -340,7 +338,6 @@ pub const ALL: [&str; 269] = [
     COMBAT_STATE_NATIVES,
     AUTO_STATE_INHERITED,
     PROPERTY_IMPLICIT_INSTANCE,
-    GLOBAL_RUNTIME_VALUE,
     LOCK_STATE,
     WALK_NAVMESH_SURFACE,
     WALK_DOOR_BOUNDS_BLOCK,
@@ -456,8 +453,8 @@ pub const ALL: [&str; 269] = [
 /// CF2 refuted IT1's sums of a container never opened
 /// (`inventory_unopened_container_sums_it1_v1`), which left this list.
 /// CF7 confirmed eight of the interpreter's own pending rules (`MEASURED_CF7`),
-/// CF8 one more (`MEASURED_CF8`).
-pub const MEASURED: [&str; 92] = [
+/// CF8 one more (`MEASURED_CF8`) and CF9 three (`MEASURED_CF9`).
+pub const MEASURED: [&str; 95] = [
     AV_PLAYER_HEALTH_E1,
     AV_PLAYER_ACTION_POINTS_E1,
     AV_PLAYER_CARRY_WEIGHT_E1,
@@ -550,6 +547,9 @@ pub const MEASURED: [&str; 92] = [
     WORLD_PLACED_POSITION,
     WORLD_POSITION_NATIVES,
     WORLD_CELL_NATIVES,
+    XESP_CHILD_FLAG_IGNORED,
+    XESP_PROPAGATES,
+    GLOBAL_RUNTIME_VALUE,
 ];
 
 /// The rules of [`MEASURED`] that PK1 measured
@@ -690,7 +690,7 @@ pub const MEASURED_CF1: [&str; 1] = [AV_LEVEL_RELATIVE_FLOOR];
 /// it read (`spec/hypotheses.tsv` names them): the initial-disabled flag,
 /// the enable-parent chain at the start, a global's stored value and a
 /// placed reference's stored position. Its own-flag reading read no child
-/// that carries the flag; `XESP_CHILD_FLAG_IGNORED` stays pending.
+/// that carries the flag; CF9 read it (`MEASURED_CF9`).
 pub const MEASURED_CF7: [&str; 8] = [
     IS_DISABLED,
     GLOBAL_VALUE,
@@ -708,6 +708,19 @@ pub const MEASURED_CF7: [&str; 8] = [
 /// player at exterior cell borders, by the 4,096-unit grid square. Its
 /// other natives (GetWorldSpace, Cell.IsInterior) were not read.
 pub const MEASURED_CF8: [&str; 1] = [WORLD_CELL_NATIVES];
+
+/// The rules of [`MEASURED`] that CF9 confirmed
+/// (results/cf9-windows-2026-12-13.json of the measuring repository at
+/// commit c3f0f1c, predictions fixed before the run), each within the cases
+/// it read (`spec/hypotheses.tsv` names them): a child's own flag against a
+/// chain that starts enabled, children after a console toggle of their
+/// parent, and a global set through the script interface.
+/// `ALIAS_LOCATION_REF` stays pending (one alias of 38 read empty).
+pub const MEASURED_CF9: [&str; 3] = [
+    XESP_CHILD_FLAG_IGNORED,
+    XESP_PROPAGATES,
+    GLOBAL_RUNTIME_VALUE,
+];
 
 /// The rules of [`MEASURED`] that AV1 measured.
 pub const MEASURED_AV1: [&str; 4] = [

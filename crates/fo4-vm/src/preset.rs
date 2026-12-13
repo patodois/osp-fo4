@@ -782,10 +782,13 @@ pub const CALLER: [&str; 2] = ["--perk-entry-point", "--perk-entry-points-unname
 /// (`--cell-natives`, with the caller's `--track`) also answers
 /// GetWorldSpace and Cell.IsInterior, not read, so it stays the caller's;
 /// a plain base's copies at the record's sums is not a reading of the
-/// inventory model.
+/// inventory model. CF9's own-flag reading: its switch
+/// (`--enable-child-flag-ignored`) also answers the dialogue model's enable
+/// checks on actors, not read, so it stays the caller's; its toggle
+/// propagation answers with the enable chain in every run.
 /// A test fails when the registry gains a `supported` rule that is neither
 /// here nor in [`ENTRIES`].
-pub const NO_SWITCH: [&str; 30] = [
+pub const NO_SWITCH: [&str; 32] = [
     "modt_not_in_frame_v1",
     "editor_marker_hidden_v1",
     "refr_absent_xscl_identity_v1",
@@ -816,6 +819,8 @@ pub const NO_SWITCH: [&str; 30] = [
     rules::WORLD_POSITION_NATIVES,
     rules::WORLD_CELL_NATIVES,
     "inventory_container_fixed_only_copies_cf6_v1",
+    rules::XESP_CHILD_FLAG_IGNORED,
+    rules::XESP_PROPAGATES,
 ];
 
 /// Whether the registry marks a rule measured (`supported`; an `observed`
@@ -1445,8 +1450,7 @@ mod tests {
     /// CF7 (2026-12-13 UTC) confirmed eight of the interpreter's pending
     /// rules: none gets a switch of the preset (the first six answer in
     /// every run; the positions' switches read more than CF7 read). Its
-    /// own-flag reading read no child that carries the flag: that rule
-    /// stays pending.
+    /// own-flag reading read no child that carries the flag (CF9 did).
     #[test]
     fn the_preset_takes_cf7s_rules_without_a_switch() {
         for r in rules::MEASURED_CF7 {
@@ -1454,10 +1458,34 @@ mod tests {
             assert!(NO_SWITCH.contains(&r), "{r}");
             assert!(!ENTRIES.iter().any(|e| e.rules.contains(&r)), "{r}");
         }
-        assert_eq!(
-            rules::status(rules::XESP_CHILD_FLAG_IGNORED),
-            Some("pending")
-        );
+    }
+
+    /// CF9 (2026-12-13 UTC) confirmed three: the own-flag reading and the
+    /// toggle propagation get no switch of the preset (the first's switch
+    /// also answers actors' enable checks, not read; the second answers with
+    /// the chain in every run); a global set through the script interface
+    /// has its switch, which the preset now turns on. The alias reading
+    /// stays pending and off.
+    #[test]
+    fn the_preset_takes_cf9s_rules() {
+        let mut a = locals();
+        a.push(FLAG.into());
+        let m = Measured::expand(&mut a).unwrap().unwrap();
+        for r in [rules::XESP_CHILD_FLAG_IGNORED, rules::XESP_PROPAGATES] {
+            assert!(supported(r), "{r}");
+            assert!(NO_SWITCH.contains(&r), "{r}");
+            assert!(!ENTRIES.iter().any(|e| e.rules.contains(&r)), "{r}");
+        }
+        assert!(supported(rules::GLOBAL_RUNTIME_VALUE));
+        assert!(m
+            .rules_on
+            .iter()
+            .any(|(_, x)| *x == rules::GLOBAL_RUNTIME_VALUE));
+        assert_eq!(rules::status(rules::ALIAS_LOCATION_REF), Some("pending"));
+        assert!(!m
+            .rules_on
+            .iter()
+            .any(|(_, x)| *x == rules::ALIAS_LOCATION_REF));
     }
 
     /// CF8 (2026-12-13 UTC) confirmed the cell natives at exterior borders

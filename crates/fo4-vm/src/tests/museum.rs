@@ -479,7 +479,6 @@ fn the_callers_unlock_holds_the_reference_unlocked_and_raises_the_event_only_und
 fn every_rule_of_the_museum_step_is_registered_pending() {
     for r in [
         rules::PROPERTY_IMPLICIT_INSTANCE,
-        rules::GLOBAL_RUNTIME_VALUE,
         rules::LOCK_STATE,
         rules::LOCK_STATE_EVENT,
         rules::NPC_RESPONSE_CHOICE,
@@ -490,6 +489,12 @@ fn every_rule_of_the_museum_step_is_registered_pending() {
         assert_eq!(rules::status(r), Some("pending"), "{r}");
         assert!(rules::ALL.contains(&r), "{r}");
     }
+    // CF9 confirmed a global set through the script interface.
+    assert_eq!(
+        rules::status(rules::GLOBAL_RUNTIME_VALUE),
+        Some("supported")
+    );
+    assert!(rules::MEASURED_CF9.contains(&rules::GLOBAL_RUNTIME_VALUE));
 }
 
 #[test]
