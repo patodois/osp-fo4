@@ -1272,7 +1272,7 @@ mod tests {
 
     /// The rules whose model was written after the data (`observed`), each
     /// with the switch that turns it on (`None`: no switch).
-    const OBSERVED: [(&str, Option<&str>); 9] = [
+    const OBSERVED: [(&str, Option<&str>); 10] = [
         (
             rules::EFFECT_CONDITIONS_CONTINUOUS_EF1,
             Some("--effect-conditions-continuous"),
@@ -1290,11 +1290,17 @@ mod tests {
         // container's totals stay the same within a run.
         ("perk_remove_one_takes_all_cf6_v1", None),
         ("inventory_container_draw_kept_in_run_cf6_v1", None),
-        // CF7's first judged container reading: one draw per placed copy of
-        // a templated base (its plain-base reading, confirmed by CF8, is in
-        // NO_SWITCH).
+        // CF8's container readings written after its data: CF7's per-copy
+        // draw narrowed to templates with a combination without a keyword
+        // that includes a modification, and copies at the record's sums
+        // when that combination includes none (CF7's plain-base reading,
+        // confirmed by CF8, is in NO_SWITCH).
         (
-            "inventory_container_template_drawn_per_reference_cf6_v1",
+            "inventory_container_template_unkeyed_modification_drawn_cf8_v1",
+            None,
+        ),
+        (
+            "inventory_container_template_unkeyed_unmodified_sums_cf8_v1",
             None,
         ),
     ];
