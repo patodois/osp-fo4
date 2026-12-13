@@ -552,7 +552,6 @@ fn every_rule_of_the_step_is_registered_pending() {
         rules::WORLD_TRIGGER_ORDER,
         rules::WORLD_DISTANCE_EVENTS,
         rules::WORLD_DISTANCE_ONCE,
-        rules::WORLD_CELL_NATIVES,
         rules::WORLD_LOCATION_NATIVE,
     ] {
         assert_eq!(rules::status(r), Some("pending"), "{r}");
@@ -564,6 +563,10 @@ fn every_rule_of_the_step_is_registered_pending() {
         assert_eq!(rules::status(r), Some("supported"), "{r}");
         assert!(rules::MEASURED_CF7.contains(&r), "{r}");
     }
+    // CF8 confirmed GetParentCell at exterior cell borders.
+    assert_eq!(rules::status(rules::WORLD_CELL_NATIVES), Some("supported"));
+    assert!(rules::MEASURED_CF8.contains(&rules::WORLD_CELL_NATIVES));
+    assert!(!rules::ALL.contains(&rules::WORLD_CELL_NATIVES));
 }
 
 #[test]

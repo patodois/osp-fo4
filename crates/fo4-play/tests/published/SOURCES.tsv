@@ -1,4 +1,4 @@
-# The results files of the measuring repository (osp-f4se-measure at 5033d95; CF1's at 263d65e, CF2's at 5951fab, CF3's at c011ac9, CF4's at eddf851, CF5's at 8a9844e, CF6's at 92cd5ed, CF7's at 4b2b854): their SHA-256, an
+# The results files of the measuring repository (osp-f4se-measure at 5033d95; CF1's at 263d65e, CF2's at 5951fab, CF3's at c011ac9, CF4's at eddf851, CF5's at 8a9844e, CF6's at 92cd5ed, CF7's at 4b2b854, CF8's at a8b97aa): their SHA-256, an
 # earlier publication the registry may still cite, how this directory keeps them (copy: the file
 # itself; extract: numbers in extracts.tsv; none) and how far tests/published_results.rs replays
 # them (full, partial, none). The reasons are in docs/published-replay.md.
@@ -22,3 +22,4 @@ cf4-windows-2026-12-13.json	220b797750860f63fdf8b5ceeebaf4dee1e44773d1af9bf91063
 cf5-windows-2026-12-13.json	e88c276a229416c5a969c99980172298d661ba59d0d82f4935d642085123017a	-	copy	partial
 cf6-windows-2026-12-13.json	604724046bafd755ba05070a9eefa03a9c54f8e9e3c3b2fec5f5c141dd66145f	-	none	none
 cf7-windows-2026-12-13.json	6517f3339a707716d80c9ef079a91cb3b579e856ed8f4919379b28a02f13105c	-	none	none
+cf8-windows-2026-12-13.json	3970b92eb3b2d5139ac767a876aa41ee7c22a2de8ec16816547e7d50192692b4	-	none	none
