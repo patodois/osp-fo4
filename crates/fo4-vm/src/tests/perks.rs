@@ -70,6 +70,8 @@ const P_REQ2: u32 = 0x958;
 const P_MAG: u32 = 0x959;
 /// A tab run on 1.
 const P_RUN1: u32 = 0x95a;
+/// Damage dealt x1.05, x1.1 and x1.15 for ranks 0, 1 and 2 (CF6's shape).
+const P_RANKS: u32 = 0x95b;
 /// PK1's entries (`fbf06f0`, `results/pk1-windows-2026-12-06.json`), on
 /// made-up records: XP x1.1 and x1.05; damage taken x0.5 (priority 0),
 /// set 12 (priority 1), x1.2 (priority 100), x(A x 1) (function 13); a
@@ -361,6 +363,15 @@ fn store() -> Store {
             P_RUN1,
             &[perk_data(1, 1)],
             &[point(DEALT, 3, 0, 0, 3.0, &[(1, ctda(3, 3.0, 14, STR))])],
+        ),
+        perk(
+            P_RANKS,
+            &[perk_data(1, 3)],
+            &[
+                point(DEALT, 3, 0, 0, 1.05, &[]),
+                point(DEALT, 3, 1, 0, 1.1, &[]),
+                point(DEALT, 3, 2, 0, 1.15, &[]),
+            ],
         ),
     ]
     .concat();
@@ -764,6 +775,32 @@ fn order_rank_and_tabs_each_under_their_switch() {
         .contains("--perk-entry-rank"));
 }
 
+/// CF6 (results/cf6-windows-2026-12-13.json of the measuring repository):
+/// a perk with one entry per rank, given once to five times, read only the
+/// current rank's entry (26 x 1.05, x 1.1, ... x 1.25), the first rank's
+/// entry gone from rank 1 on; without the rule the number stays open.
+#[test]
+fn only_the_current_ranks_entry_applies() {
+    let s = store();
+    let mut w = world(&s, all_on());
+    let mut got = Vec::new();
+    for _ in 0..3 {
+        give(&s, &mut w, &Holder::Player, P_RANKS);
+        let a = dealt(&s, &mut w, 10.0, Truth::True).unwrap();
+        assert!(a.rules.contains(&rules::PERK_ENTRY_RANK));
+        assert_eq!(a.entries, 1);
+        got.push(a.value);
+    }
+    let want = [1.05f32, 1.1, 1.15].map(|x| 10.0 * f64::from(x));
+    for (g, x) in got.iter().zip(want) {
+        assert!((g - x).abs() < 1e-6, "{got:?}");
+    }
+    w.perks.sw.entry_rank = false;
+    assert!(dealt(&s, &mut w, 10.0, Truth::True)
+        .unwrap_err()
+        .contains("--perk-entry-rank"));
+}
+
 #[test]
 fn an_actor_value_function_reads_the_holders_value() {
     let s = store();
@@ -1084,13 +1121,18 @@ fn every_rule_of_the_perk_step_is_registered_with_pk1s_status() {
             "{r}"
         );
     }
+    // CF6 confirmed the rank rule PK1 left unjudged.
+    assert_eq!(status(rules::PERK_ENTRY_RANK), "supported");
+    assert!(
+        rules::MEASURED_CF6.contains(&rules::PERK_ENTRY_RANK)
+            && !rules::ALL.contains(&rules::PERK_ENTRY_RANK)
+    );
     // Inconclusive, not measured, and the extensions beyond PK1's cases.
     for r in [
         rules::PERK_FN_ADD,
         rules::PERK_FN_ADD_AV_MULT,
         rules::PERK_FN_SET_AV_MULT,
         rules::PERK_FN_MULTIPLY_ONE_PLUS_AV_MULT,
-        rules::PERK_ENTRY_RANK,
         rules::PERK_TAB_OWNER,
         rules::PERK_EFFECT_MAGNITUDE,
         rules::PERK_EFFECT_DURATION,
