@@ -782,10 +782,13 @@ pub const CALLER: [&str; 2] = ["--perk-entry-point", "--perk-entry-points-unname
 /// (`--cell-natives`, with the caller's `--track`) also answers
 /// GetWorldSpace and Cell.IsInterior, not read, so it stays the caller's;
 /// a plain base's copies at the record's sums is not a reading of the
-/// inventory model.
+/// inventory model. CF9's own-flag reading: its switch
+/// (`--enable-child-flag-ignored`) also answers the dialogue model's enable
+/// checks on actors, not read, so it stays the caller's; its toggle
+/// propagation answers with the enable chain in every run.
 /// A test fails when the registry gains a `supported` rule that is neither
 /// here nor in [`ENTRIES`].
-pub const NO_SWITCH: [&str; 30] = [
+pub const NO_SWITCH: [&str; 32] = [
     "modt_not_in_frame_v1",
     "editor_marker_hidden_v1",
     "refr_absent_xscl_identity_v1",
@@ -816,7 +819,16 @@ pub const NO_SWITCH: [&str; 30] = [
     rules::WORLD_POSITION_NATIVES,
     rules::WORLD_CELL_NATIVES,
     "inventory_container_fixed_only_copies_cf6_v1",
+    rules::XESP_CHILD_FLAG_IGNORED,
+    rules::XESP_PROPAGATES,
 ];
+
+/// Measured rules the preset still holds until the owner decides: their
+/// switches stay as the other rules make them, and an answer that rests on
+/// one is left undetermined as if it were pending. CF9 (2026-12-13 UTC)
+/// confirmed a global set through the script interface; whether the preset
+/// answers with it is the owner's call.
+pub const WAITING: [&str; 1] = [rules::GLOBAL_RUNTIME_VALUE];
 
 /// Whether the registry marks a rule measured (`supported`; an `observed`
 /// rule is not, until a confirmation run).
@@ -851,12 +863,13 @@ pub fn selected() -> Vec<&'static Entry> {
     ENTRIES.iter().filter(|e| on.contains(e.flag)).collect()
 }
 
-/// The rules held: the pending and observed rules of every selected switch.
+/// The rules held: the pending and observed rules of every selected switch,
+/// and the measured ones still [`WAITING`].
 pub fn held_of(entries: &[&Entry]) -> BTreeSet<&'static str> {
     entries
         .iter()
         .flat_map(|e| e.rules.iter().copied())
-        .filter(|r| !supported(r))
+        .filter(|r| !supported(r) || WAITING.contains(r))
         .collect()
 }
 
@@ -1015,7 +1028,7 @@ impl Measured {
                 m.added.push(e.flag);
             }
             for r in e.rules {
-                if supported(r) {
+                if supported(r) && !WAITING.contains(r) {
                     m.rules_on.push((e.model, r));
                 } else if !(e.base && given) {
                     held.insert(*r);
@@ -1246,7 +1259,11 @@ mod tests {
         let m = Measured::expand(&mut a).unwrap().unwrap();
         let on: BTreeSet<&str> = m.rules_on.iter().map(|(_, r)| *r).collect();
         for e in ENTRIES {
-            for r in e.rules.iter().filter(|r| supported(r)) {
+            for r in e
+                .rules
+                .iter()
+                .filter(|r| supported(r) && !WAITING.contains(r))
+            {
                 assert!(on.contains(r), "{r} ({}) is measured and not on", e.flag);
                 assert!(
                     a.iter().any(|x| x == e.flag),
@@ -1260,7 +1277,7 @@ mod tests {
         for (r, s) in registry() {
             if s == "supported" {
                 assert!(
-                    on.contains(r) || NO_SWITCH.contains(&r),
+                    on.contains(r) || NO_SWITCH.contains(&r) || WAITING.contains(&r),
                     "{r} is measured: give it its switch in ENTRIES, or name it in NO_SWITCH"
                 );
             }
@@ -1445,8 +1462,7 @@ mod tests {
     /// CF7 (2026-12-13 UTC) confirmed eight of the interpreter's pending
     /// rules: none gets a switch of the preset (the first six answer in
     /// every run; the positions' switches read more than CF7 read). Its
-    /// own-flag reading read no child that carries the flag: that rule
-    /// stays pending.
+    /// own-flag reading read no child that carries the flag (CF9 did).
     #[test]
     fn the_preset_takes_cf7s_rules_without_a_switch() {
         for r in rules::MEASURED_CF7 {
@@ -1454,10 +1470,39 @@ mod tests {
             assert!(NO_SWITCH.contains(&r), "{r}");
             assert!(!ENTRIES.iter().any(|e| e.rules.contains(&r)), "{r}");
         }
-        assert_eq!(
-            rules::status(rules::XESP_CHILD_FLAG_IGNORED),
-            Some("pending")
-        );
+    }
+
+    /// CF9 (2026-12-13 UTC) confirmed three: the own-flag reading and the
+    /// toggle propagation get no switch of the preset (the first's switch
+    /// also answers actors' enable checks, not read; the second answers with
+    /// the chain in every run); a global set through the script interface
+    /// has its switch, but the preset still holds it ([`WAITING`]: the
+    /// owner's call). The alias reading stays pending and off.
+    #[test]
+    fn the_preset_takes_cf9s_rules() {
+        let mut a = locals();
+        a.push(FLAG.into());
+        let m = Measured::expand(&mut a).unwrap().unwrap();
+        for r in [rules::XESP_CHILD_FLAG_IGNORED, rules::XESP_PROPAGATES] {
+            assert!(supported(r), "{r}");
+            assert!(NO_SWITCH.contains(&r), "{r}");
+            assert!(!ENTRIES.iter().any(|e| e.rules.contains(&r)), "{r}");
+        }
+        assert!(supported(rules::GLOBAL_RUNTIME_VALUE));
+        assert!(WAITING.contains(&rules::GLOBAL_RUNTIME_VALUE));
+        assert!(!m
+            .rules_on
+            .iter()
+            .any(|(_, x)| *x == rules::GLOBAL_RUNTIME_VALUE));
+        assert!(m.held.holds(rules::GLOBAL_RUNTIME_VALUE));
+        for r in WAITING {
+            assert!(supported(r), "{r}");
+        }
+        assert_eq!(rules::status(rules::ALIAS_LOCATION_REF), Some("pending"));
+        assert!(!m
+            .rules_on
+            .iter()
+            .any(|(_, x)| *x == rules::ALIAS_LOCATION_REF));
     }
 
     /// CF8 (2026-12-13 UTC) confirmed the cell natives at exterior borders

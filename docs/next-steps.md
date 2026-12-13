@@ -60,7 +60,9 @@ the enable-parent chain at the start with bit 0 (29 of 29 children, 22 telling t
 global's stored value (32 of 32) and a placed reference's stored position through GetPositionX, Y and Z (72 of 72):
 all `supported`, no switch of the preset (`--placed-positions` and `--position-natives` stay the caller's: they also
 answer the facing, GetDistance and GetAngleZ, not read). The scene's enable chains that need only those rules are now
-ready at the measured level. `xesp_child_own_flag_ignored_v1` stays pending: CF7 read no child carrying its own flag.
+ready at the measured level. `xesp_child_own_flag_ignored_v1` stayed pending after CF7 (no child carrying its own flag
+read); CF9 read 9 such children on their chain and moved it to `supported`, with the toggle propagation and a global
+set at run time (`--global-values`; the preset still holds that rule until the owner decides, `preset::WAITING`).
 Both stand against the engine's start rule, which draws a container's lists the first time the run asks
 (`inventory_start_records_v1`, `inventory_unopened_container_counts_v1`), and against `world_location_native_v1`
 (undetermined without XLCN, the cell's own location where the game gave the parent); those stay pending, their code

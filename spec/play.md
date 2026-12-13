@@ -4456,7 +4456,8 @@ file into console commands (`coc`, `player.setpos`, `player.setangle`, `setstage
 One switch of `quest_run new-game` (and so of `play_run` and the window, whose run switches it joins) turns on
 every rule the registry (`hypotheses.tsv`) marks `supported` that has a switch, and the switches those rules need;
 never a `pending` rule, nor an `observed` one (seen in the running game, its model written after the data, awaiting
-a confirmation run with the model fixed beforehand) (`fo4_vm::preset`). It is a switch rather than an argument file because the set is read from
+a confirmation run with the model fixed beforehand) (`fo4_vm::preset`). A `supported` rule the owner has not yet let the
+preset answer with stays held as if pending (`preset::WAITING`: CF9's global set at run time, 2026-12-13). It is a switch rather than an argument file because the set is read from
 the registry when the run starts: a rule that becomes `supported` turns its switch on in the next build without an
 edit, and a file of switches would be a hand list that drifts.
 
