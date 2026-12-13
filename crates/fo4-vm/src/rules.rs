@@ -169,7 +169,7 @@ pub const XESP_BIT1: &str = "xesp_flag_bit1_not_presence_v1";
 pub const XESP_PROPAGATES: &str = "xesp_script_change_propagates_v1";
 
 /// Every rule above.
-pub const ALL: [&str; 278] = [
+pub const ALL: [&str; 277] = [
     ARITHMETIC,
     COMPARE,
     NOT_COPY_CAST,
@@ -442,7 +442,6 @@ pub const ALL: [&str; 278] = [
     PERK_FN_ADD_AV_MULT,
     PERK_FN_SET_AV_MULT,
     PERK_FN_MULTIPLY_ONE_PLUS_AV_MULT,
-    PERK_ENTRY_RANK,
     PERK_TAB_OWNER,
     PERK_EFFECT_MAGNITUDE,
     PERK_EFFECT_DURATION,
@@ -464,7 +463,8 @@ pub const ALL: [&str; 278] = [
 /// more and CF4 two more (DM1's dead-at-start flag, EF1's addiction odds).
 /// CF2 refuted IT1's sums of a container never opened
 /// (`inventory_unopened_container_sums_it1_v1`), which left this list.
-pub const MEASURED: [&str; 83] = [
+/// CF6 confirmed the perk rank rule PK1 left unjudged (`MEASURED_CF6`).
+pub const MEASURED: [&str; 84] = [
     AV_PLAYER_HEALTH_E1,
     AV_PLAYER_ACTION_POINTS_E1,
     AV_PLAYER_CARRY_WEIGHT_E1,
@@ -548,6 +548,7 @@ pub const MEASURED: [&str; 83] = [
     PERK_ENTRY_ORDER_DESCENDING_PK1,
     PERK_DAMAGE_TAKEN_BEFORE_RESISTANCE_PK1,
     AV_LEVEL_RELATIVE_FLOOR,
+    PERK_ENTRY_RANK,
 ];
 
 /// The rules of [`MEASURED`] that PK1 measured
@@ -681,6 +682,11 @@ pub const MEASURED_C1: [&str; 17] = [
 /// commit 263d65e, predictions fixed before the run). CF1 also confirmed
 /// rules of C1, AV1 and DM1, which stay in their lists.
 pub const MEASURED_CF1: [&str; 1] = [AV_LEVEL_RELATIVE_FLOOR];
+
+/// The rules of [`MEASURED`] that CF6 judged first
+/// (results/cf6-windows-2026-12-13.json of the measuring repository at
+/// commit 92cd5ed, predictions fixed before the run at 955ba9e).
+pub const MEASURED_CF6: [&str; 1] = [PERK_ENTRY_RANK];
 
 /// The rules of [`MEASURED`] that AV1 measured.
 pub const MEASURED_AV1: [&str; 4] = [
@@ -1943,12 +1949,12 @@ pub const PERK_ENTRY_ORDER_DESCENDING_PK1: &str = "perk_entry_order_descending_p
 /// not commute at one priority, those taken by perk and entry).
 pub const PERK_ORDER_OUTSIDE_PK1: &str = "perk_entry_order_descending_outside_pk1_v1";
 
-/// Pending (PK1 not judged: one shot of three missed at every rank point;
-/// the hits read the current rank's entry only): With --perk-entry-rank, an
-/// entry whose PRKE rank byte is not 0 applies only while the holder's rank
-/// in the perk, counted from 0 (PRKR's rank byte, plus one a further
-/// AddPerk), equals the byte; without the switch such an entry leaves the
-/// number open.
+/// Supported (CF6 confirmed, 7 of 7 points; PK1 had read the same, not
+/// judged): With --perk-entry-rank, an entry of a ranked perk (one with an
+/// entry whose PRKE rank byte is not 0 on the number) applies only while
+/// the holder's rank in the perk, counted from 0 (PRKR's rank byte, plus
+/// one a further AddPerk), equals its byte, the first rank's entries (byte
+/// 0) included; without the switch such entries leave the number open.
 pub const PERK_ENTRY_RANK: &str = "perk_entry_rank_v1";
 
 /// Pending (PK1 inconclusive: its item case never moved): With

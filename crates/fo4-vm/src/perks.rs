@@ -284,7 +284,7 @@ const FLAGS: [(&str, &str); 17] = [
     ("--perk-entry-points-unnamed-other", "every entry point the caller does not name is on none of the modelled numbers (the caller's assumption; PK1)"),
     ("--perk-entry-order-priority", "entries on one entry point whose functions do not commute apply in ascending PRKE priority, then by perk and entry (refuted by PK1; kept for old runs)"),
     ("--perk-entry-order-descending", "entries on one entry point whose functions do not commute apply in descending PRKE priority, the lowest last (PK1, for one set with multiplies at other priorities; any other mix pending)"),
-    ("--perk-entry-rank", "an entry whose PRKE rank byte is not 0 applies only while the holder's rank in the perk equals it, ranks counted from 0 (pending)"),
+    ("--perk-entry-rank", "an entry of a ranked perk applies only while the holder's rank in the perk equals its PRKE rank byte, ranks counted from 0, the first rank's entries included (PK1, CF6)"),
     ("--perk-tab-owner", "an entry point's condition tab run on 0 is evaluated on the perk's holder (pending)"),
     ("--perk-abilities", "a held perk's ability spells apply their entries on the modifier layer while the perk is held (PK1)"),
     ("--perk-ability-archetype-34", "an ability's archetype 34 entry naming an actor value is read as archetype 0 (PK1)"),
@@ -693,11 +693,18 @@ pub fn entry_point(
         ));
     }
     out.rules.push(site.1);
-    // Ranks and condition tabs.
+    // Ranks and condition tabs. A perk with an entry for a rank above the
+    // first on this number is a ranked one: its first rank's entries (byte
+    // 0) obey the rank as well (CF6: only the current rank's entry applies).
+    let ranked: BTreeSet<String> = cands
+        .iter()
+        .filter(|c| c.1.rank != 0)
+        .map(|c| c.0 .1.clone())
+        .collect();
     let mut applied: Vec<Cand> = Vec::new();
     for c in cands {
         let (_, e, r, p, rank) = &c;
-        if e.rank != 0 {
+        if e.rank != 0 || ranked.contains(&c.0 .1) {
             if !sw.entry_rank {
                 return Err(
                     "an entry for a rank: at which rank of the holder it applies is not established (--perk-entry-rank)"

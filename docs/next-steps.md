@@ -42,6 +42,15 @@ of the run. It refuted `world_current_location_radius_parent_cf4_v1`: the one ne
 a radius read its own location. The only reading of the record features that fits CF4 and CF5 (the parent when the
 location holds no LCSR and its parent a radius) is `observed`
 (`world_current_location_parent_radius_no_lcsr_cf5_v1`), no switch.
+CF6, the sixth (2026-12-13), judged the perk rank rule PK1 had left open: a perk with one entry per rank applies
+only the current rank's entry, the first rank's included (7 of 7 points, ranks 1 to 5 and two console gives), so
+`perk_entry_rank_v1` is `supported` and `--measured` turns `--perk-entry-rank` on (80 rules, 73 switches); the
+switch's code had applied a ranked perk's first-rank entries at every rank and now follows the reading fixed before
+the run. One RemovePerk takes the whole perk (`perk_remove_one_takes_all_cf6_v1`) and a never-opened container's
+totals stay the same within a run (`inventory_container_draw_kept_in_run_cf6_v1`): both `observed`, no switch. Its
+other three container readings (the listing fixed by the record, one draw per placed copy of a templated base, a
+fixed-only control) were inconclusive: the placed copies' form IDs were not parsed by the pinned analysis; read after
+the run with the parse repaired they came out as predicted, and CF7 confirms them at new points.
 Both stand against the engine's start rule, which draws a container's lists the first time the run asks
 (`inventory_start_records_v1`, `inventory_unopened_container_counts_v1`), and against `world_location_native_v1`
 (undetermined without XLCN, the cell's own location where the game gave the parent); those stay pending, their code

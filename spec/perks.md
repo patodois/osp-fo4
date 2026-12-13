@@ -81,7 +81,7 @@ switches, with their status after PK1 (`hypotheses.tsv`):
 | `perk_entry_order_priority_v1` (refuted by PK1, kept for old runs) | `--perk-entry-order-priority` | the order of entries whose functions do not commute, ascending priority |
 | `perk_entry_order_descending_pk1_v1` (PK1) | `--perk-entry-order-descending` | the same, descending priority: the lowest applies last |
 | `perk_entry_order_descending_outside_pk1_v1` (pending) | (with the one above) | a mix PK1 did not read: a function other than 1 and 3, two sets, a set and a multiply at one priority |
-| `perk_entry_rank_v1` (inconclusive) | `--perk-entry-rank` | an entry's rank byte against the holder's rank |
+| `perk_entry_rank_v1` (CF6) | `--perk-entry-rank` | an entry's rank byte against the holder's rank: in a ranked perk only the current rank's entry, the first rank's included |
 | `perk_tab_run_on_0_owner_v1` (inconclusive) | `--perk-tab-owner` | a tab run on 0 evaluated on the holder |
 | `perk_abilities_while_held_v1` (PK1) | `--perk-abilities` (with `--effects`) | an ability's spell on the modifier layer while held |
 | `perk_ability_archetype_34_as_0_v1` (PK1) | `--perk-ability-archetype-34` | archetype 34 in an ability read as 0 |
@@ -159,9 +159,15 @@ rests on, and where PK1 did not reach:
   (`perk_damage_sites_outside_pk1_v1`). The formula takes D after the
   entries; the domain of E2 and DM1 is the hit's own D. Ties at priority
   0 were not separated.
+- **Rank, confirmed by CF6** (results/cf6-windows-2026-12-13.json): PK1
+  read 27.3, 28.6, 29.9, not judged (one miss in three shots a point); CF6,
+  with its reading fixed before the run and 5 shots a point, read 27.30 to
+  32.50 at ranks 1 to 5 and 27.30, 28.60 by the console: only the current
+  rank's entry, the first rank's entry gone from rank 1 on
+  (`perk_entry_rank_v1`, on under `--measured`). One RemovePerk at rank 5
+  or 2 took the whole perk (`perk_remove_one_takes_all_cf6_v1`, observed).
 - **Inconclusive or not measured (pending, refused beside `--measured`).**
-  Rank (27.3, 28.6, 29.9 reported, not judged: one miss in three shots a
-  point); functions 2 and 14, magnitude, duration and tabs run on 0 (the
+  Functions 2 and 14, magnitude, duration and tabs run on 0 (the
   item cases, where the rads never moved); functions 5 and 12 (a creature
   weapon is needed).
 - **Rads, reported only.** At a health base of 10,000, 500 rads left 5000
