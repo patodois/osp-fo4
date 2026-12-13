@@ -169,7 +169,7 @@ pub const XESP_BIT1: &str = "xesp_flag_bit1_not_presence_v1";
 pub const XESP_PROPAGATES: &str = "xesp_script_change_propagates_v1";
 
 /// Every rule above.
-pub const ALL: [&str; 270] = [
+pub const ALL: [&str; 269] = [
     ARITHMETIC,
     COMPARE,
     NOT_COPY_CAST,
@@ -279,7 +279,6 @@ pub const ALL: [&str; 270] = [
     WORLD_TRIGGER_ORDER,
     WORLD_DISTANCE_EVENTS,
     WORLD_DISTANCE_ONCE,
-    WORLD_CELL_NATIVES,
     WORLD_LOCATION_NATIVE,
     ALIAS_UNIQUE_ACTOR,
     WORLD_ACTOR_POSITION,
@@ -456,8 +455,9 @@ pub const ALL: [&str; 270] = [
 /// more and CF4 two more (DM1's dead-at-start flag, EF1's addiction odds).
 /// CF2 refuted IT1's sums of a container never opened
 /// (`inventory_unopened_container_sums_it1_v1`), which left this list.
-/// CF7 confirmed eight of the interpreter's own pending rules (`MEASURED_CF7`).
-pub const MEASURED: [&str; 91] = [
+/// CF7 confirmed eight of the interpreter's own pending rules (`MEASURED_CF7`),
+/// CF8 one more (`MEASURED_CF8`).
+pub const MEASURED: [&str; 92] = [
     AV_PLAYER_HEALTH_E1,
     AV_PLAYER_ACTION_POINTS_E1,
     AV_PLAYER_CARRY_WEIGHT_E1,
@@ -549,6 +549,7 @@ pub const MEASURED: [&str; 91] = [
     XESP_OPPOSITE,
     WORLD_PLACED_POSITION,
     WORLD_POSITION_NATIVES,
+    WORLD_CELL_NATIVES,
 ];
 
 /// The rules of [`MEASURED`] that PK1 measured
@@ -700,6 +701,13 @@ pub const MEASURED_CF7: [&str; 8] = [
     WORLD_PLACED_POSITION,
     WORLD_POSITION_NATIVES,
 ];
+
+/// The rule of [`MEASURED`] that CF8 confirmed
+/// (results/cf8-windows-2026-12-13.json of the measuring repository at
+/// commit a8b97aa, predictions fixed before the run): GetParentCell of the
+/// player at exterior cell borders, by the 4,096-unit grid square. Its
+/// other natives (GetWorldSpace, Cell.IsInterior) were not read.
+pub const MEASURED_CF8: [&str; 1] = [WORLD_CELL_NATIVES];
 
 /// The rules of [`MEASURED`] that AV1 measured.
 pub const MEASURED_AV1: [&str; 4] = [

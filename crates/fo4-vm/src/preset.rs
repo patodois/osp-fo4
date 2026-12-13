@@ -778,10 +778,14 @@ pub const CALLER: [&str; 2] = ["--perk-entry-point", "--perk-entry-points-unname
 /// natives have switches of the run (`--placed-positions`,
 /// `--position-natives`, both with the caller's `--track`) that read more
 /// than CF7 read (the facing, GetDistance, GetAngleZ, the player), so the
-/// preset leaves them to the caller.
+/// preset leaves them to the caller. CF8's two: the cell natives' switch
+/// (`--cell-natives`, with the caller's `--track`) also answers
+/// GetWorldSpace and Cell.IsInterior, not read, so it stays the caller's;
+/// a plain base's copies at the record's sums is not a reading of the
+/// inventory model.
 /// A test fails when the registry gains a `supported` rule that is neither
 /// here nor in [`ENTRIES`].
-pub const NO_SWITCH: [&str; 28] = [
+pub const NO_SWITCH: [&str; 30] = [
     "modt_not_in_frame_v1",
     "editor_marker_hidden_v1",
     "refr_absent_xscl_identity_v1",
@@ -810,6 +814,8 @@ pub const NO_SWITCH: [&str; 28] = [
     rules::XESP_OPPOSITE,
     rules::WORLD_PLACED_POSITION,
     rules::WORLD_POSITION_NATIVES,
+    rules::WORLD_CELL_NATIVES,
+    "inventory_container_fixed_only_copies_cf6_v1",
 ];
 
 /// Whether the registry marks a rule measured (`supported`; an `observed`
@@ -1266,7 +1272,7 @@ mod tests {
 
     /// The rules whose model was written after the data (`observed`), each
     /// with the switch that turns it on (`None`: no switch).
-    const OBSERVED: [(&str, Option<&str>); 10] = [
+    const OBSERVED: [(&str, Option<&str>); 9] = [
         (
             rules::EFFECT_CONDITIONS_CONTINUOUS_EF1,
             Some("--effect-conditions-continuous"),
@@ -1284,13 +1290,13 @@ mod tests {
         // container's totals stay the same within a run.
         ("perk_remove_one_takes_all_cf6_v1", None),
         ("inventory_container_draw_kept_in_run_cf6_v1", None),
-        // CF7's first judged container readings: one draw per placed copy of
-        // a templated base, and a plain base's copies at the record's sums.
+        // CF7's first judged container reading: one draw per placed copy of
+        // a templated base (its plain-base reading, confirmed by CF8, is in
+        // NO_SWITCH).
         (
             "inventory_container_template_drawn_per_reference_cf6_v1",
             None,
         ),
-        ("inventory_container_fixed_only_copies_cf6_v1", None),
     ];
 
     /// CF1 (2026-12-12), a confirmation run with its predictions fixed
@@ -1446,6 +1452,21 @@ mod tests {
             rules::status(rules::XESP_CHILD_FLAG_IGNORED),
             Some("pending")
         );
+    }
+
+    /// CF8 (2026-12-13 UTC) confirmed the cell natives at exterior borders
+    /// and a plain base's copies at the record's sums: neither gets a
+    /// switch of the preset.
+    #[test]
+    fn the_preset_takes_cf8s_rules_without_a_switch() {
+        for r in rules::MEASURED_CF8
+            .into_iter()
+            .chain(["inventory_container_fixed_only_copies_cf6_v1"])
+        {
+            assert!(supported(r), "{r}");
+            assert!(NO_SWITCH.contains(&r), "{r}");
+            assert!(!ENTRIES.iter().any(|e| e.rules.contains(&r)), "{r}");
+        }
     }
 
     #[test]

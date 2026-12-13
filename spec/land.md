@@ -88,14 +88,18 @@ while the index is built, one entry per exterior cell).
 | `land_grid_spacing_128_v1` | placement | vertex (r, c) at x = 4096 X + 128 c, y = 4096 Y + 128 r, (X, Y) from XCLC |
 | `land_quad_diagonal_sw_ne_v1` / `land_quad_diagonal_nw_se_v1` | triangulation | two levels: [SW, SE, NE] + [SW, NE, NW], or [SW, SE, NW] + [SE, NE, NW] |
 
-All are `pending`. `terrain::load` first checks the five shared rules
+`land_vhgt_row_accumulation_v1` is `supported` (CF8: 38 of 38 and 36 of 36
+judged vertex points at the engine's height in two launches); the others
+are `pending` (CF8 left the next three and the south-west to north-east
+level open on one point at no candidate in each launch, and refuted the
+other level, which stays the open rule's other level). `terrain::load` first checks the five shared rules
 against the requested `RuleLevel` (`RulesNotAccepted`), then selects the
 diagonal level as `collision::default_body_placement` selects a body
 placement: none at `Facts`, the single supported level at `Measured`, else
 the first pending level (`NoDiagonalLevel` when none). Other refusals:
 `NotExterior`, `NoGrid`, `NoLand`, `MultipleLand`, `NoHeights`,
-`NonFiniteHeightOffset`. Until a rule is measured, terrain exists only at
-`--under-hypotheses`.
+`NonFiniteHeightOffset`. Until the five shared rules and one level are
+measured, terrain exists only at `--under-hypotheses`.
 
 ## API for consumers
 
