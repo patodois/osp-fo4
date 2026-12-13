@@ -56,7 +56,24 @@ masters: `fo4-unpack walk PROFILE CELL --drops POINTS --under-hypotheses --overl
 the room had a hole of about 380 units in its collision, under the entry point; the walk model found no ground
 there and the bench saw the player sink. The replacement floor is a grid of one tile whose collision our reader
 gives as a closed box of 12 triangles, and every drop of a dense grid over it, seams included, rests on its top.
-This prediction rests on pending collision rules; the bench's first reading in a cell is the player's height.
+
+The drop check is necessary, not sufficient. Observed in the test profile (sessions of 2026-12-13, entry at
+x 0, y -256, floor top at z 0; holds = the player reads z 0.000008 and stays there):
+
+| room | player at the entry |
+| --- | --- |
+| floor tiles only (3x3 or 9x9 tiles of 256, entry marker before or after them) | does not hold: steady at z -63 to -70 |
+| floor plus flat tiles of the same static base, tops 8 to 64 | does not hold: -8.28 |
+| floor plus one door (its own base, top 172) | does not hold: -62.90 |
+| floor plus one tile written initially disabled (top 256) | does not hold: -63.09 |
+| floor plus flat tiles, tops 142 to 172 | holds |
+| floor plus turned tiles, tops 128 to 256 | holds |
+| 3x3 floor plus one flat tile of the same base at z 300 (top 300), over a corner | holds |
+
+Where a room fails, the player stops about 63 to 72 below the top of the enabled static tiles. The threshold lies
+between a top of 64 (fails) and 172 (holds); the mechanism is not measured and our walk model does not have it
+(it predicted every one of these rooms to hold). Recipe for test rooms: floor tiles plus one enabled flat tile of
+the same static base with its top at least 172 above the floor, anywhere in the room (the rooms use z 300).
 
 ## Talk stage: dialogue, scenes and a placed actor
 
