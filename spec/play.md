@@ -4464,14 +4464,14 @@ edit, and a file of switches would be a hand list that drifts.
   inventory model and its readings, the damage model and its readings, the conditions state step's
   `--cond-fn-N`, C1's readings, the base readings of the run state, AL1's readings of the alias search, AL1's
   quest starts and globals), the rules it turns on and the switches it needs. A switch with a `supported` rule is
-  on, and so is every switch it needs, closed. With today's registry (107 `supported`, 10 `observed`) and every
-  value only the caller gives: 79 rules on, by model actor values 10, inventories 11, damage 7, conditions state
-  step 10, C1 readings 3, base readings 5, alias search 3, effects 15, perks 13, quest starts and globals 2; 32
-  pending, observed or refuted rules held; 72 switches on (80 rules and 74 switches before 12 rules moved to
+  on, and so is every switch it needs, closed. With today's registry (108 `supported`, 10 `observed`) and every
+  value only the caller gives: 80 rules on, by model actor values 10, inventories 11, damage 7, conditions state
+  step 10, C1 readings 3, base readings 5, alias search 3, effects 15, perks 14, quest starts and globals 2; 32
+  pending, observed or refuted rules held; 73 switches on (80 rules and 74 switches before 12 rules moved to
   `observed` on 2026-12-12, 70 and 64 after; CF1's confirmation run of the same day brought 5 of them back to
   `supported` and confirmed the floor of relative levels, 75 and 69; CF2's brought AM1's one draw a unit given
   directly and first-gave back, 77 and 70, and refuted IT1's sums of a container never opened; CF4's brought
-  DM1's dead-at-start flag and EF1's addiction odds back, 79 and 72, the odds only with the caller's odds role; CF5's confirmed four rules that have no switch, CF3's diagonal and sneaking speeds and CF4's two container readings, and refuted CF4's reading of the current location, with no change to these counts). DM1's
+  DM1's dead-at-start flag and EF1's addiction odds back, 79 and 72, the odds only with the caller's odds role; CF5's confirmed four rules that have no switch, CF3's diagonal and sneaking speeds and CF4's two container readings, and refuted CF4's reading of the current location, with no change to these counts; CF6's confirmed the perk rank rule, 80 and 73; CF7's eight rules have no switch of the preset, with no change to these counts). DM1's
   `--damage-formula-dm1` needs the caller's `--damage-settings` (the four game settings' editor IDs, which name
   the person's records): without them it stays off, one rule and one switch fewer. The 20 `supported` rules
   without a switch are the drawing side's 10 (always on in the window), DM1's energy reading (the engine does not
