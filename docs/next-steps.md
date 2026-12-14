@@ -1762,12 +1762,15 @@ by guess; then the switch moves into the table:
 - `--timeline-cast`: name the cast's own rules (the rest pose and the stored rotation in `fo4_scene::timeline::cast`).
 - `--walk`: name the walker's movement rules (the provisional rules `fo4-walk` reads).
 
-### Quest lab readings against the engine (test profile, no registry trace)
+### Quest lab readings against the engine (test profile, never a registry status)
 
 The harness's test profile runs our own quest lab plugin (tp-2 to tp-10, 2026-12-13; at best `observed`, labelled
 test profile, never a registry status). Of the rules they read, these readings contradict the engine as written;
 each waits for a confirmation batch on the game's own records before any change here (the harness's
-docs/tp3-preregistration.md names each point needed, and TP3 reads them again under one pre-registration):
+docs/tp3-preregistration.md names each point needed). TP3 read all 24 rules again under one pre-registration on
+Linux under Proton (2026-12-14, results/tp3-linux-proton-test-profile-2026-12-14.json): 18 agree with the engine and
+the 6 below depart as predicted. Its reading is in each rule's reason, at best observed; no status moved. CF27 reads
+the departures on the game as installed on Windows:
 
 - `quest_stage_log_entry_v1` and `cond_log_entry_state_v1`: every log entry whose conditions hold ran, with the
   conditions read before the stage is current (`every_before`), where the engine runs the first holding entry with
