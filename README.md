@@ -1,5 +1,7 @@
 <h1 align="center"><img src="docs/title.png" alt="osp-fo4" width="243"></h1>
 
+<p align="center"><img src="docs/showcase/trail.jpg" alt="A path through autumn trees to a footbridge, drawn by the osp-fo4 viewer" width="640"><br><sub>Drawn by this project's own viewer from the user's own game data. Not a capture of the game.</sub></p>
+
 An open-source, clean-room reimplementation of Fallout 4's engine (Bethesda's
 Creation Engine) in Rust, for people who own the game: readers for its data
 files, a CPU reference renderer and a GPU viewer, a walking controller, and a

@@ -114,9 +114,11 @@ output is a dataset; the published result summaries copied or extracted under
 (`fo4-unpack/tests/repository_guard.rs`) rejects game file types and machine
 paths in versioned files.
 
-The one image in the tree is `docs/title.png`, the README's title: lettering
-drawn for this project, with no game art in it. Add no other image without the
-owner's decision.
+The images in the tree are `docs/title.png`, the README's title (lettering
+drawn for this project, with no game art in it), and, by the owner's decision,
+`docs/showcase/`: captures of this project's own renderer drawn from the
+user's own game data (never of the game), JPEG, 1280 pixels wide at most, for
+the README. Add no other image without the owner's decision.
 
 ## Code conventions
 
